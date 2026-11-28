@@ -12,8 +12,8 @@
   // Roda o Worker perto do D1 (enam), já que as páginas fazem várias consultas seguidas.
   "placement": { "mode": "smart" },
   "vars": {
-    // Troque pelo endereço final depois do primeiro deploy.
-    "APP_URL": "https://avatara.workers.dev",
+    // Endereço público do app (callbacks e links).
+    "APP_URL": "https://avatara.caiotagb.workers.dev",
     // URL pública do bucket R2 (wrangler r2 bucket dev-url enable avatara-media).
     "MEDIA_PUBLIC_URL": "https://pub-4886de060c32459ba89c8ef83186a5a0.r2.dev"
   },
