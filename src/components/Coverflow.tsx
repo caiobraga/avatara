@@ -109,14 +109,14 @@ export function Coverflow({ items }: { items: CoverItem[] }) {
                         <Link
                           href={`/ao-vivo/${item.id}`}
                           tabIndex={offset === 0 ? 0 : -1}
-                          className="bg-brand flex-1 rounded-full py-2 text-center text-sm font-semibold"
+                          className="bg-brand flex-1 whitespace-nowrap rounded-full px-3 py-2 text-center text-sm font-semibold"
                         >
                           Entrar na live
                         </Link>
                         <Link
                           href={`/avatares/${item.id}`}
                           tabIndex={offset === 0 ? 0 : -1}
-                          className="rounded-full bg-white/15 px-3 py-2 text-sm font-semibold backdrop-blur"
+                          className="whitespace-nowrap rounded-full bg-white/15 px-3 py-2 text-xs font-semibold backdrop-blur"
                         >
                           {item.price}
                         </Link>
