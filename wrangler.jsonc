@@ -15,14 +15,14 @@
     // Troque pelo endereço final depois do primeiro deploy.
     "APP_URL": "https://avatara.workers.dev",
     // URL pública do bucket R2 (wrangler r2 bucket dev-url enable avatara-media).
-    "MEDIA_PUBLIC_URL": ""
+    "MEDIA_PUBLIC_URL": "https://pub-4886de060c32459ba89c8ef83186a5a0.r2.dev"
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "avatara",
       // Troque pelo id que o `wrangler d1 create avatara --location=enam` mostrar.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "8b9f2be7-9422-4439-ad6c-84ea8fe8bf5e",
       "migrations_dir": "drizzle"
     }
   ],
