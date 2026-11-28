@@ -1,0 +1,105 @@
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { OrderForm } from "@/components/OrderForm";
+import { AiBadge, Card } from "@/components/ui";
+import { getCreator, splitAmount } from "@/lib/market";
+import { formatBRL } from "@/lib/money";
+import { FORBIDDEN_CATEGORIES } from "@/lib/script";
+
+export default function CreatorPage({ params }: PageProps<"/avatares/[id]">) {
+  return (
+    <main className="mx-auto w-full max-w-6xl px-4 py-8">
+      <Suspense fallback={<div className="h-[600px] animate-pulse rounded-3xl bg-stone-200/60" />}>
+        <Profile params={params} />
+      </Suspense>
+    </main>
+  );
+}
+
+async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params"] }) {
+  await connection();
+  const { id } = await params;
+  const c = await getCreator(id);
+  if (!c || !c.licenseActive) notFound();
+  const { creatorShareCents } = splitAmount(c.priceCents);
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
+      <div className="space-y-4">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-fuchsia-100 to-orange-100 ring-1 ring-black/5">
+          {c.previewVideoUrl ? (
+            <video src={c.previewVideoUrl} poster={c.imageUrl} autoPlay muted loop playsInline className="aspect-[3/4] w-full object-cover" />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element -- imagem de avatar externa
+            <img src={c.imageUrl} alt={`Avatar de ${c.name}`} className="aspect-[3/4] w-full object-cover" />
+          )}
+          <AiBadge className="absolute left-3 top-3" />
+        </div>
+        <Card className="space-y-2 text-sm">
+          <p className="font-semibold">Licença do avatar</p>
+          <p className="text-stone-600">
+            Ativa desde {new Date(c.consentAt).toLocaleDateString("pt-BR")} (termos v{c.consentVersion}).
+            {c.autoApprove
+              ? " Este criador pré-aprova roteiros que passam na revisão."
+              : " Este criador aprova cada roteiro antes do vídeo sair."}
+          </p>
+          {c.demo && (
+            <p className="rounded-xl bg-amber-50 p-2 text-xs text-amber-800">
+              Persona de demonstração: nome e estilo são fictícios
+              {c.heygenAvatarId ? "; o rosto e a voz são um avatar público licenciado pela HeyGen." : "."}
+            </p>
+          )}
+        </Card>
+      </div>
+
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">{c.name}</h1>
+          <p className="text-stone-500">{c.handle}</p>
+          <p className="mt-3 text-lg">{c.bio}</p>
+          <div className="mt-3 flex flex-wrap gap-2 text-sm">
+            {c.niches.map((n) => (
+              <span key={n} className="rounded-full bg-white px-3 py-1 capitalize ring-1 ring-black/10">
+                {n}
+              </span>
+            ))}
+          </div>
+          <p className="mt-4 text-sm text-stone-600">
+            <b>Jeito de falar:</b> {c.voiceStyle}
+          </p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Card>
+            <p className="text-sm text-stone-500">Preço por vídeo</p>
+            <p className="text-3xl font-semibold">{formatBRL(c.priceCents)}</p>
+            <p className="text-xs text-stone-500">{formatBRL(creatorShareCents)} vão para {c.name.split(" ")[0]}</p>
+          </Card>
+          <Card className="text-sm">
+            <p className="font-semibold">Não divulga</p>
+            <p className="mt-1 text-stone-600">
+              {[...c.blockedCategories, "nada das categorias proibidas para todos"].join(" · ")}
+            </p>
+            <details className="mt-2 text-xs text-stone-500">
+              <summary className="cursor-pointer">Proibidas para todos</summary>
+              <ul className="mt-1 list-disc pl-4">
+                {FORBIDDEN_CATEGORIES.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+            </details>
+          </Card>
+        </div>
+
+        <Card>
+          <h2 className="mb-1 text-xl font-semibold">Contratar um vídeo</h2>
+          <p className="mb-4 text-sm text-stone-500">
+            A IA escreve o roteiro agora. Você vê o roteiro antes de pagar.
+          </p>
+          <OrderForm creatorId={c.id} creatorName={c.name} />
+        </Card>
+      </div>
+    </div>
+  );
+}

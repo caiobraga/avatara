@@ -1,0 +1,172 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { createCreatorAction, updateCreatorAction, type FormState } from "@/app/actions";
+import type { Creator } from "@/db/schema";
+
+const field =
+  "w-full rounded-xl border border-black/10 bg-stone-50 px-3 py-2.5 outline-none focus:border-fuchsia-600 focus:bg-white";
+
+export function CreatorSettings({ creator, price }: { creator: Creator; price: string }) {
+  const [state, action, pending] = useActionState<FormState, FormData>(updateCreatorAction, null);
+  return (
+    <form action={action} className="grid gap-3">
+      <input type="hidden" name="id" value={creator.id} />
+      <label className="grid gap-1 text-sm">
+        Preço por vídeo
+        <input name="price" defaultValue={price} inputMode="decimal" className={field} />
+      </label>
+      <label className="grid gap-1 text-sm">
+        Não divulgo (separe por vírgula)
+        <input name="blocked" defaultValue={creator.blockedCategories.join(", ")} className={field} />
+      </label>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="autoApprove" defaultChecked={creator.autoApprove} className="mt-1" />
+        <span>Pré-aprovar roteiros que passam na revisão (o vídeo sai logo após o pagamento)</span>
+      </label>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="licenseActive" defaultChecked={creator.licenseActive} className="mt-1" />
+        <span>
+          Licença ativa. Desmarque para tirar o avatar da vitrine na hora; nenhum vídeo novo é gerado.
+        </span>
+      </label>
+      <div className="flex items-center gap-3">
+        <button disabled={pending} className="rounded-full bg-[#16131a] px-5 py-2 text-sm font-medium text-white disabled:opacity-50">
+          {pending ? "Salvando…" : "Salvar"}
+        </button>
+        {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
+        {state?.ok && <span className="text-sm text-emerald-700">{state.ok}</span>}
+      </div>
+    </form>
+  );
+}
+
+export interface LookOption {
+  id: string;
+  name: string;
+  image: string;
+}
+
+export function CreatorSignup({
+  niches,
+  looks,
+  voices,
+}: {
+  niches: readonly string[];
+  looks: LookOption[];
+  voices: { id: string; name: string; gender: string | null }[];
+}) {
+  const [state, action, pending] = useActionState<FormState, FormData>(createCreatorAction, null);
+  const [look, setLook] = useState<LookOption | null>(null);
+  return (
+    <form action={action} className="grid gap-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm">
+          Nome de criador
+          <input name="name" required className={field} placeholder="Ex.: Lu Beleza" />
+        </label>
+        <label className="grid gap-1 text-sm">
+          @ nas redes
+          <input name="handle" required className={field} placeholder="@lubeleza" />
+        </label>
+        <label className="grid gap-1 text-sm sm:col-span-2">
+          Bio curta
+          <input name="bio" maxLength={160} className={field} placeholder="O que você mostra e para quem" />
+        </label>
+        <label className="grid gap-1 text-sm sm:col-span-2">
+          Seu jeito de falar (vai para os roteiros)
+          <textarea name="voiceStyle" required rows={2} className={field} placeholder="Ex.: animada, fala rápido, chama todo mundo de amiga" />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Preço por vídeo
+          <input name="price" required inputMode="decimal" className={field} placeholder="R$ 150,00" />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Não divulgo (separe por vírgula)
+          <input name="blocked" className={field} placeholder="Ex.: bebidas alcoólicas, suplementos" />
+        </label>
+      </div>
+
+      <fieldset className="grid gap-2">
+        <legend className="mb-1 text-sm">Nichos</legend>
+        <div className="flex flex-wrap gap-2">
+          {niches.map((n) => (
+            <label key={n} className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-sm capitalize ring-1 ring-black/10">
+              <input type="checkbox" name="niches" value={n} /> {n}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="grid gap-2">
+        <legend className="mb-1 text-sm">Seu avatar</legend>
+        {looks.length > 0 ? (
+          <>
+            <p className="text-xs text-stone-500">
+              Na demo, escolha um avatar licenciado da HeyGen. No produto, você grava 2 minutos de vídeo e a
+              HeyGen cria o seu avatar (Digital Twin), só com o seu consentimento.
+            </p>
+            <input type="hidden" name="heygenAvatarId" value={look?.id ?? ""} />
+            <input type="hidden" name="lookImageUrl" value={look?.image ?? ""} />
+            <div className="grid max-h-72 grid-cols-4 gap-2 overflow-y-auto sm:grid-cols-6">
+              {looks.map((l) => (
+                <button
+                  type="button"
+                  key={l.id}
+                  onClick={() => setLook(l)}
+                  className={`overflow-hidden rounded-xl ring-2 ${look?.id === l.id ? "ring-fuchsia-600" : "ring-transparent"}`}
+                  title={l.name}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- prévia externa da HeyGen */}
+                  <img src={l.image} alt={l.name} className="aspect-square w-full object-cover" />
+                </button>
+              ))}
+            </div>
+            {voices.length > 0 && (
+              <label className="grid gap-1 text-sm">
+                Voz em português
+                <select name="voiceId" className={field} defaultValue="">
+                  <option value="">Voz padrão do avatar</option>
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                      {v.gender ? ` (${v.gender})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </>
+        ) : (
+          <label className="grid gap-1 text-sm">
+            Link https de uma foto sua, de frente (a HeyGen anima a foto)
+            <input name="imageUrl" type="url" className={field} placeholder="https://..." />
+          </label>
+        )}
+      </fieldset>
+
+      <fieldset className="grid gap-2 rounded-2xl bg-stone-50 p-4 text-sm">
+        <legend className="px-1 font-semibold">Termos de licença do avatar (v2026-11-28)</legend>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" name="consentImage" className="mt-1" />
+          <span>Autorizo o uso do meu rosto e da minha voz, como avatar de IA, só em vídeos de produto contratados pelo Avatara.</span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" name="consentApproval" className="mt-1" />
+          <span>Sei que posso recusar qualquer roteiro e tirar meu avatar da vitrine a qualquer momento.</span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" name="consentLabel" className="mt-1" />
+          <span>Concordo que todo vídeo leva o selo de IA e #publi, para quem assiste saber que é publicidade.</span>
+        </label>
+      </fieldset>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button disabled={pending} className="rounded-full bg-gradient-to-r from-fuchsia-600 to-orange-500 px-6 py-3 font-semibold text-white disabled:opacity-50">
+          {pending ? "Criando…" : "Entrar na vitrine"}
+        </button>
+        {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
+      </div>
+    </form>
+  );
+}
