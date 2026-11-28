@@ -1,18 +1,13 @@
 import type { NextConfig } from "next";
+import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
+/*
+ * Hospedagem: Cloudflare Workers via OpenNext. cacheComponents e
+ * partialPrefetching ficam desligados: ainda têm bugs abertos no adaptador
+ * (opennextjs-cloudflare #1225, #1518). As páginas seguem fazendo streaming
+ * das partes em <Suspense>.
+ */
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  // Modelo 3D e retratos mudam só com deploy: cache longo no navegador e na CDN.
-  async headers() {
-    return [
-      {
-        source: "/avatars/:file*",
-        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
-      },
-    ];
-  },
-  partialPrefetching: true,
   turbopack: {
     rules: {
       "*.css": {
@@ -24,3 +19,6 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+
+// No `next dev`, dá acesso aos bindings locais (D1 e R2 em .wrangler/state).
+initOpenNextCloudflareForDev();

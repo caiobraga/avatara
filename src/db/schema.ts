@@ -4,14 +4,11 @@ import type { LiveAvatarLook } from "@/lib/looks";
 
 /** Como o avatar aparece na sala ao vivo. */
 export interface LiveAvatarConfig {
-  /** "3d": avatar 3D no navegador (grátis). "anam": vídeo em tempo real (pago). */
-  kind: "3d" | "anam";
-  /** Modelo .glb com visemas (para "3d"). */
-  modelUrl?: string;
-  body?: "F" | "M";
-  /** Roupa, cabelo e fundo da sala. */
+  /** "anam": rosto realista em tempo real. "voice": retrato + voz do aparelho. */
+  kind: "anam" | "voice";
+  gender: "F" | "M";
   look?: LiveAvatarLook;
-  /** Tom e velocidade da voz do navegador. */
+  /** Tom e velocidade da voz do aparelho (modo "voice"). */
   pitch?: number;
   rate?: number;
 }

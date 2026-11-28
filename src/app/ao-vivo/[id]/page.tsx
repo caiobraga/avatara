@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { LiveRoom } from "@/components/live/LiveRoom";
-import { DEFAULT_LOOK, HOST_MODEL_URL } from "@/lib/looks";
+import { DEFAULT_LOOK } from "@/lib/looks";
+import { anamConfigured } from "@/lib/anam";
 import { getCreator, listProducts } from "@/lib/market";
 import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script";
@@ -57,10 +58,12 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
           greeting:
             creator.greeting ??
             `Oi! Eu sou ${first}, avatar de IA aqui no Avatara. Me pergunta sobre os produtos da sala!`,
-          modelUrl: live?.modelUrl ?? HOST_MODEL_URL,
-          look: live?.look ?? DEFAULT_LOOK,
+          idleVideoUrl: creator.previewVideoUrl,
+          gender: live?.gender ?? "F",
+          backdrop: (live?.look ?? DEFAULT_LOOK).backdrop,
           pitch: live?.pitch ?? 1,
           rate: live?.rate ?? 1,
+          realtime: Boolean(anamConfigured() && creator.anamAvatarId && creator.anamVoiceId),
         }}
         products={products.map((p) => ({
           id: p.id,

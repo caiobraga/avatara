@@ -1,15 +1,8 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { LiveAvatarLook } from "@/lib/looks";
-import type { AvatarApi } from "./TalkingAvatar";
-
-const TalkingAvatar = dynamic(() => import("./TalkingAvatar"), {
-  ssr: false,
-  loading: () => <StageLoading />,
-});
+import { AnamStage, VoiceStage, type StageApi } from "./stages";
 
 export interface RoomProduct {
   id: string;
@@ -25,11 +18,14 @@ export interface RoomCreator {
   name: string;
   handle: string;
   imageUrl: string;
+  idleVideoUrl: string | null;
   greeting: string;
-  modelUrl: string;
-  look: LiveAvatarLook;
+  gender: "F" | "M";
+  backdrop: [string, string];
   pitch: number;
   rate: number;
+  /** Tem vídeo realista ao vivo (Anam) configurado. */
+  realtime: boolean;
 }
 
 interface Line {
@@ -79,21 +75,11 @@ export function shortName(name: string): string {
   return out.join(" ");
 }
 
-function StageLoading() {
-  return (
-    <div className="grid h-full w-full place-items-center">
-      <div className="flex flex-col items-center gap-3 text-sm text-white/80">
-        <span className="size-10 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-        Preparando o avatar…
-      </div>
-    </div>
-  );
-}
-
 export function LiveRoom({ creator, products }: { creator: RoomCreator; products: RoomProduct[] }) {
   const first = creator.name.split(" ")[0];
-  const [api, setApi] = useState<AvatarApi | null>(null);
-  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [mode, setMode] = useState<"anam" | "voice">(creator.realtime ? "anam" : "voice");
+  const [ready, setReady] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [joined, setJoined] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [subtitle, setSubtitle] = useState("");
@@ -102,8 +88,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const conversationId = useRef<string | null>(null);
-  const speakChain = useRef<Promise<void>>(Promise.resolve());
-  const apiRef = useRef<AvatarApi | null>(null);
+  const apiRef = useRef<StageApi | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -118,60 +103,49 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
   }, [lines]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const onReady = useCallback((a: AvatarApi) => {
+  const onReady = useCallback((a: StageApi) => {
     apiRef.current = a;
-    setApi(a);
+    setReady(true);
   }, []);
 
-  /** Fala em fila, frase a frase, com legenda. */
-  const speak = useCallback((sentence: string) => {
-    const text = sentence.trim();
-    if (!text) return;
-    speakChain.current = speakChain.current.then(async () => {
-      setSubtitle(text);
-      try {
-        await apiRef.current?.say(text);
-      } finally {
-        setSubtitle((s) => (s === text ? "" : s));
-      }
-    });
+  const onFallback = useCallback((reason: string) => {
+    console.warn("avatar ao vivo indisponível:", reason);
+    setMode("voice");
+    setLines((l) => [...l, { role: "system", text: "Vídeo ao vivo indisponível agora. Seguimos com voz e legenda." }]);
+  }, []);
+
+  /** Fala um texto inteiro (a saudação). */
+  const sayAll = useCallback((text: string) => {
+    const api = apiRef.current;
+    if (!api) return;
+    const turn = api.beginTurn();
+    turn.push(text);
+    turn.end();
   }, []);
 
   const join = useCallback(() => {
-    apiRef.current?.unlock();
+    if (joined) return;
     setJoined(true);
     setLines([{ role: "assistant", text: creator.greeting }]);
-    speak(creator.greeting);
-  }, [creator.greeting, speak]);
+    const api = apiRef.current;
+    void api?.start().catch(() => undefined);
+    sayAll(creator.greeting);
+  }, [creator.greeting, joined, sayAll]);
 
   const send = useCallback(
     async (raw: string) => {
       const message = raw.trim().slice(0, 500);
       if (!message || busy) return;
-      apiRef.current?.unlock();
-      apiRef.current?.stop();
-      speakChain.current = Promise.resolve();
+      const api = apiRef.current;
+      api?.interrupt();
       setSubtitle("");
       setInput("");
+      const turn = api?.beginTurn();
       setBusy(true);
       setLines((l) => [...l, { role: "user", text: message }, { role: "assistant", text: "" }]);
 
       const controller = new AbortController();
       abortRef.current = controller;
-      let buffer = "";
-      const flushSentences = (final: boolean) => {
-        const re = /[^.!?…]+[.!?…]+(\s|$)/g;
-        let consumed = 0;
-        for (const m of buffer.matchAll(re)) {
-          speak(m[0]);
-          consumed = (m.index ?? 0) + m[0].length;
-        }
-        buffer = buffer.slice(consumed);
-        if (final && buffer.trim()) {
-          speak(buffer);
-          buffer = "";
-        }
-      };
       const appendAssistant = (delta: string) =>
         setLines((l) => {
           const copy = [...l];
@@ -188,7 +162,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
           signal: controller.signal,
         });
         if (!res.ok || !res.body) {
-          const data = await res.json().catch(() => ({}));
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
           throw new Error(data.error ?? "Não consegui responder agora.");
         }
         const reader = res.body.getReader();
@@ -206,9 +180,8 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
             const data = JSON.parse(line.slice(6));
             if (data.type === "meta") conversationId.current = data.conversationId;
             else if (data.type === "text") {
-              buffer += data.delta;
+              turn?.push(data.delta);
               appendAssistant(data.delta);
-              flushSentences(false);
             } else if (data.type === "product") {
               const p = products.find((x) => x.id === data.productId);
               if (p) {
@@ -224,8 +197,9 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
             }
           }
         }
-        flushSentences(true);
+        turn?.end();
       } catch (err) {
+        turn?.end();
         if (controller.signal.aborted) return;
         const msg = err instanceof Error ? err.message : "Não consegui responder agora.";
         setLines((l) => {
@@ -237,13 +211,12 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
         setBusy(false);
       }
     },
-    [busy, creator.id, products, speak],
+    [busy, creator.id, products],
   );
 
   const listen = useCallback(() => {
     const Ctor = getRecognition();
     if (!Ctor || listening) return;
-    apiRef.current?.unlock();
     const rec = new Ctor();
     rec.lang = "pt-BR";
     rec.interimResults = false;
@@ -267,27 +240,42 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
     <div className="grid gap-6 lg:grid-cols-[minmax(0,440px)_1fr]">
       {/* Palco vertical 9:16 */}
       <div
-        className="relative mx-auto aspect-[9/16] w-full max-w-[440px] overflow-hidden rounded-[32px] shadow-[0_30px_80px_-30px_rgba(46,52,120,0.45)] ring-1 ring-black/5"
-        style={{ background: `linear-gradient(170deg, ${creator.look.backdrop[0]}, ${creator.look.backdrop[1]})` }}
+        className={`relative mx-auto aspect-[9/16] w-full max-w-[440px] overflow-hidden rounded-[32px] shadow-[0_30px_80px_-30px_rgba(46,52,120,0.45)] ring-1 transition-shadow duration-500 ${
+          speaking ? "ring-2 ring-brand-2/60" : "ring-black/5"
+        }`}
+        style={{ background: `linear-gradient(170deg, ${creator.backdrop[0]}, ${creator.backdrop[1]})` }}
       >
         <div className="glass-blob animate-float absolute -right-16 top-24 size-48" aria-hidden />
-        <div className="absolute inset-0">
-          {avatarError ? (
-            <div className="grid h-full place-items-center p-6 text-center">
-              {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar */}
-              <img src={creator.imageUrl} alt="" className="mx-auto h-3/4 object-contain" />
-            </div>
-          ) : (
-            <TalkingAvatar
-              modelUrl={creator.modelUrl}
-              look={creator.look}
-              pitch={creator.pitch}
-              rate={creator.rate}
-              onReady={onReady}
-              onError={setAvatarError}
-            />
-          )}
-        </div>
+        {mode === "anam" ? (
+          <AnamStage
+            key="anam"
+            creatorId={creator.id}
+            name={creator.name}
+            posterUrl={creator.imageUrl}
+            idleVideoUrl={creator.idleVideoUrl}
+            gender={creator.gender}
+            pitch={creator.pitch}
+            rate={creator.rate}
+            onReady={onReady}
+            onSubtitle={setSubtitle}
+            onSpeaking={setSpeaking}
+            onFallback={onFallback}
+          />
+        ) : (
+          <VoiceStage
+            key="voice"
+            creatorId={creator.id}
+            name={creator.name}
+            posterUrl={creator.imageUrl}
+            idleVideoUrl={creator.idleVideoUrl}
+            gender={creator.gender}
+            pitch={creator.pitch}
+            rate={creator.rate}
+            onReady={onReady}
+            onSubtitle={setSubtitle}
+            onSpeaking={setSpeaking}
+          />
+        )}
 
         {/* topo: criador e selos */}
         <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
@@ -347,10 +335,10 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
               <button
                 type="button"
                 onClick={join}
-                disabled={!api && !avatarError}
+                disabled={!ready}
                 className="bg-brand rounded-full px-7 py-3 text-base font-semibold text-white shadow-lg disabled:opacity-60"
               >
-                {api || avatarError ? "Entrar na sala 🔊" : "Carregando avatar…"}
+                {ready ? "Entrar na sala 🔊" : "Preparando…"}
               </button>
               <p className="text-xs text-white/70">Use fone ou aumente o volume. Conteúdo gerado por IA.</p>
             </div>
@@ -482,7 +470,9 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
           </div>
         )}
         <p className="text-xs text-muted">
-          Avatar 3D com leitura labial em português, rodando no seu navegador. Voz do próprio aparelho.{" "}
+          {mode === "anam"
+            ? "Avatar realista em tempo real, com voz em português."
+            : "Voz do próprio aparelho, com legenda."}{" "}
           <Link href={`/avatares/${creator.id}`} className="underline">
             Contratar {first} para um vídeo
           </Link>

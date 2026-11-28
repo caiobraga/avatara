@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "avatara",
+  "main": ".open-next/worker.js",
+  // >= 2025-04-01: process.env vem das vars e secrets; >= 2026-11-17: request.signal dispara quando o visitante sai.
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "avatara" }],
+  "upload_source_maps": true,
+  "observability": { "enabled": true },
+  // Roda o Worker perto do D1 (enam), já que as páginas fazem várias consultas seguidas.
+  "placement": { "mode": "smart" },
+  "vars": {
+    // Troque pelo endereço final depois do primeiro deploy.
+    "APP_URL": "https://avatara.workers.dev",
+    // URL pública do bucket R2 (wrangler r2 bucket dev-url enable avatara-media).
+    "MEDIA_PUBLIC_URL": ""
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "avatara",
+      // Troque pelo id que o `wrangler d1 create avatara --location=enam` mostrar.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "avatara-media" }],
+  "ratelimits": [{ "name": "CHAT_LIMITER", "namespace_id": "1001", "simple": { "limit": 12, "period": 60 } }]
+}

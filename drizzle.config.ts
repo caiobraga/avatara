@@ -1,13 +1,19 @@
 import { defineConfig } from "drizzle-kit";
 
-const url = process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL || "file:local.db";
+// Só para gerar migrações (drizzle/). Quem aplica é o wrangler:
+// pnpm db:migrate:local / pnpm db:migrate:remote.
+const token = process.env.CLOUDFLARE_D1_TOKEN;
 
 export default defineConfig({
   schema: "./src/db/schema.ts",
   out: "./drizzle",
-  dialect: url.startsWith("file:") ? "sqlite" : "turso",
-  dbCredentials: {
-    url,
-    authToken: process.env.TURSO_AUTH_TOKEN || process.env.DATABASE_AUTH_TOKEN || undefined,
-  },
+  dialect: "sqlite",
+  ...(token && {
+    driver: "d1-http" as const,
+    dbCredentials: {
+      accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "",
+      databaseId: process.env.CLOUDFLARE_DATABASE_ID ?? "",
+      token,
+    },
+  }),
 });

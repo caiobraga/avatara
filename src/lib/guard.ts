@@ -12,7 +12,7 @@ import { todayISO } from "./dates";
 
 export class QuotaError extends Error {}
 
-export type QuotaKind = "script" | "video" | "chat";
+export type QuotaKind = "script" | "video" | "chat" | "live";
 
 function intEnv(name: string, fallback: number): number {
   const n = Number(process.env[name]);
@@ -23,20 +23,24 @@ export const LIMITS: Record<QuotaKind, { global: number; perIp: number }> = {
   script: { global: intEnv("SCRIPT_DAILY_LIMIT", 100), perIp: intEnv("SCRIPT_PER_IP_DAILY", 8) },
   video: { global: intEnv("VIDEO_DAILY_LIMIT", 20), perIp: intEnv("VIDEO_PER_IP_DAILY", 3) },
   chat: { global: intEnv("CHAT_DAILY_LIMIT", 2000), perIp: intEnv("CHAT_PER_IP_DAILY", 60) },
+  // Sessões de vídeo ao vivo (Anam, cobradas por segundo).
+  live: { global: intEnv("LIVE_DAILY_LIMIT", 150), perIp: intEnv("LIVE_PER_IP_DAILY", 6) },
 };
 
 const MESSAGES: Record<QuotaKind, string> = {
   script: "Limite de roteiros de hoje atingido nesta demo. Volte amanhã!",
   video: "Limite de vídeos de hoje atingido nesta demo.",
   chat: "Os avatares já conversaram muito hoje nesta demo. Volte amanhã!",
+  live: "Limite de lives em vídeo de hoje atingido. A conversa segue com voz e legenda.",
 };
 
 /** Hash do IP de quem chamou (ou null fora de uma requisição). */
 export async function callerKey(): Promise<string | null> {
   try {
     const h = await headers();
-    const ip =
-      h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    // cf-connecting-ip vem da Cloudflare e não pode ser forjado pelo visitante
+    // (o x-forwarded-for pode).
+    const ip = h.get("cf-connecting-ip") ?? h.get("x-real-ip") ?? "local";
     const salt = process.env.IP_HASH_SALT || "avatara-dev-salt";
     return crypto.createHash("sha256").update(`${salt}:${ip}`).digest("hex").slice(0, 24);
   } catch {

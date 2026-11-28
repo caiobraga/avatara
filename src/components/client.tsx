@@ -93,7 +93,7 @@ export function LiveStatus({ orderId, status }: { orderId: string; status: strin
       try {
         const res = await fetch(`/api/orders/${orderId}/status`, { cache: "no-store" });
         if (!res.ok) return;
-        const { status: next } = await res.json();
+        const { status: next } = (await res.json()) as { status: string };
         if (next !== last.current) {
           last.current = next;
           router.refresh();

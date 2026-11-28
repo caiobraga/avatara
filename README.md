@@ -1,39 +1,36 @@
 # Avatara
 
 **Live commerce com avatares de criadores.** O criador licencia o próprio avatar de
-IA. O público conversa com o avatar ao vivo, em português, e vê os produtos na tela.
-Lojistas do TikTok Shop, da Shopee e do Mercado Livre contratam vídeos. Cada uso é
-aprovado pelo criador, identificado como IA e pago no Pix.
+IA. O público conversa ao vivo, em português, com um avatar realista e vê os
+produtos na tela. Lojistas do TikTok Shop, da Shopee e do Mercado Livre contratam
+vídeos. Cada uso é aprovado pelo criador, identificado como IA e pago no Pix.
 
 > Projeto do Hack Brasil 2026, trilha **Cultura & economia criativa**: uma forma
 > nova de remunerar quem cria. Arquitetura e pesquisa: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
 ## O que dá para fazer
 
-- **Conversar ao vivo com um avatar** (`/ao-vivo/[id]`): avatar 3D com leitura
-  labial em português, voz, legenda, cartão de produto que aparece na hora e chat
-  por texto ou microfone. Roda no navegador, sem instalar nada.
-- **Contratar um vídeo** (`/avatares/[id]`): a IA escreve o roteiro no jeito do
-  criador e barra produtos proibidos e promessas enganosas. O pagamento é por Pix
-  (AbacatePay, Modo Teste). O criador aprova, e a HeyGen gera o vídeo vertical.
+- **Conversar ao vivo com um avatar realista** (`/ao-vivo/[id]`):
+  - rosto e voz em tempo real (Anam), com o Claude como cérebro;
+  - legenda, cartão de produto que aparece na hora e chat por texto ou microfone;
+  - sem chave ou sem créditos, a sala segue com o vídeo parado da mesma pessoa, voz do aparelho e legenda.
+- **Contratar um vídeo** (`/avatares/[id]`):
+  - a IA escreve o roteiro no jeito do criador e barra produtos proibidos e promessas enganosas;
+  - o pagamento é por Pix (AbacatePay, Modo Teste);
+  - o criador aprova, e a HeyGen gera o vídeo vertical.
 - **Ser criador** (`/criador`): licenciar o avatar com três consentimentos
-  explícitos, aprovar ou recusar roteiros, ver ganhos (80% de cada vídeo) e pausar
-  a licença.
+  explícitos, aprovar ou recusar roteiros, ver os ganhos (80% de cada vídeo) e pausar a licença.
+- **Preço na moeda local:** o país vem da Cloudflare e o câmbio é o do dia. A cobrança é em reais.
 
-Cinco influenciadores de demonstração (personas fictícias) já vêm prontos, cada um
-com voz, jeito de falar e produtos próprios: Lu Beleza, Bia Tech, Dona Neide,
-Carol Move e Mari Mãe.
+Cinco influenciadores de demonstração (personas fictícias) são criados sozinhos na
+primeira visita: Lu Beleza, Rafa Tech, Nina Casa, Bruno Move e Mari Mãe.
 
 ## Stack
 
-- Next.js 16 (App Router, Server Components, Server Actions), TypeScript, Tailwind 4.
-- Claude Opus 5.5 (`@anthropic-ai/sdk`):
-  - conversa em streaming, com ferramenta para mostrar produtos;
-  - roteiro e revisão com saída estruturada.
-- TalkingHead (MIT) + three.js para o avatar 3D, com o módulo de leitura labial
-  pt-BR. Modelo base MPFB/MakeHuman (CC0), comprimido para 3 MB.
-- HeyGen API v3 (vídeo 9:16), AbacatePay API v2 (Pix), Vercel Blob.
-- Drizzle ORM + libSQL: SQLite local, Turso em produção, com migrações versionadas.
+- Next.js 16 em **Cloudflare Workers** (OpenNext), com **D1**, **R2** e Rate Limiting.
+- Claude Opus 5.5 (`@anthropic-ai/sdk`): conversa em streaming com ferramenta; roteiro e revisão com saída estruturada.
+- Anam (`@anam-ai/js-sdk`) para o avatar realista em tempo real. HeyGen v3 para vídeos. AbacatePay v2 para Pix.
+- Drizzle ORM, Tailwind 4.
 
 ## Rodar localmente
 
@@ -41,39 +38,59 @@ Requer Node 22+ e pnpm.
 
 ```bash
 pnpm install
-cp .env.example .env.local   # pelo menos ANTHROPIC_API_KEY
-pnpm db:migrate              # cria o banco local
-pnpm db:seed                 # influenciadores e produtos de demonstração
-pnpm dev
+cp .env.example .env.local   # ANTHROPIC_API_KEY e ANAM_API_KEY, pelo menos
+pnpm db:migrate:local        # cria o D1 local (.wrangler/state)
+pnpm dev                     # http://localhost:3000
+pnpm preview                 # o mesmo app no runtime da Cloudflare (workerd), porta 8787
 ```
 
-Sem chaves, a vitrine, as salas e o avatar 3D funcionam. A conversa pede a
-`ANTHROPIC_API_KEY`, o Pix pede a `ABACATEPAY_API_KEY` (Modo Teste) e o vídeo
-pede a `HEYGEN_API_KEY`. Veja o que está configurado em `/api/health`.
-
 ```bash
-pnpm test        # dinheiro, divisão, datas, webhook e cliente HeyGen
+pnpm test        # dinheiro, moedas, divisão, datas, webhook, cliente HeyGen
 pnpm typecheck
 pnpm lint
 ```
 
-## Publicar na Vercel
+## Publicar na Cloudflare
 
-1. Importe o repositório na Vercel.
-2. Em Storage, adicione o **Turso** e o **Blob**. As variáveis são injetadas sozinhas.
-3. Configure `ANTHROPIC_API_KEY`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`,
-   `HEYGEN_API_KEY` e `IP_HASH_SALT`.
-4. Faça o deploy. O build aplica as migrações e cria os influenciadores (`pnpm build`).
-5. Na AbacatePay (Modo Teste), cadastre o webhook
-   `https://<seu-app>/api/webhooks/abacatepay` com o evento `transparent.completed`.
+Precisa do plano **Workers Paid** (US$ 5/mês): no grátis, o limite de CPU por
+requisição é curto demais para o Next.js.
+
+1. Faça login no Wrangler e crie o banco:
+   ```bash
+   pnpm exec wrangler login
+   pnpm exec wrangler d1 create avatara --location=enam
+   ```
+   Copie o `database_id` que o comando mostrar para o `wrangler.jsonc`.
+2. Crie o bucket R2 e ative a URL pública dele:
+   ```bash
+   pnpm exec wrangler r2 bucket create avatara-media
+   pnpm exec wrangler r2 bucket dev-url enable avatara-media
+   ```
+   Copie a URL `pub-….r2.dev` para `MEDIA_PUBLIC_URL` no `wrangler.jsonc`.
+3. Cadastre os segredos:
+   ```bash
+   pnpm exec wrangler secret put ANTHROPIC_API_KEY
+   ```
+   Repita o comando para `ANAM_API_KEY`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`, `HEYGEN_API_KEY` e `IP_HASH_SALT`.
+4. Publique **de uma cópia sem `.env.local`** (o build embute esse arquivo):
+   ```bash
+   pnpm deploy
+   ```
+   O deploy aplica as migrações no D1 e publica o Worker.
+5. Ajuste `APP_URL` no `wrangler.jsonc` para o endereço final e publique de novo.
+   Na AbacatePay (Modo Teste), cadastre o webhook `https://<seu-app>/api/webhooks/abacatepay`.
+
+Confira tudo em `/api/health`.
 
 ## Ética e limites da demo
 
-- As personas são fictícias. O corpo 3D é um modelo aberto (CC0), sem rosto de pessoa real.
-- Todo conteúdo leva o selo "Avatar de IA" e #publi, e tudo o que o avatar diz fica registrado.
+- As personas são fictícias. Os rostos são avatares de banco licenciados pela
+  Anam, e cada um pode ser trocado por um rosto sintético (`ANAM_AVATAR_<SLUG>`).
+  Sempre com o selo "Avatar de IA" e #publi.
+- No produto, cada criador usa o próprio rosto e a própria voz, com consentimento gravado.
 - A demo não tem login. Os avatares de demonstração não podem ser alterados pelo público.
-- Tetos diários (globais e por IP) limitam o custo da demo pública.
+- Tetos diários (globais e por IP) e sessões de vídeo de no máximo 5 minutos limitam o custo.
 
 ## Licença
 
-MIT. O modelo 3D MPFB/MakeHuman é CC0.
+MIT.

@@ -1,10 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import * as z from "zod/v4";
 import { ChatLimitError, getOrCreateConversation, MAX_MESSAGE_CHARS, runChatTurn, type ChatEvent } from "@/lib/chat";
 import { callerKey, QuotaError, takeQuota } from "@/lib/guard";
 import { getCreator, listProducts } from "@/lib/market";
-
-export const maxDuration = 60;
 
 const Body = z.object({
   creatorId: z.string().min(1).max(60),
@@ -51,6 +50,9 @@ export async function POST(request: Request) {
         }
       };
       emit({ type: "meta", conversationId: conv.id });
+      // No Workers, trabalho pendente pode ser cancelado se o visitante sair:
+      // waitUntil garante que o turno termine e seja gravado (até 30 s).
+      const work = (async () => {
       try {
         await runChatTurn({
           creator,
@@ -80,6 +82,13 @@ export async function POST(request: Request) {
           // já fechado
         }
       }
+      })();
+      try {
+        getCloudflareContext().ctx.waitUntil(work);
+      } catch {
+        // fora do Workers
+      }
+      await work;
     },
   });
 
@@ -87,7 +96,6 @@ export async function POST(request: Request) {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-store, no-transform",
-      Connection: "keep-alive",
     },
   });
 }

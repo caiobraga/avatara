@@ -10,6 +10,7 @@ import type { Creator } from "@/db/schema";
 import { DEFAULT_LOOK } from "@/lib/looks";
 import { listCreators } from "@/lib/market";
 import { NICHES } from "@/lib/personas";
+import { ensureSeeded } from "@/lib/seed";
 import { moneyFormatter } from "@/lib/region";
 
 const STATS = [
@@ -263,6 +264,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
   await connection();
   const params = await searchParams;
   const niche = typeof params.nicho === "string" ? params.nicho : undefined;
+  await ensureSeeded().catch((err) => console.error(JSON.stringify({ event: "seed.failed", error: String(err) })));
   const [all, money] = await Promise.all([listCreators(), moneyFormatter()]);
   const list = niche ? all.filter((c) => c.niches.includes(niche)) : all;
 

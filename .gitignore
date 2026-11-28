@@ -43,3 +43,9 @@ next-env.d.ts
 # banco local
 local.db*
 !.env.example
+
+# Cloudflare
+.open-next
+.wrangler
+.dev.vars*
+cloudflare-env.d.ts.bak

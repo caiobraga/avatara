@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { connection } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { db } from "@/db";
 
 /** Saúde do app: banco acessível e quais integrações estão configuradas (sem expor valores). */
@@ -19,9 +20,10 @@ export async function GET() {
       heygen: has("HEYGEN_API_KEY"),
       abacatepay: has("ABACATEPAY_API_KEY"),
       abacatepayWebhook: has("ABACATEPAY_WEBHOOK_SECRET"),
-      blob: has("BLOB_READ_WRITE_TOKEN"),
+      anam: has("ANAM_API_KEY"),
+      media: has("MEDIA_PUBLIC_URL"),
     },
-    commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
+    country: getCloudflareContext().cf?.country ?? null,
   };
   return Response.json(body, { status: database === "ok" ? 200 : 503, headers: { "Cache-Control": "no-store" } });
 }

@@ -1,25 +1,28 @@
-import { createClient } from "@libsql/client";
-import { drizzle } from "drizzle-orm/libsql";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { drizzle, type DrizzleD1Database } from "drizzle-orm/d1";
+import { cache } from "react";
 import * as schema from "./schema";
 
 /**
- * Banco libSQL. Na Vercel, a integração do Turso injeta TURSO_DATABASE_URL e
- * TURSO_AUTH_TOKEN. Local: arquivo SQLite. Na Vercel sem banco configurado o
- * app falha cedo, com uma mensagem clara, em vez de tentar gravar no disco.
+ * Banco: Cloudflare D1 (SQLite). No Workers, bindings não podem ser
+ * compartilhados entre requisições, então o cliente é criado por requisição.
+ * Local (`next dev`): D1 em .wrangler/state, via initOpenNextCloudflareForDev.
  */
-export function databaseUrl(): string {
-  const url =
-    process.env.TURSO_DATABASE_URL ||
-    process.env.DATABASE_URL ||
-    (process.env.VERCEL ? undefined : "file:local.db");
-  if (!url) throw new Error("TURSO_DATABASE_URL não está configurada.");
-  return url;
-}
+export type DB = DrizzleD1Database<typeof schema>;
 
-const client = createClient({
-  url: databaseUrl(),
-  authToken: process.env.TURSO_AUTH_TOKEN || process.env.DATABASE_AUTH_TOKEN || undefined,
+/** Um cliente por requisição (o cache do React memoriza dentro de uma renderização). */
+export const getDb = cache((): DB => drizzle(getCloudflareContext().env.DB, { schema }));
+
+/**
+ * Substitui o antigo `db`: resolve o binding da requisição atual a cada uso.
+ * Nunca use no escopo do módulo.
+ */
+export const db: DB = new Proxy({} as DB, {
+  get(_target, prop) {
+    const real = getDb();
+    const value = Reflect.get(real, prop, real);
+    return typeof value === "function" ? value.bind(real) : value;
+  },
 });
 
-export const db = drizzle(client, { schema });
 export { schema };

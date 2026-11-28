@@ -1,8 +1,9 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { cookies, headers } from "next/headers";
 import { CURRENCIES, currencyForCountry, formatMoney, getRates, type Currency } from "./currency";
 
 /**
- * Região de quem visita. A Cloudflare manda o país no cabeçalho cf-ipcountry;
+ * Região de quem visita. A Cloudflare informa o país (request.cf.country);
  * a pessoa pode trocar a moeda à mão (cookie). Sem nada disso, Brasil.
  */
 
@@ -17,7 +18,14 @@ export interface Region {
 
 export async function getRegion(): Promise<Region> {
   const [h, jar] = await Promise.all([headers(), cookies()]);
-  const country = h.get("cf-ipcountry") ?? h.get("x-vercel-ip-country") ?? null;
+  // No Workers, request.cf.country sempre vem; o cabeçalho é reserva.
+  let cfCountry: string | undefined;
+  try {
+    cfCountry = getCloudflareContext().cf?.country as string | undefined;
+  } catch {
+    // fora do Workers
+  }
+  const country = cfCountry ?? h.get("cf-ipcountry") ?? null;
   const chosen = jar.get(CURRENCY_COOKIE)?.value as Currency | undefined;
   if (chosen && CURRENCIES.includes(chosen)) return { country, currency: chosen, chosen: true };
   return { country, currency: currencyForCountry(country), chosen: false };

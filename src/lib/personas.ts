@@ -2,8 +2,10 @@ import type { Marketplace } from "@/db/schema";
 import type { LiveAvatarLook } from "./looks";
 
 /**
- * Influenciadores de demonstração: personas fictícias, com roupa, cabelo,
- * fundo, voz e produtos próprios sobre o modelo 3D base CC0 (MPFB/MakeHuman).
+ * Influenciadores de demonstração: personas fictícias (nome, jeito de falar,
+ * produtos), com rosto e voz realistas de avatares de banco licenciados pela
+ * Anam. O id do avatar pode ser trocado por variável de ambiente
+ * (ANAM_AVATAR_<SLUG>), por exemplo por um rosto sintético criado no Anam Lab.
  * Só dados, sem acesso ao banco: pode ser usado no navegador.
  */
 
@@ -29,6 +31,9 @@ export interface Persona {
   priceCents: number;
   blocked: string[];
   look: LiveAvatarLook;
+  gender: "F" | "M";
+  /** Avatar de banco da Anam (realista), usado se não houver ANAM_AVATAR_<SLUG>. */
+  anamAvatarId: string;
   pitch: number;
   rate: number;
   products: DemoProduct[];
@@ -45,7 +50,9 @@ export const PERSONAS: Persona[] = [
     greeting: "Oi, gente! Eu sou a Lu, avatar de IA aqui no Avatara. Hoje tem skincare bom e barato. Me pergunta qualquer coisa!",
     priceCents: 14900,
     blocked: ["bebidas alcoólicas"],
-    look: { outfit: "#d6336c", hair: "#2b1a12", backdrop: ["#fbcfe8", "#ddd6fe"] },
+    look: { backdrop: ["#fbcfe8", "#ddd6fe"] },
+    gender: "F",
+    anamAvatarId: "071b0286-4cce-4808-bee2-e642f1062de3", // Liv
     pitch: 1.1,
     rate: 1.05,
     products: [
@@ -76,16 +83,18 @@ export const PERSONAS: Persona[] = [
     ],
   },
   {
-    slug: "biatech",
-    name: "Bia Tech",
-    handle: "@biatech",
+    slug: "rafatech",
+    name: "Rafa Tech",
+    handle: "@rafatech",
     niches: ["tecnologia"],
     bio: "Gadgets que valem o preço, explicados sem enrolação.",
-    voiceStyle: "Didática e direta, explica em linguagem simples, compara preço e especificação sem exagero, curte um trocadilho nerd.",
-    greeting: "E aí! Eu sou a Bia, avatar de IA. Separei uns gadgets que valem cada centavo. Quer saber de qual?",
+    voiceStyle: "Didático e direto, explica em linguagem simples, compara preço e especificação sem exagero, curte um trocadilho nerd.",
+    greeting: "E aí! Eu sou o Rafa, avatar de IA. Separei uns gadgets que valem cada centavo. Quer saber de qual?",
     priceCents: 19900,
     blocked: [],
-    look: { outfit: "#1c7ed6", hair: "#111111", backdrop: ["#a5d8ff", "#c5f6fa"] },
+    look: { backdrop: ["#a5d8ff", "#c5f6fa"] },
+    gender: "M",
+    anamAvatarId: "6cc28442-cccd-42a8-b6e4-24b7210a09c5", // Gabriel
     pitch: 1.0,
     rate: 1.05,
     products: [
@@ -108,18 +117,20 @@ export const PERSONAS: Persona[] = [
     ],
   },
   {
-    slug: "cozinhadaneide",
-    name: "Dona Neide",
-    handle: "@cozinhadaneide",
+    slug: "ninacasa",
+    name: "Nina Casa",
+    handle: "@ninacasa",
     niches: ["casa", "família"],
-    bio: "Cozinha prática e casa organizada, do jeito de vó.",
-    voiceStyle: "Acolhedora, jeito de avó, chama de 'minha filha' e 'meu querido', dá uma dica de uso no meio da fala.",
-    greeting: "Olá, meu querido! Eu sou a Dona Neide, avatar de IA. Vem ver as coisinhas que facilitam a cozinha.",
+    bio: "Cozinha prática e casa organizada sem complicação.",
+    voiceStyle: "Acolhedora e prática, fala como quem divide um truque de casa, dá uma dica de uso no meio da fala.",
+    greeting: "Oi, tudo bem? Eu sou a Nina, avatar de IA. Vem ver as coisinhas que facilitam a cozinha.",
     priceCents: 12900,
     blocked: ["bebidas alcoólicas", "eletrônicos"],
-    look: { outfit: "#e8590c", hair: "#c9c9c9", backdrop: ["#ffe8cc", "#fff3bf"] },
-    pitch: 0.9,
-    rate: 0.95,
+    look: { backdrop: ["#ffe8cc", "#fff3bf"] },
+    gender: "F",
+    anamAvatarId: "edcb8f1a-334f-4cdb-871c-5c513db806a7", // Julia
+    pitch: 1.0,
+    rate: 1.0,
     products: [
       {
         name: "Air Fryer 4 L Antiaderente",
@@ -140,16 +151,18 @@ export const PERSONAS: Persona[] = [
     ],
   },
   {
-    slug: "carolmove",
-    name: "Carol Move",
-    handle: "@carolmove",
+    slug: "brunomove",
+    name: "Bruno Move",
+    handle: "@brunomove",
     niches: ["fitness", "moda"],
     bio: "Treino em casa e roupa que aguenta o tranco.",
-    voiceStyle: "Energética e motivadora, frases curtas, fala de rotina e conforto, nunca promete resultado no corpo.",
-    greeting: "Bora! Eu sou a Carol, avatar de IA. Tenho uns achados para treinar em casa. Pergunta aí!",
+    voiceStyle: "Energético e motivador, frases curtas, fala de rotina e conforto, nunca promete resultado no corpo.",
+    greeting: "Bora! Eu sou o Bruno, avatar de IA. Tenho uns achados para treinar em casa. Pergunta aí!",
     priceCents: 17900,
     blocked: ["suplementos"],
-    look: { outfit: "#2f9e44", hair: "#c9a227", backdrop: ["#d3f9d8", "#c3fae8"] },
+    look: { backdrop: ["#d3f9d8", "#c3fae8"] },
+    gender: "M",
+    anamAvatarId: "ecfb2ddb-80ec-4526-88a7-299a4738957c", // Hunter
     pitch: 1.05,
     rate: 1.1,
     products: [
@@ -181,7 +194,9 @@ export const PERSONAS: Persona[] = [
     greeting: "Oi! Eu sou a Mari, avatar de IA. Separei umas coisas que salvaram a minha rotina. Quer ver?",
     priceCents: 14900,
     blocked: [],
-    look: { outfit: "#7048e8", hair: "#7a2e1d", backdrop: ["#e5dbff", "#d0ebff"] },
+    look: { backdrop: ["#e5dbff", "#d0ebff"] },
+    gender: "F",
+    anamAvatarId: "6dbc1e47-7768-403e-878a-94d7fcc3677b", // Sophie
     pitch: 1.0,
     rate: 1.0,
     products: [
