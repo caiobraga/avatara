@@ -218,5 +218,107 @@ export const PERSONAS: Persona[] = [
       },
     ],
   },
+  {
+    slug: "bellamoda",
+    name: "Bella Moda",
+    handle: "@bellamoda",
+    niches: ["moda", "beleza"],
+    bio: "Looks do dia a dia que parecem caros (e não são).",
+    voiceStyle: "Confiante e divertida, fala de combinação de peças e caimento, usa 'look' e 'achadinho'.",
+    greeting: "Oi, oi! Eu sou a Bella, avatar de IA. Separei uns achadinhos de moda lindos. Quer ver?",
+    priceCents: 16900,
+    blocked: [],
+    look: { backdrop: ["#ffdeeb", "#fff0f6"] },
+    gender: "F",
+    anamAvatarId: "dc9aa3e1-32f2-499e-9921-ecabac1076fc", // Bella
+    pitch: 1.05,
+    rate: 1.05,
+    products: [
+      {
+        name: "Bolsa Tiracolo de Couro Sintético",
+        priceCents: 8990,
+        marketplace: "shopee",
+        emoji: "👜",
+        details:
+          "Bolsa tiracolo de couro sintético com alça regulável e removível. Dois compartimentos com zíper. 22 x 15 cm. Cores caramelo, preto e off-white.",
+      },
+      {
+        name: "Óculos de Sol Retrô Proteção UV400",
+        priceCents: 5990,
+        marketplace: "tiktok_shop",
+        emoji: "🕶️",
+        details:
+          "Óculos de sol com armação retrô de acetato e lentes com proteção UV400. Vem com estojo e flanela. Unissex.",
+      },
+    ],
+  },
+  {
+    slug: "laripets",
+    name: "Lari Pets",
+    handle: "@laripets",
+    niches: ["pets", "casa"],
+    bio: "Tudo para quem trata o pet como família.",
+    voiceStyle: "Carinhosa e animada, fala com o pet no meio da conversa, foca em conforto e segurança do animal.",
+    greeting: "Oii! Eu sou a Lari, avatar de IA. Tenho uns mimos para o seu pet aqui. Me conta, você tem cachorro ou gato?",
+    priceCents: 13900,
+    blocked: [],
+    look: { backdrop: ["#fff3bf", "#d3f9d8"] },
+    gender: "F",
+    anamAvatarId: "ae2ea8c1-db28-47e3-b6ea-493e4ed3c554", // Layla
+    pitch: 1.05,
+    rate: 1.0,
+    products: [
+      {
+        name: "Cama Pet Redonda Antiestresse",
+        priceCents: 11990,
+        marketplace: "mercado_livre",
+        emoji: "🐾",
+        details:
+          "Cama redonda de pelúcia com borda alta, para cães e gatos de até 10 kg. 60 cm de diâmetro. Base antiderrapante, lavável na máquina.",
+      },
+      {
+        name: "Fonte de Água para Gatos 2 L",
+        priceCents: 9990,
+        marketplace: "shopee",
+        emoji: "🐱",
+        details:
+          "Fonte elétrica de 2 litros com filtro de carvão ativado e bomba silenciosa. Cabo USB. Troca de filtro recomendada a cada 30 dias.",
+      },
+    ],
+  },
+  {
+    slug: "leogames",
+    name: "Leo Games",
+    handle: "@leogames",
+    niches: ["tecnologia"],
+    bio: "Setup gamer bom sem gastar uma fortuna.",
+    voiceStyle: "Descontraído e rápido, fala como gamer, compara custo-benefício e dá dica de configuração.",
+    greeting: "Salve! Eu sou o Leo, avatar de IA. Bora montar um setup bom e barato? Me pergunta dos periféricos.",
+    priceCents: 17900,
+    blocked: ["apostas"],
+    look: { backdrop: ["#d0bfff", "#a5d8ff"] },
+    gender: "M",
+    anamAvatarId: "ccf00c0e-7302-455b-ace2-057e0cf58127", // Kevin
+    pitch: 1.0,
+    rate: 1.1,
+    products: [
+      {
+        name: "Mouse Gamer Sem Fio 26.000 DPI",
+        priceCents: 19990,
+        marketplace: "mercado_livre",
+        emoji: "🖱️",
+        details:
+          "Mouse sem fio com sensor de até 26.000 DPI, 6 botões programáveis e bateria de até 70 horas. Conexão 2,4 GHz e Bluetooth. Pesa 63 g.",
+      },
+      {
+        name: "Headset Gamer com Microfone Removível",
+        priceCents: 15990,
+        marketplace: "shopee",
+        emoji: "🎮",
+        details:
+          "Headset com drivers de 50 mm, microfone removível com cancelamento de ruído e almofadas de espuma com memória. Conector P2 e USB. Compatível com PC e consoles.",
+      },
+    ],
+  },
 ];
 

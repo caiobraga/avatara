@@ -1,6 +1,6 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { cookies, headers } from "next/headers";
-import { CURRENCIES, currencyForCountry, formatMoney, getRates, type Currency } from "./currency";
+import { CURRENCIES, CURRENCY_LOCALE, currencyForCountry, FALLBACK_RATES, formatMoney, getRates, type Currency } from "./currency";
 
 /**
  * Região de quem visita. A Cloudflare informa o país (request.cf.country);
@@ -50,4 +50,19 @@ export async function moneyFormatter(): Promise<{
     fmt: (c) => (converted ? `≈ ${formatMoney(c, currency, rates.rates)}` : formatMoney(c, "BRL", rates.rates)),
     brl: (c) => formatMoney(c, "BRL", rates.rates),
   };
+}
+
+/**
+ * Converte um valor em outra moeda (ex.: yuan, dólar) para a moeda do
+ * visitante, pelo câmbio do dia. Usado nos números de mercado da home.
+ */
+export async function localAmount(
+  amount: number,
+  from: Currency,
+): Promise<{ value: number; currency: Currency; locale: string }> {
+  const [{ currency }, rates] = await Promise.all([getRegion(), getRates()]);
+  const r = rates.rates;
+  const fromRate = from === "BRL" ? 1 : r[from] ?? FALLBACK_RATES[from] ?? 1;
+  const toRate = currency === "BRL" ? 1 : r[currency] ?? FALLBACK_RATES[currency] ?? 1;
+  return { value: (amount / fromRate) * toRate, currency, locale: CURRENCY_LOCALE[currency] };
 }

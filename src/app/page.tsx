@@ -7,18 +7,11 @@ import { CountUp, Reveal } from "@/components/motion";
 import { ProductTabs, type TabPanel } from "@/components/ProductTabs";
 import { AiBadge, Portrait } from "@/components/ui";
 import type { Creator } from "@/db/schema";
-import { DEFAULT_LOOK } from "@/lib/looks";
-import { listCreators } from "@/lib/market";
+import { DEFAULT_LOOK, PLACEHOLDER_PORTRAIT } from "@/lib/looks";
+import { getCreator, listCreators } from "@/lib/market";
 import { NICHES } from "@/lib/personas";
 import { ensureSeeded } from "@/lib/seed";
-import { moneyFormatter } from "@/lib/region";
-
-const STATS = [
-  { prefix: "¥ ", to: 55, suffix: " mi", label: "vendidos em pouco mais de 6 horas pelo gêmeo digital de um influenciador chinês", source: "CNBC, jun. 2025" },
-  { prefix: "×", to: 102, suffix: "", label: "crescimento do GMV diário do TikTok Shop no primeiro ano no Brasil", source: "TikTok, mai. 2026" },
-  { prefix: "US$ ", to: 22, suffix: " mi", label: "já pagos a criadores que licenciam a própria voz: o mesmo modelo, para voz", source: "ElevenLabs, 2026" },
-  { prefix: "", to: 22, suffix: "%", label: "dos criadores brasileiros ganham dinheiro com conteúdo", source: "Favikon/People2Biz, 2025" },
-];
+import { localAmount, moneyFormatter } from "@/lib/region";
 
 const TABS: TabPanel[] = [
   {
@@ -31,7 +24,7 @@ const TABS: TabPanel[] = [
       "Cartão do produto com botão de compra",
       "Só fala o que está no anúncio: nada de promessa enganosa",
     ],
-    image: "/avatars/lubeleza.png",
+    image: "demo-lubeleza",
     backdrop: ["#fbcfe8", "#ddd6fe"],
     overlay: "live",
   },
@@ -45,7 +38,7 @@ const TABS: TabPanel[] = [
       "Revisão automática de categorias proibidas",
       "Formato 9:16 para TikTok Shop, Shopee e Mercado Livre",
     ],
-    image: "/avatars/cozinhadaneide.png",
+    image: "demo-ninacasa",
     backdrop: ["#ffe8cc", "#fff3bf"],
     overlay: "video",
   },
@@ -59,7 +52,7 @@ const TABS: TabPanel[] = [
       "Pausa a licença com um clique",
       "Registro de tudo o que o avatar disse",
     ],
-    image: "/avatars/biatech.png",
+    image: "demo-rafatech",
     backdrop: ["#a5d8ff", "#c5f6fa"],
     overlay: "license",
   },
@@ -117,12 +110,9 @@ export default function Home({ searchParams }: PageProps<"/">) {
 
           <div className="animate-fade-up relative mx-auto w-full max-w-sm [animation-delay:300ms]">
             <div className="overflow-hidden rounded-[34px] shadow-2xl ring-1 ring-white/10">
-              <Portrait
-                src="/avatars/lubeleza.png"
-                alt="Avatar da Lu Beleza"
-                backdrop={["#fbcfe8", "#ddd6fe"]}
-                className="animate-breathe aspect-[3/4]"
-              />
+              <Suspense fallback={<div className="aspect-[3/4] bg-gradient-to-b from-[#fbcfe8] to-[#ddd6fe]" />}>
+                <HeroFace />
+              </Suspense>
             </div>
             <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold backdrop-blur">
               <span className="size-2 animate-pulse rounded-full bg-rose-500" /> AO VIVO · Lu Beleza
@@ -163,24 +153,9 @@ export default function Home({ searchParams }: PageProps<"/">) {
 
       {/* NÚMEROS */}
       <section className="mx-auto w-full max-w-6xl px-4 py-20">
-        <Reveal>
-          <p className="text-center text-sm font-medium text-muted">
-            Na China já é rotina. No Brasil, o live commerce acabou de explodir.
-          </p>
-        </Reveal>
-        <dl className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {STATS.map((s, i) => (
-            <Reveal key={s.label} delay={i * 110}>
-              <div className="card-sheen h-full rounded-3xl p-6 ring-1 ring-black/5 transition duration-300 hover:-translate-y-1 hover:shadow-[0_20px_50px_-25px_rgba(46,52,120,0.4)]">
-                <dt className="text-brand text-4xl font-extrabold tracking-tight">
-                  <CountUp to={s.to} prefix={s.prefix} suffix={s.suffix} />
-                </dt>
-                <dd className="mt-3 text-sm text-foreground/80">{s.label}</dd>
-                <dd className="mt-3 text-[11px] text-muted">Fonte: {s.source}</dd>
-              </div>
-            </Reveal>
-          ))}
-        </dl>
+        <Suspense fallback={<div className="h-[420px] animate-pulse rounded-[32px] bg-black/5" />}>
+          <MarketNumbers />
+        </Suspense>
       </section>
 
       {/* PRODUTOS */}
@@ -193,7 +168,9 @@ export default function Home({ searchParams }: PageProps<"/">) {
           </p>
         </Reveal>
         <Reveal delay={150} className="mt-10">
-          <ProductTabs tabs={TABS} />
+          <Suspense fallback={<div className="h-[600px]" />}>
+            <TabsWithFaces />
+          </Suspense>
         </Reveal>
       </section>
 
@@ -247,6 +224,132 @@ export default function Home({ searchParams }: PageProps<"/">) {
         </Reveal>
       </section>
     </main>
+  );
+}
+
+/** Rosto (vídeo parado ou retrato) da influenciadora em destaque no hero. */
+async function HeroFace() {
+  await connection();
+  await ensureSeeded().catch(() => undefined);
+  const c = await getCreator("demo-lubeleza").catch(() => null);
+  const backdrop: [string, string] = ["#fbcfe8", "#ddd6fe"];
+  if (c?.previewVideoUrl) {
+    return (
+      <div className="relative aspect-[3/4]" style={{ background: `linear-gradient(170deg, ${backdrop[0]}, ${backdrop[1]})` }}>
+        <video src={c.previewVideoUrl} poster={c.imageUrl} autoPlay muted loop playsInline className="animate-breathe absolute inset-0 size-full object-cover" />
+      </div>
+    );
+  }
+  return (
+    <Portrait src={c?.imageUrl ?? PLACEHOLDER_PORTRAIT} alt="Avatar da Lu Beleza" backdrop={backdrop} className="animate-breathe aspect-[3/4]" />
+  );
+}
+
+/** As abas mostram os rostos reais dos influenciadores do banco (o campo image guarda o id). */
+async function TabsWithFaces() {
+  await connection();
+  const faces = await Promise.all(TABS.map((t) => getCreator(t.image).catch(() => null)));
+  const tabs = TABS.map((t, i) => ({ ...t, image: faces[i]?.imageUrl ?? PLACEHOLDER_PORTRAIT }));
+  return <ProductTabs tabs={tabs} />;
+}
+
+/**
+ * Números do mercado, todos na moeda de quem visita (câmbio do dia), em
+ * mosaico: o caso chinês em destaque, os números do Brasil ao lado.
+ */
+async function MarketNumbers() {
+  await connection();
+  const [china, voice] = await Promise.all([localAmount(55_000_000, "CNY"), localAmount(22_000_000, "USD")]);
+  const sourceCls = "inline-flex rounded-full px-2.5 py-1 text-[11px] font-medium";
+
+  return (
+    <div>
+      <Reveal>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-brand text-sm font-semibold uppercase tracking-widest">O mercado</p>
+            <h2 className="mt-2 max-w-2xl text-4xl font-black tracking-tight sm:text-5xl">
+              Na China já é rotina. No Brasil, está só começando.
+            </h2>
+          </div>
+          <p className="text-xs text-muted">Valores na sua moeda, pelo câmbio do dia.</p>
+        </div>
+      </Reveal>
+
+      <div className="mt-10 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 md:grid-rows-2">
+        <Reveal className="col-span-2 md:row-span-2">
+          <div className="relative flex h-full min-h-[300px] flex-col justify-between overflow-hidden rounded-[32px] bg-ink p-8 text-white">
+            <div
+              aria-hidden
+              className="absolute inset-0"
+              style={{
+                background:
+                  "radial-gradient(60% 60% at 85% 15%, rgba(130,87,240,0.55), transparent 60%), radial-gradient(50% 50% at 10% 100%, rgba(46,139,245,0.35), transparent 60%)",
+              }}
+            />
+            <div className="glass-blob animate-float absolute -right-10 -top-10 size-44 opacity-60" aria-hidden />
+            <span className={`${sourceCls} relative w-fit bg-white/10 text-white/80 ring-1 ring-white/15`}>
+              China · gêmeo digital
+            </span>
+            <div className="relative">
+              <p className="text-pearl whitespace-nowrap text-5xl font-black tracking-tight sm:text-7xl">
+                <CountUp to={china.value} currency={china.currency} locale={china.locale} />
+              </p>
+              <p className="mt-3 max-w-md text-lg text-white/75">
+                vendidos em pouco mais de 6 horas pelo avatar de um influenciador chinês, mais do que a live do próprio
+                influenciador.
+              </p>
+              <p className="mt-4 text-xs text-white/45">Fonte: CNBC, jun. 2025 (¥ 55 milhões)</p>
+            </div>
+          </div>
+        </Reveal>
+
+        <Reveal delay={100}>
+          <div className="card-sheen flex h-full flex-col justify-between rounded-[28px] p-4 ring-1 ring-black/5 transition duration-300 hover:-translate-y-1 sm:rounded-[32px] sm:p-6">
+            <span className={`${sourceCls} w-fit bg-white text-foreground/70 ring-1 ring-black/5`}>Brasil · TikTok Shop</span>
+            <div>
+              <p className="text-brand mt-6 whitespace-nowrap text-2xl font-black tracking-tight sm:text-4xl">
+                <CountUp to={102} prefix="×" />
+              </p>
+              <p className="mt-2 text-sm text-foreground/75">vendas diárias no primeiro ano no país</p>
+              <p className="mt-3 text-[11px] text-muted">Fonte: TikTok, mai. 2026</p>
+            </div>
+          </div>
+        </Reveal>
+
+        <Reveal delay={180}>
+          <div className="card-sheen flex h-full flex-col justify-between rounded-[28px] p-4 ring-1 ring-black/5 transition duration-300 hover:-translate-y-1 sm:rounded-[32px] sm:p-6">
+            <span className={`${sourceCls} w-fit bg-white text-foreground/70 ring-1 ring-black/5`}>Licença de voz</span>
+            <div>
+              <p className="text-brand mt-6 whitespace-nowrap text-2xl font-black tracking-tight sm:text-4xl">
+                <CountUp to={voice.value} currency={voice.currency} locale={voice.locale} />
+              </p>
+              <p className="mt-2 text-sm text-foreground/75">já pagos a criadores que licenciam a própria voz</p>
+              <p className="mt-3 text-[11px] text-muted">Fonte: ElevenLabs, 2026 (US$ 22 milhões)</p>
+            </div>
+          </div>
+        </Reveal>
+
+        <Reveal delay={260} className="col-span-2">
+          <div className="card-sheen flex h-full flex-col justify-between gap-5 rounded-[32px] p-6 ring-1 ring-black/5 sm:flex-row sm:items-end">
+            <div>
+              <span className={`${sourceCls} bg-white text-foreground/70 ring-1 ring-black/5`}>Criadores no Brasil</span>
+              <p className="text-brand mt-6 text-5xl font-black tracking-tight">
+                <CountUp to={22} suffix="%" />
+              </p>
+              <p className="mt-2 text-sm text-foreground/75">ganham dinheiro com o que criam</p>
+              <p className="mt-3 text-[11px] text-muted">Fonte: Favikon/People2Biz, 2025</p>
+            </div>
+            {/* 50 pontinhos, 11 acesos: 22% */}
+            <div className="grid grid-cols-10 gap-1.5 self-center" aria-hidden>
+              {Array.from({ length: 50 }, (_, i) => (
+                <span key={i} className={`size-2.5 rounded-full ${i < 11 ? "bg-brand" : "bg-black/10"}`} />
+              ))}
+            </div>
+          </div>
+        </Reveal>
+      </div>
+    </div>
   );
 }
 
@@ -330,7 +433,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
         {list.length === 0 ? (
           <p className="card-sheen rounded-3xl p-8 text-center text-muted ring-1 ring-black/5">Nenhum avatar neste nicho ainda.</p>
         ) : (
-          <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
+          <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
             {list.map((c, i) => (
               <Reveal as="li" key={c.id} delay={i * 80}>
                 <div className="group overflow-hidden rounded-3xl bg-white ring-1 ring-black/5 transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_24px_60px_-28px_rgba(46,52,120,0.5)]">

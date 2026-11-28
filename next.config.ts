@@ -8,6 +8,8 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
  * das partes em <Suspense>.
  */
 const nextConfig: NextConfig = {
+  // O cadastro de criador envia a foto (até 4,5 MB, limite da Anam).
+  experimental: { serverActions: { bodySizeLimit: "5mb" } },
   turbopack: {
     rules: {
       "*.css": {

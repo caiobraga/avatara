@@ -50,12 +50,17 @@ export function CountUp({
   suffix = "",
   decimals = 0,
   duration = 1600,
+  currency,
+  locale = "pt-BR",
 }: {
   to: number;
   prefix?: string;
   suffix?: string;
   decimals?: number;
   duration?: number;
+  /** Se vier, formata como dinheiro compacto na moeda e no formato locais ("R$ 46,7 mi", "$8.4M"). */
+  currency?: string;
+  locale?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [value, setValue] = useState(0);
@@ -86,7 +91,14 @@ export function CountUp({
   return (
     <span ref={ref} className="tabular-nums">
       {prefix}
-      {value.toLocaleString("pt-BR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}
+      {currency
+        ? new Intl.NumberFormat(locale, {
+            style: "currency",
+            currency,
+            notation: "compact",
+            maximumFractionDigits: 1,
+          }).format(value)
+        : value.toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}
       {suffix}
     </span>
   );

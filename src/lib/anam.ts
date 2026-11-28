@@ -97,3 +97,43 @@ export async function listVoices(gender: "female" | "male"): Promise<AnamVoice[]
   const data = await call<{ data: AnamVoice[] }>(`/voices?${q}`);
   return data.data ?? [];
 }
+
+/**
+ * Cria um avatar realista a partir da foto do próprio criador (com o
+ * consentimento dado no cadastro). A Anam pede uma foto com um único rosto;
+ * "auto" ajusta enquadramento e tamanho.
+ * Docs: https://anam.ai/docs/api-reference/avatars/create-avatar
+ */
+export async function createAvatarFromPhoto(input: { displayName: string; photo: Blob }): Promise<AnamAvatar> {
+  const key = process.env.ANAM_API_KEY;
+  if (!key) throw new AnamError("ANAM_API_KEY não configurada.");
+  const form = new FormData();
+  form.set("displayName", input.displayName.slice(0, 60));
+  form.set("avatarModel", "cara-4.1-express");
+  form.set("imageProcessing", "auto");
+  form.set("imageFile", input.photo, "foto.jpg");
+  const res = await fetch(`${BASE_URL}/avatars`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}` },
+    body: form,
+  });
+  const body = (await res.json().catch(() => null)) as (AnamAvatar & { message?: string; error?: string }) | null;
+  if (!res.ok || !body?.id) {
+    throw new AnamError(body?.message ?? body?.error ?? `Anam respondeu ${res.status}`, res.status);
+  }
+  return {
+    id: body.id,
+    displayName: body.displayName,
+    imageUrl: body.imageUrl ?? null,
+    portraitImageUrl: body.portraitImageUrl ?? null,
+    idleVideoUrl: body.idleVideoUrl ?? null,
+  };
+}
+
+/** Primeira voz pt-BR do gênero pedido (ou a definida por variável de ambiente). */
+export async function defaultVoice(gender: "F" | "M"): Promise<string | null> {
+  const env = gender === "F" ? process.env.ANAM_VOICE_FEMALE : process.env.ANAM_VOICE_MALE;
+  if (env) return env;
+  const list = await listVoices(gender === "F" ? "female" : "male").catch(() => []);
+  return list[0]?.id ?? null;
+}

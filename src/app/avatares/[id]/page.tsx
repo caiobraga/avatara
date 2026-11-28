@@ -51,7 +51,7 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
           {c.demo && (
             <p className="rounded-xl bg-amber-50 p-2 text-xs text-amber-800">
               Persona de demonstração: nome e estilo são fictícios
-              ; o corpo 3D é um modelo aberto (CC0).
+              ; o rosto e a voz são de um avatar de banco licenciado pela Anam.
             </p>
           )}
         </Card>
