@@ -130,6 +130,24 @@ export async function createAvatarFromPhoto(input: { displayName: string; photo:
   };
 }
 
+/**
+ * Apaga o avatar na Anam (apagamento definitivo, para pedidos de remoção).
+ * Um avatar que já não existe conta como apagado.
+ * Docs: https://anam.ai/docs/api-reference/avatars/delete-avatar
+ */
+export async function deleteAvatar(id: string): Promise<void> {
+  const key = process.env.ANAM_API_KEY;
+  if (!key) throw new AnamError("ANAM_API_KEY não configurada.");
+  const res = await fetch(`${BASE_URL}/avatars/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${key}` },
+  });
+  if (!res.ok && res.status !== 404) {
+    const body = (await res.json().catch(() => null)) as { message?: string; error?: string } | null;
+    throw new AnamError(body?.message ?? body?.error ?? `Anam respondeu ${res.status}`, res.status);
+  }
+}
+
 /** Primeira voz pt-BR do gênero pedido (ou a definida por variável de ambiente). */
 export async function defaultVoice(gender: "F" | "M"): Promise<string | null> {
   const env = gender === "F" ? process.env.ANAM_VOICE_FEMALE : process.env.ANAM_VOICE_MALE;

@@ -34,3 +34,36 @@ export async function copyToBlob(key: string, url: string): Promise<string | nul
     return null;
   }
 }
+
+/** Grava um arquivo enviado no R2. Devolve a chave, ou null sem R2. */
+export async function putBlob(key: string, data: Blob, contentType: string): Promise<string | null> {
+  const bucket = getCloudflareContext().env.MEDIA;
+  if (!bucket) return null;
+  await bucket.put(key, await data.arrayBuffer(), { httpMetadata: { contentType } });
+  return key;
+}
+
+/** URL pública de uma chave do R2 (ou null sem MEDIA_PUBLIC_URL). */
+export function publicUrl(key: string): string | null {
+  const base = process.env.MEDIA_PUBLIC_URL;
+  return base ? `${base.replace(/\/$/, "")}/${key}` : null;
+}
+
+/** Chave do R2 de uma URL pública nossa (ou null se a URL é de fora). */
+export function keyFromPublicUrl(url: string | null | undefined): string | null {
+  const base = process.env.MEDIA_PUBLIC_URL?.replace(/\/$/, "");
+  if (!url || !base || !url.startsWith(`${base}/`)) return null;
+  return url.slice(base.length + 1);
+}
+
+/** Apaga arquivos do R2. Chaves nulas são ignoradas; uma falha só vai para o log. */
+export async function deleteBlobs(keys: (string | null | undefined)[]): Promise<void> {
+  const bucket = getCloudflareContext().env.MEDIA;
+  const list = keys.filter((k): k is string => Boolean(k));
+  if (!bucket || list.length === 0) return;
+  try {
+    await bucket.delete(list);
+  } catch (err) {
+    console.error(JSON.stringify({ event: "media.delete_failed", keys: list, error: String(err) }));
+  }
+}

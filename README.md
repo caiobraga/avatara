@@ -18,8 +18,12 @@ vídeos. Cada uso é aprovado pelo criador, identificado como IA e pago no Pix.
   - a IA escreve o roteiro no jeito do criador e barra produtos proibidos e promessas enganosas;
   - o pagamento é por Pix (AbacatePay, Modo Teste);
   - o criador aprova, e a HeyGen gera o vídeo vertical.
-- **Ser criador** (`/criador`): licenciar o avatar com três consentimentos
-  explícitos, aprovar ou recusar roteiros, ver os ganhos (80% de cada vídeo) e pausar a licença.
+- **Ser criador** (`/criador`): licenciar o avatar com um **vídeo de consentimento**,
+  aprovar ou recusar roteiros, ver os ganhos (80% de cada vídeo), pausar e revogar a licença:
+  - como no digital twin da HeyGen, a própria pessoa grava até 30 s lendo o nome, a autorização e um código aleatório;
+  - o link vale uma vez e por 24 h, e abre no celular por QR code;
+  - o Whisper (Workers AI) confere a fala, e uma imagem do vídeo vira o avatar: o rosto é o de quem consentiu;
+  - revogar apaga o rosto (Anam e R2) e recusa os pedidos pendentes.
 - **Preço na moeda local:** o país vem da Cloudflare e o câmbio é o do dia. A cobrança é em reais.
 
 Cinco influenciadores de demonstração (personas fictícias) são criados sozinhos na
@@ -45,7 +49,7 @@ pnpm preview                 # o mesmo app no runtime da Cloudflare (workerd), p
 ```
 
 ```bash
-pnpm test        # dinheiro, moedas, divisão, datas, webhook, cliente HeyGen
+pnpm test        # dinheiro, moedas, divisão, datas, webhook, cliente HeyGen, consentimento
 pnpm typecheck
 pnpm lint
 ```
@@ -67,6 +71,7 @@ requisição é curto demais para o Next.js.
    pnpm exec wrangler r2 bucket dev-url enable avatara-media
    ```
    Copie a URL `pub-….r2.dev` para `MEDIA_PUBLIC_URL` no `wrangler.jsonc`.
+   O binding `AI` (Workers AI, para conferir o vídeo de consentimento) não precisa de criação: já está no `wrangler.jsonc`.
 3. Cadastre os segredos:
    ```bash
    pnpm exec wrangler secret put ANTHROPIC_API_KEY
@@ -87,7 +92,9 @@ Confira tudo em `/api/health`.
 - As personas são fictícias. Os rostos são avatares de banco licenciados pela
   Anam, e cada um pode ser trocado por um rosto sintético (`ANAM_AVATAR_<SLUG>`).
   Sempre com o selo "Avatar de IA" e #publi.
-- No produto, cada criador usa o próprio rosto e a própria voz, com consentimento gravado.
+- Cada criador novo só entra na vitrine depois do vídeo de consentimento. A
+  checagem confere a fala, mas ainda não compara rostos nem detecta deepfake ou
+  gravação de tela (próximos passos em `docs/ARQUITETURA.md`).
 - A demo não tem login. Os avatares de demonstração não podem ser alterados pelo público.
 - Tetos diários (globais e por IP) e sessões de vídeo de no máximo 5 minutos limitam o custo.
 

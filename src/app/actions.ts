@@ -4,10 +4,9 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { MARKETPLACES, type Marketplace } from "@/db/schema";
 import { AbacatePayError } from "@/lib/abacatepay";
-import { AnamError, anamConfigured, createAvatarFromPhoto, defaultVoice } from "@/lib/anam";
+import { ConsentError, consentPath, restartConsent, revokeConsent, startConsent } from "@/lib/consent";
 import { HeyGenError } from "@/lib/heygen";
 import { DEFAULT_LOOK, PLACEHOLDER_PORTRAIT } from "@/lib/looks";
-import { copyToBlob } from "@/lib/media";
 import {
   approveOrder,
   createCreator,
@@ -113,12 +112,10 @@ export async function rejectOrderAction(orderId: string, reason: string): Promis
   return run(() => rejectOrder(orderId, reason.slice(0, 300)), "Recusado.", "Não deu para recusar.");
 }
 
-/** Cadastro de criador, com os três consentimentos explícitos. */
-const MAX_PHOTO_BYTES = 4_500_000; // limite da Anam
-
 /**
- * Cadastro de criador, com os três consentimentos explícitos. Com a Anam
- * configurada, a foto do próprio criador vira um avatar realista em tempo real.
+ * Cadastro de criador, com os três termos marcados. O avatar ainda não existe:
+ * o cadastro fica "pending" e fora da vitrine, e a pessoa segue para gravar o
+ * vídeo de consentimento (lib/consent.ts). A foto do avatar sai desse vídeo.
  */
 export async function createCreatorAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const get = (k: string) => String(formData.get(k) ?? "").trim();
@@ -129,70 +126,36 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
   const price = parseBRLToCents(get("price"));
   const consents = ["consentImage", "consentApproval", "consentLabel"].every((k) => formData.get(k) === "on");
   const gender: "F" | "M" = get("gender") === "M" ? "M" : "F";
-  const photo = formData.get("photo");
-  const hasPhoto = photo instanceof Blob && photo.size > 0;
   const lookId = get("heygenAvatarId");
-  const imageUrl = get("imageUrl");
-  const realistic = anamConfigured();
+  const fullName = get("fullName").replace(/\s+/g, " ");
 
   if (get("name").length < 2) return { error: "Qual é o seu nome de criador?" };
+  if (fullName.split(" ").length < 2 || fullName.length > 120) {
+    return { error: "Escreva o seu nome completo, como vai dizer no vídeo." };
+  }
   if (!/^@?[\w.]{2,30}$/.test(get("handle"))) return { error: "Use um @ válido, sem espaços." };
   if (niches.length === 0) return { error: "Escolha pelo menos um nicho." };
   if (!price || price < 1000) return { error: "O preço mínimo por vídeo é R$ 10,00." };
   if (get("voiceStyle").length < 10) return { error: "Descreva o seu jeito de falar." };
-  if (realistic) {
-    if (!hasPhoto) return { error: "Envie uma foto sua, de frente, para criar o seu avatar." };
-    if (photo.size > MAX_PHOTO_BYTES) return { error: "A foto precisa ter até 4,5 MB." };
-    if (!/^image\/(jpeg|png|webp)$/.test(photo.type)) return { error: "Envie a foto em JPG, PNG ou WebP." };
-  } else if (!lookId && !/^https:\/\//.test(imageUrl)) {
-    return { error: "Escolha um avatar ou informe o link https da sua foto." };
-  }
-  if (!consents) return { error: "Para entrar na vitrine, aceite os três termos." };
+  if (!consents) return { error: "Para licenciar o seu avatar, aceite os três termos." };
 
   const handle = get("handle").startsWith("@") ? get("handle") : `@${get("handle")}`;
-  const name = get("name").slice(0, 60);
-
-  // A foto do próprio criador vira o avatar realista dele (com o consentimento acima).
-  let anamAvatarId: string | null = null;
-  let anamVoiceId: string | null = null;
-  let portrait: string | null = null;
-  let idleVideo: string | null = null;
-  if (realistic && hasPhoto) {
-    try {
-      const avatar = await createAvatarFromPhoto({ displayName: name, photo });
-      anamAvatarId = avatar.id;
-      anamVoiceId = await defaultVoice(gender);
-      const slug = handle.slice(1).toLowerCase();
-      const image = avatar.portraitImageUrl ?? avatar.imageUrl;
-      [portrait, idleVideo] = await Promise.all([
-        image ? copyToBlob(`avatars/${slug}-${avatar.id}.jpg`, image) : null,
-        avatar.idleVideoUrl ? copyToBlob(`avatars/${slug}-${avatar.id}-idle.mp4`, avatar.idleVideoUrl) : null,
-      ]);
-    } catch (err) {
-      console.error(JSON.stringify({ event: "creator.avatar_failed", error: String(err) }));
-      const msg = err instanceof AnamError && err.status && err.status < 500 ? ` (${err.message})` : "";
-      return {
-        error: `Não deu para criar o avatar com essa foto${msg}. Use uma foto de frente, com um só rosto e boa luz.`,
-      };
-    }
-  }
-
-  let id: string;
+  let token: string;
   try {
     const c = await createCreator({
-      name,
+      name: get("name").slice(0, 60),
       handle,
       bio: (get("bio") || "Criador no Avatara.").slice(0, 160),
       niches,
       voiceStyle: get("voiceStyle").slice(0, 300),
       greeting: null,
-      imageUrl: portrait ?? (lookId ? get("lookImageUrl") || imageUrl : imageUrl) ?? PLACEHOLDER_PORTRAIT,
-      previewVideoUrl: idleVideo,
-      liveAvatar: { kind: anamAvatarId && anamVoiceId ? "anam" : "voice", gender, look: DEFAULT_LOOK },
+      imageUrl: PLACEHOLDER_PORTRAIT,
+      previewVideoUrl: null,
+      liveAvatar: { kind: "voice", gender, look: DEFAULT_LOOK },
       heygenAvatarId: lookId || null,
       heygenVoiceId: get("voiceId") || null,
-      anamAvatarId,
-      anamVoiceId,
+      anamAvatarId: null,
+      anamVoiceId: null,
       priceCents: price,
       blockedCategories: get("blocked")
         .split(",")
@@ -201,12 +164,35 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
         .slice(0, 10),
       autoApprove: false,
     });
-    id = c.id;
+    token = await startConsent(c.id, fullName);
   } catch (err) {
     const dup = String(err).includes("UNIQUE");
     return { error: dup ? "Esse @ já está no Avatara." : "Não deu para cadastrar agora. Tente de novo." };
   }
-  redirect(`/criador?id=${id}`);
+  redirect(consentPath(token));
+}
+
+/** Link novo de consentimento, para quem ainda não gravou ou não passou. */
+export async function restartConsentAction(creatorId: string): Promise<FormState> {
+  let token: string;
+  try {
+    token = await restartConsent(creatorId);
+  } catch (err) {
+    return { error: err instanceof ConsentError ? err.message : "Não deu para abrir um link novo." };
+  }
+  redirect(consentPath(token));
+}
+
+/** Revoga a licença de vez: o rosto é apagado e o avatar não volta. */
+export async function revokeConsentAction(creatorId: string): Promise<FormState> {
+  try {
+    await revokeConsent(creatorId);
+  } catch (err) {
+    console.error(JSON.stringify({ event: "consent.revoke_failed", creatorId, error: String(err) }));
+    return { error: err instanceof ConsentError ? err.message : "Não deu para revogar agora. Tente de novo." };
+  }
+  refresh();
+  return { ok: "Licença revogada. O seu rosto foi apagado." };
 }
 
 export async function updateCreatorAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -221,7 +207,8 @@ export async function updateCreatorAction(_prev: FormState, formData: FormData):
   await updateCreatorSettings(id, {
     priceCents: price,
     autoApprove: formData.get("autoApprove") === "on",
-    licenseActive: formData.get("licenseActive") === "on",
+    // Só volta a ficar ativa com o consentimento em vídeo aceito.
+    licenseActive: creator.consentStatus === "accepted" && formData.get("licenseActive") === "on",
     blockedCategories: String(formData.get("blocked") ?? "")
       .split(",")
       .map((s) => s.trim())

@@ -5,6 +5,7 @@ import { approveOrderAction, rejectOrderAction } from "@/app/actions";
 import { ActionButton, RejectButton } from "@/components/client";
 import { CreatorSettings } from "@/components/CreatorForms";
 import { Card, StatusPill } from "@/components/ui";
+import { latestConsent } from "@/lib/consent";
 import { creatorStats, listAllCreators, listOrders } from "@/lib/market";
 import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script";
@@ -36,11 +37,34 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
     );
   }
 
-  const [stats, orders, money] = await Promise.all([
+  const [stats, orders, money, consent] = await Promise.all([
     creatorStats(creator.id),
     listOrders({ creatorId: creator.id }),
     moneyFormatter(),
+    latestConsent(creator.id),
   ]);
+  const day = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  const license =
+    creator.consentStatus === "pending"
+      ? {
+          label: consent?.status === "review" ? "Em conferência" : "Falta o vídeo",
+          tone: "text-amber-700",
+          detail:
+            consent?.status === "review"
+              ? `vídeo recebido em ${day(consent.submittedAt ?? consent.createdAt)}`
+              : "grave o vídeo de consentimento",
+        }
+      : creator.consentStatus === "revoked"
+        ? {
+            label: "Revogada",
+            tone: "text-red-700",
+            detail: consent?.revokedAt ? `em ${day(consent.revokedAt)}; rosto apagado` : "rosto apagado",
+          }
+        : {
+            label: creator.licenseActive ? "Ativa" : "Pausada",
+            tone: creator.licenseActive ? "" : "text-red-700",
+            detail: `consentimento em vídeo em ${day(creator.consentAt)} (termos v${creator.consentVersion})`,
+          };
   // O repasse ao criador é em reais (Pix): mostramos em reais.
   const formatBRL = money.brl;
   const toApprove = orders.filter((o) => o.status === "awaiting_creator");
@@ -84,12 +108,8 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
         </Card>
         <Card>
           <p className="text-sm text-stone-500">Licença</p>
-          <p className={`text-2xl font-semibold ${creator.licenseActive ? "" : "text-red-700"}`}>
-            {creator.licenseActive ? "Ativa" : "Pausada"}
-          </p>
-          <p className="text-xs text-stone-400">
-            consentimento em {new Date(creator.consentAt).toLocaleDateString("pt-BR")}
-          </p>
+          <p className={`text-2xl font-semibold ${license.tone}`}>{license.label}</p>
+          <p className="text-xs text-stone-400">{license.detail}</p>
         </Card>
       </div>
 

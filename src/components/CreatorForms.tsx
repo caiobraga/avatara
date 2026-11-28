@@ -1,7 +1,14 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { createCreatorAction, updateCreatorAction, type FormState } from "@/app/actions";
+import {
+  createCreatorAction,
+  restartConsentAction,
+  revokeConsentAction,
+  updateCreatorAction,
+  type FormState,
+} from "@/app/actions";
+import { ActionButton } from "@/components/client";
 import type { Creator } from "@/db/schema";
 
 const field =
@@ -24,12 +31,20 @@ export function CreatorSettings({ creator, price }: { creator: Creator; price: s
         <input type="checkbox" name="autoApprove" defaultChecked={creator.autoApprove} className="mt-1" />
         <span>Pré-aprovar roteiros que passam na revisão (o vídeo sai logo após o pagamento)</span>
       </label>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="licenseActive" defaultChecked={creator.licenseActive} className="mt-1" />
-        <span>
-          Licença ativa. Desmarque para tirar o avatar da vitrine na hora; nenhum vídeo novo é gerado.
-        </span>
-      </label>
+      {creator.consentStatus === "accepted" ? (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="licenseActive" defaultChecked={creator.licenseActive} className="mt-1" />
+          <span>
+            Licença ativa. Desmarque para pausar: o avatar sai da vitrine na hora e nenhum vídeo novo é gerado.
+          </span>
+        </label>
+      ) : (
+        <p className="text-sm text-stone-500">
+          {creator.consentStatus === "pending"
+            ? "A licença fica ativa quando o seu vídeo de consentimento passar."
+            : "Licença revogada: o seu rosto foi apagado e o avatar não volta."}
+        </p>
+      )}
       <div className="flex items-center gap-3">
         <button disabled={pending} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-white disabled:opacity-50">
           {pending ? "Salvando…" : "Salvar"}
@@ -37,7 +52,35 @@ export function CreatorSettings({ creator, price }: { creator: Creator; price: s
         {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
         {state?.ok && <span className="text-sm text-emerald-700">{state.ok}</span>}
       </div>
+      {!creator.demo && <ConsentControls creator={creator} />}
     </form>
+  );
+}
+
+/** Gravar o consentimento (se falta) ou revogar a licença de vez (diferente de pausar). */
+function ConsentControls({ creator }: { creator: Creator }) {
+  if (creator.consentStatus === "pending") {
+    return (
+      <div className="grid gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
+        <p>Falta o vídeo de consentimento: até lá, o avatar não aparece para ninguém.</p>
+        <ActionButton action={restartConsentAction.bind(null, creator.id)} label="Gravar o vídeo agora" variant="primary" />
+      </div>
+    );
+  }
+  if (creator.consentStatus !== "accepted") return null;
+  return (
+    <div className="grid gap-2 border-t border-black/5 pt-3 text-xs text-stone-500">
+      <p>
+        Revogar é diferente de pausar: apagamos o seu rosto, a foto e o vídeo de consentimento, e recusamos os pedidos
+        esperando você. Os vídeos já entregues continuam com os vendedores. Não dá para desfazer.
+      </p>
+      <ActionButton
+        action={revokeConsentAction.bind(null, creator.id)}
+        label="Revogar a licença e apagar meu rosto"
+        variant="danger"
+        confirmText="Revogar de vez? O seu rosto é apagado e o avatar não volta."
+      />
+    </div>
   );
 }
 
@@ -61,13 +104,16 @@ export function CreatorSignup({
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createCreatorAction, null);
   const [look, setLook] = useState<LookOption | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
   return (
     <form action={action} className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">
           Nome de criador
           <input name="name" required className={field} placeholder="Ex.: Lu Beleza" />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Nome completo (você vai dizer no vídeo)
+          <input name="fullName" required autoComplete="name" className={field} placeholder="Ex.: Luana Souza Lima" />
         </label>
         <label className="grid gap-1 text-sm">
           @ nas redes
@@ -105,31 +151,11 @@ export function CreatorSignup({
       {realistic ? (
         <fieldset className="grid gap-3">
           <legend className="mb-1 text-sm">Seu avatar realista</legend>
-          <div className="flex flex-wrap items-center gap-4">
-            <label className="group relative grid size-32 cursor-pointer place-items-center overflow-hidden rounded-3xl bg-gradient-to-br from-[#dbe4ff] to-[#f3d9fa] ring-1 ring-black/10">
-              {preview ? (
-                // eslint-disable-next-line @next/next/no-img-element -- pré-visualização local da foto
-                <img src={preview} alt="Sua foto" className="size-full object-cover" />
-              ) : (
-                <span className="px-3 text-center text-xs font-medium text-ink/60">Toque para escolher a foto</span>
-              )}
-              <input
-                type="file"
-                name="photo"
-                accept="image/jpeg,image/png,image/webp"
-                required
-                className="absolute inset-0 cursor-pointer opacity-0"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  setPreview(f ? URL.createObjectURL(f) : null);
-                }}
-              />
-            </label>
-            <div className="max-w-sm space-y-2 text-xs text-muted">
-              <p>Foto sua, de frente, com um só rosto, boa luz e fundo simples. JPG, PNG ou WebP, até 4,5 MB.</p>
-              <p>Em menos de um minuto ela vira o seu avatar realista, que fala ao vivo em português.</p>
-            </div>
-          </div>
+          <p className="max-w-lg text-xs text-muted">
+            Na próxima tela, você grava um vídeo de até 30 segundos lendo uma frase com o seu nome e um código. Uma
+            imagem desse vídeo vira o seu avatar realista: assim, só você licencia o seu rosto. Dá para gravar no celular
+            pelo QR code.
+          </p>
           <label className="grid max-w-xs gap-1 text-sm">
             Voz do avatar
             <select name="gender" className={field} defaultValue="F">
@@ -144,8 +170,8 @@ export function CreatorSignup({
           {looks.length > 0 ? (
             <>
               <p className="text-xs text-stone-500">
-                Na demo, escolha um avatar licenciado da HeyGen. No produto, você grava 2 minutos de vídeo e a
-                HeyGen cria o seu avatar (Digital Twin), só com o seu consentimento.
+                Na demo, escolha um avatar licenciado da HeyGen para os vídeos. Na próxima tela, você grava o vídeo de
+                consentimento, e sem ele o avatar não entra na vitrine.
               </p>
               <input type="hidden" name="heygenAvatarId" value={look?.id ?? ""} />
               <input type="hidden" name="lookImageUrl" value={look?.image ?? ""} />
@@ -179,10 +205,9 @@ export function CreatorSignup({
               )}
             </>
           ) : (
-            <label className="grid gap-1 text-sm">
-              Link https de uma foto sua, de frente (a HeyGen anima a foto)
-              <input name="imageUrl" type="url" className={field} placeholder="https://..." />
-            </label>
+            <p className="text-xs text-stone-500">
+              Na próxima tela, você grava o vídeo de consentimento. Uma imagem dele vira a foto que a HeyGen anima.
+            </p>
           )}
         </fieldset>
       )}
@@ -191,11 +216,11 @@ export function CreatorSignup({
         <legend className="px-1 font-semibold">Termos de licença do avatar (v2026-11-28)</legend>
         <label className="flex items-start gap-2">
           <input type="checkbox" name="consentImage" className="mt-1" />
-          <span>Sou a pessoa da foto e autorizo o uso do meu rosto e de uma voz sintética, como avatar de IA, só em lives e vídeos de produto contratados pelo Avatara.</span>
+          <span>Sou a pessoa que vai aparecer no vídeo de consentimento e autorizo o uso do meu rosto e de uma voz sintética, como avatar de IA, só em lives e vídeos de produto contratados pelo Avatara.</span>
         </label>
         <label className="flex items-start gap-2">
           <input type="checkbox" name="consentApproval" className="mt-1" />
-          <span>Sei que posso recusar qualquer roteiro e tirar meu avatar da vitrine a qualquer momento.</span>
+          <span>Sei que posso recusar qualquer roteiro, pausar a licença e também revogá-la, e aí o meu rosto é apagado.</span>
         </label>
         <label className="flex items-start gap-2">
           <input type="checkbox" name="consentLabel" className="mt-1" />
@@ -205,7 +230,7 @@ export function CreatorSignup({
 
       <div className="flex flex-wrap items-center gap-3">
         <button disabled={pending} className="rounded-full bg-brand px-6 py-3 font-semibold text-white disabled:opacity-50">
-          {pending ? "Criando…" : "Entrar na vitrine"}
+          {pending ? "Criando…" : "Continuar para o vídeo"}
         </button>
         {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
       </div>

@@ -47,6 +47,8 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 | 10 | Conversa | `POST /api/chat` em SSE, com Claude Opus 5.5, esforço baixo e ferramenta `mostrar_produto`; `ctx.waitUntil` para gravar o turno mesmo se o visitante sair | No Workers, trabalho pendente é cancelado na desconexão. |
 | 11 | Abuso | Tetos diários globais e por IP (`cf-connecting-ip`, com hash), mais o binding de Rate Limiting | O `x-forwarded-for` pode ser forjado atrás da Cloudflare. |
 | 12 | Seed | Automático na primeira visita (`ensureSeeded`) e de novo quando a Anam é configurada | O site abre pronto, sem passo manual. |
+| 13 | Consentimento | **Vídeo de consentimento**, no modelo do digital twin da HeyGen (`lib/consent.ts`): o cadastro fica `pending` e fora da vitrine; link de uso único (24 h, só o hash do token no banco) com QR code; até 30 s lendo nome completo, "autorizo" e um código de 6 dígitos; o Whisper (`@cf/openai/whisper-large-v3-turbo`) confere a fala; um quadro do vídeo vira a foto do avatar (Anam ou HeyGen) | A HeyGen não pede consentimento para avatar de foto. Tirar a foto do próprio vídeo garante que o rosto do avatar é o de quem consentiu, sem comparar rostos. O código impede reaproveitar um vídeo antigo. Fala que não bate: nada é guardado e abre um link novo. Sem Workers AI: o vídeo fica em `review`, para conferir à mão. |
+| 14 | Revogação | **Revogar ≠ pausar.** Revogar apaga o avatar na Anam (`DELETE /v1/avatars/{id}`), a foto, o vídeo parado e os vídeos de consentimento no R2, e recusa os pedidos esperando aprovação. Fica o registro com as datas | A HeyGen não tem endpoint de revogação, só de apagar. LGPD art. 8, § 5º (revogação a qualquer momento) e art. 11 (dado biométrico). Os vídeos já entregues ficam com os vendedores, e a tela diz isso. |
 
 ## Variáveis e bindings
 
@@ -59,6 +61,7 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 | `ANTHROPIC_API_KEY` | secret | sim |
 | `ANAM_API_KEY` | secret | sim (avatar realista) |
 | `ANAM_VOICE_FEMALE`, `ANAM_VOICE_MALE`, `ANAM_AVATAR_<SLUG>` | vars | opcional (senão: primeira voz pt-BR e rostos padrão) |
+| `AI` | binding Workers AI | sim (conferir o vídeo de consentimento; sem ele, o vídeo fica para conferir à mão) |
 | `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` | secrets | sim (pedidos) |
 | `HEYGEN_API_KEY`, `HEYGEN_CALLBACK_SECRET` | secrets | para vídeos |
 | `IP_HASH_SALT` | secret | recomendado |
@@ -71,18 +74,20 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 ## Confiança e regras (o que aparece na tela)
 
 - Selo "Avatar de IA" e "#publi" o tempo todo na sala e nos vídeos (CDC art. 36 e guia de influenciadores do CONAR, edição de maio de 2026).
-- Consentimento específico e revogável para rosto e voz (LGPD art. 11, dado biométrico), com data e versão dos termos.
-- O criador aprova cada roteiro. Também pode pausar a licença, e o avatar some da vitrine e da sala.
+- Consentimento específico e revogável para rosto e voz (LGPD art. 11, dado biométrico), com data e versão dos termos, gravado em vídeo pela própria pessoa (decisão 13).
+- O criador aprova cada roteiro. Também pode pausar a licença, e o avatar some da vitrine e da sala, ou revogá-la, e o rosto é apagado (decisão 14).
 - O avatar só fala os fatos cadastrados do produto. Não promete saúde nem renda, e diz que é IA se perguntarem.
 - Todo o histórico da conversa fica gravado (`chat_messages`) para auditoria do criador.
 - O TikTok Shop proíbe voz de IA em LIVE (regra dos EUA, maio de 2026). Por isso a sala ao vivo é no Avatara, e as lojas recebem vídeos identificados.
 
 ## Próximos passos
 
-1. **Rosto do próprio criador.** Foto do criador (`POST /v1/avatars` da Anam) e voz clonada, com consentimento gravado.
-2. **Gêmeo digital do criador real.** Vídeo de consentimento gravado (como na HeyGen e na Anam), checagem de vivacidade e detecção de sósias.
-3. **Repasse automático.** Subcontas e `splits` do Pix na AbacatePay, com extrato por uso (minutos e vendas).
-4. **Cobrança em outras moedas.** Hoje a cobrança é Pix em reais. Para quem é de fora: cartão (Stripe), com o mesmo preço convertido.
+1. **Voz do próprio criador.** O rosto já sai do vídeo de consentimento; falta clonar a voz, com o mesmo consentimento.
+2. **Checagem mais forte do vídeo.** Comparar o rosto com um documento (ou o AWS Rekognition `CompareFaces`), prova de vivacidade contra gravação de tela e deepfake, detecção de sósias e famosos, e uma fila de revisão para os vídeos em `review`.
+3. **Bucket privado para os vídeos de consentimento.** Hoje ficam no mesmo R2, com chave aleatória e sem URL pública salva, mas o bucket tem a URL `r2.dev` ligada. Dado biométrico vai para um bucket só dele, sem acesso público.
+4. **Digital Twin da HeyGen.** Com o avatar em vídeo da HeyGen, usar `POST /v3/avatars/{group_id}/consent`: mostrar a `data.url` como QR, `reroute_url` de volta ao painel e consultar o `consent_status` (não há webhook).
+5. **Repasse automático.** Subcontas e `splits` do Pix na AbacatePay, com extrato por uso (minutos e vendas).
+6. **Cobrança em outras moedas.** Hoje a cobrança é Pix em reais. Para quem é de fora: cartão (Stripe), com o mesmo preço convertido.
 
 ## Fontes
 
@@ -93,6 +98,9 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 - Anam: https://anam.ai/docs/javascript-sdk/examples/custom-llm, https://anam.ai/pricing, https://anam.ai/tools/latency-benchmark
 - HeyGen LiveAvatar: https://docs.liveavatar.com/api-reference/full-mode/sessions/create-session-token
 - HeyGen v3 (vídeo): https://developers.heygen.com/reference/create-video
+- HeyGen, consentimento do digital twin: https://developers.heygen.com/docs/avatar-consent, https://developers.heygen.com/reference/create-avatar-consent, https://help.heygen.com/en/articles/12092609-recording-your-consent-video
+- Anam, apagar avatar: https://anam.ai/docs/api-reference/avatars/delete-avatar
+- Workers AI, Whisper: https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/
 - TikTok Shop e voz de IA em LIVE: https://www.socialmediatoday.com/news/tiktok-bans-ai-generated-voices-in-shopping-livestreams/822977/
 - Avatar do Luo Yonghao (CNBC): https://www.nbclosangeles.com/news/business/money-report/ai-humans-in-china-just-proved-they-are-better-influencers-it-only-took-a-duo-7-hours-to-rake-in-more-than-7-million/3727949/
 - TikTok Shop no Brasil, primeiro ano: https://newsroom.tiktok.com/tiktok-shop-cresce-102-vezes-em-seu-primeiro-ano-no-brasil?lang=pt-BR

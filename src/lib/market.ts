@@ -67,15 +67,17 @@ export async function getCreator(id: string): Promise<Creator | null> {
 export async function createCreator(
   input: Omit<
     Creator,
-    "id" | "createdAt" | "consentAt" | "consentVersion" | "licenseActive" | "demo"
+    "id" | "createdAt" | "consentAt" | "consentVersion" | "consentStatus" | "licenseActive" | "demo"
   >,
 ): Promise<Creator> {
+  // Fica fora da vitrine até o vídeo de consentimento passar (lib/consent.ts).
   const [c] = await db
     .insert(creators)
     .values({
       ...input,
       id: newId(),
-      licenseActive: true,
+      licenseActive: false,
+      consentStatus: "pending",
       demo: false,
       consentAt: new Date().toISOString(),
       consentVersion: CONSENT_VERSION,
@@ -325,6 +327,8 @@ export async function approveOrder(orderId: string): Promise<void> {
   const order = await getOrder(orderId);
   if (!order || !order.script) return;
   if (order.status !== "awaiting_creator" && order.status !== "failed") return;
+  // Sem consentimento válido, nenhum vídeo novo é gerado.
+  if (order.creator.consentStatus !== "accepted") return;
 
   const attempt = order.status === "failed" ? order.videoAttempts + 1 : Math.max(order.videoAttempts, 1);
   const moved = await setStatus(orderId, ["awaiting_creator", "failed"], {

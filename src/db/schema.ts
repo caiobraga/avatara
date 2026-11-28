@@ -13,6 +13,9 @@ export interface LiveAvatarConfig {
   rate?: number;
 }
 
+export const CONSENT_STATUSES = ["pending", "accepted", "revoked"] as const;
+export type ConsentStatus = (typeof CONSENT_STATUSES)[number];
+
 /**
  * Criador: a pessoa que licencia o próprio avatar (rosto + voz). O consentimento
  * é explícito, registrado com data e versão dos termos, e pode ser revogado:
@@ -47,6 +50,12 @@ export const creators = sqliteTable(
       .default(sql`'[]'`),
     autoApprove: integer("auto_approve", { mode: "boolean" }).notNull().default(false),
     licenseActive: integer("license_active", { mode: "boolean" }).notNull().default(true),
+    /**
+     * "pending": cadastrado, esperando o vídeo de consentimento (fora da vitrine).
+     * "accepted": o vídeo passou; só então o avatar existe e a licença pode ficar ativa.
+     * "revoked": o criador revogou; o rosto foi apagado e a licença não volta.
+     */
+    consentStatus: text("consent_status", { enum: CONSENT_STATUSES }).notNull().default("accepted"),
     consentAt: text("consent_at").notNull(),
     consentVersion: text("consent_version").notNull(),
     /** Persona de demonstração: não pode ser editada pela demo pública. */
@@ -54,6 +63,51 @@ export const creators = sqliteTable(
     createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => [uniqueIndex("creators_handle_unique").on(t.handle)],
+);
+
+export const CONSENT_ATTEMPT_STATUSES = [
+  "waiting", // link aberto, esperando o vídeo
+  "checking", // vídeo recebido, conferindo a fala
+  "accepted",
+  "rejected", // a fala não bateu (nome, código ou autorização)
+  "review", // sem transcrição automática: fica para conferir à mão
+] as const;
+export type ConsentAttemptStatus = (typeof CONSENT_ATTEMPT_STATUSES)[number];
+
+/**
+ * Uma tentativa de consentimento em vídeo (como o digital twin da HeyGen): um
+ * link de uso único que vale 24 h, um código aleatório lido em voz alta e o
+ * vídeo gravado pela própria pessoa. O registro fica mesmo depois de revogado,
+ * mas o vídeo e a foto são apagados.
+ */
+export const creatorConsents = sqliteTable(
+  "creator_consents",
+  {
+    id: text("id").primaryKey(),
+    creatorId: text("creator_id")
+      .notNull()
+      .references(() => creators.id),
+    /** SHA-256 do token do link. O token em si nunca é gravado. */
+    tokenHash: text("token_hash").notNull(),
+    /** Código de 6 dígitos que a pessoa lê no vídeo: impede reaproveitar um vídeo antigo. */
+    code: text("code").notNull(),
+    /** Nome completo, como a pessoa o diz no vídeo. */
+    fullName: text("full_name").notNull(),
+    termsVersion: text("terms_version").notNull(),
+    status: text("status", { enum: CONSENT_ATTEMPT_STATUSES }).notNull().default("waiting"),
+    statusReason: text("status_reason"),
+    expiresAt: text("expires_at").notNull(),
+    /** Chaves no R2 (não são URLs públicas). Ficam nulas depois da revogação. */
+    videoKey: text("video_key"),
+    frameKey: text("frame_key"),
+    transcript: text("transcript"),
+    ipHash: text("ip_hash"),
+    userAgent: text("user_agent"),
+    submittedAt: text("submitted_at"),
+    revokedAt: text("revoked_at"),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [uniqueIndex("creator_consents_token_unique").on(t.tokenHash), index("creator_consents_creator_idx").on(t.creatorId)],
 );
 
 export const MARKETPLACES = ["tiktok_shop", "shopee", "mercado_livre", "amazon", "outro"] as const;
@@ -195,3 +249,4 @@ export type Creator = typeof creators.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
+export type CreatorConsent = typeof creatorConsents.$inferSelect;
