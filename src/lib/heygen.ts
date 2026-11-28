@@ -47,6 +47,9 @@ export async function createVideo(input: {
   voiceId?: string | null;
   title: string;
   idempotencyKey: string;
+  /** Aviso da HeyGen quando o vídeo termina (só um empurrão: o status é relido). */
+  callbackUrl?: string | null;
+  callbackId?: string;
 }): Promise<string> {
   const common = {
     script: input.script,
@@ -54,6 +57,8 @@ export async function createVideo(input: {
     title: input.title.slice(0, 200),
     aspect_ratio: "9:16",
     resolution: "720p",
+    ...(input.callbackUrl ? { callback_url: input.callbackUrl } : {}),
+    ...(input.callbackId ? { callback_id: input.callbackId } : {}),
   };
   const body =
     input.source.kind === "avatar"

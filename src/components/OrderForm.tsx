@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import { createOrderAction, type FormState } from "@/app/actions";
 
 const field =
-  "w-full rounded-xl border border-black/10 bg-stone-50 px-3 py-2.5 outline-none focus:border-fuchsia-600 focus:bg-white";
+  "w-full rounded-xl border border-black/10 bg-stone-50 px-3 py-2.5 outline-none focus:border-brand-2 focus:bg-white";
 
 export function OrderForm({ creatorId, creatorName }: { creatorId: string; creatorName: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createOrderAction, null);
@@ -57,7 +57,7 @@ export function OrderForm({ creatorId, creatorName }: { creatorId: string; creat
         <button
           type="submit"
           disabled={pending}
-          className="rounded-full bg-gradient-to-r from-fuchsia-600 to-orange-500 px-6 py-3 font-semibold text-white disabled:opacity-50"
+          className="rounded-full bg-brand px-6 py-3 font-semibold text-white disabled:opacity-50"
         >
           {pending ? `Escrevendo o roteiro no jeito de ${first}…` : "Gerar roteiro e ir para o pagamento"}
         </button>

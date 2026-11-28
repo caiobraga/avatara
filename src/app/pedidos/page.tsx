@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { myOrderIds } from "@/app/actions";
+import { myOrderIds } from "@/lib/visitor";
 import { StatusPill } from "@/components/ui";
 import { listOrders } from "@/lib/market";
 import { formatBRL } from "@/lib/money";
@@ -24,7 +24,7 @@ async function List() {
   if (list.length === 0) {
     return (
       <p className="rounded-3xl bg-white p-6 text-center text-stone-500 ring-1 ring-black/5">
-        Nenhum pedido neste navegador. <Link href="/" className="text-fuchsia-700 underline">Escolha um avatar</Link>.
+        Nenhum pedido neste navegador. <Link href="/" className="text-brand-2 underline">Escolha um avatar</Link>.
       </p>
     );
   }

@@ -5,7 +5,7 @@ import { createCreatorAction, updateCreatorAction, type FormState } from "@/app/
 import type { Creator } from "@/db/schema";
 
 const field =
-  "w-full rounded-xl border border-black/10 bg-stone-50 px-3 py-2.5 outline-none focus:border-fuchsia-600 focus:bg-white";
+  "w-full rounded-xl border border-black/10 bg-stone-50 px-3 py-2.5 outline-none focus:border-brand-2 focus:bg-white";
 
 export function CreatorSettings({ creator, price }: { creator: Creator; price: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(updateCreatorAction, null);
@@ -31,7 +31,7 @@ export function CreatorSettings({ creator, price }: { creator: Creator; price: s
         </span>
       </label>
       <div className="flex items-center gap-3">
-        <button disabled={pending} className="rounded-full bg-[#16131a] px-5 py-2 text-sm font-medium text-white disabled:opacity-50">
+        <button disabled={pending} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-white disabled:opacity-50">
           {pending ? "Salvando…" : "Salvar"}
         </button>
         {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
@@ -114,7 +114,7 @@ export function CreatorSignup({
                   type="button"
                   key={l.id}
                   onClick={() => setLook(l)}
-                  className={`overflow-hidden rounded-xl ring-2 ${look?.id === l.id ? "ring-fuchsia-600" : "ring-transparent"}`}
+                  className={`overflow-hidden rounded-xl ring-2 ${look?.id === l.id ? "ring-brand-2" : "ring-transparent"}`}
                   title={l.name}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element -- prévia externa da HeyGen */}
@@ -162,7 +162,7 @@ export function CreatorSignup({
       </fieldset>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button disabled={pending} className="rounded-full bg-gradient-to-r from-fuchsia-600 to-orange-500 px-6 py-3 font-semibold text-white disabled:opacity-50">
+        <button disabled={pending} className="rounded-full bg-brand px-6 py-3 font-semibold text-white disabled:opacity-50">
           {pending ? "Criando…" : "Entrar na vitrine"}
         </button>
         {state?.error && <span className="text-sm text-red-700">{state.error}</span>}

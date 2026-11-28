@@ -1,61 +1,39 @@
 # Avatara
 
-**Marketplace de avatares de criadores para vender no TikTok Shop, na Shopee e em
-outras lojas.** O criador licencia o próprio avatar de IA (rosto e voz), define o
-preço e o que não divulga. O lojista escolhe um avatar, descreve o produto e recebe
-um vídeo vertical pronto para postar. O criador aprova cada roteiro e recebe por
-cada vídeo, no Pix.
+**Live commerce com avatares de criadores.** O criador licencia o próprio avatar de
+IA. O público conversa com o avatar ao vivo, em português, e vê os produtos na tela.
+Lojistas do TikTok Shop, da Shopee e do Mercado Livre contratam vídeos. Cada uso é
+aprovado pelo criador, identificado como IA e pago no Pix.
 
 > Projeto do Hack Brasil 2026, trilha **Cultura & economia criativa**: uma forma
-> nova de remunerar quem cria.
+> nova de remunerar quem cria. Arquitetura e pesquisa: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
-## Por que agora
+## O que dá para fazer
 
-Na China, avatares digitais já fazem lives e vídeos de produto o dia inteiro, e o
-modelo está chegando ao TikTok Shop e à Shopee no mundo todo. Quem ganha hoje são
-as ferramentas. O criador, cujo rosto e voz vendem, fica de fora ou vê o rosto
-usado sem permissão. O Avatara põe o criador no centro: o avatar é dele, a licença
-é dele e a maior parte do dinheiro também.
+- **Conversar ao vivo com um avatar** (`/ao-vivo/[id]`): avatar 3D com leitura
+  labial em português, voz, legenda, cartão de produto que aparece na hora e chat
+  por texto ou microfone. Roda no navegador, sem instalar nada.
+- **Contratar um vídeo** (`/avatares/[id]`): a IA escreve o roteiro no jeito do
+  criador e barra produtos proibidos e promessas enganosas. O pagamento é por Pix
+  (AbacatePay, Modo Teste). O criador aprova, e a HeyGen gera o vídeo vertical.
+- **Ser criador** (`/criador`): licenciar o avatar com três consentimentos
+  explícitos, aprovar ou recusar roteiros, ver ganhos (80% de cada vídeo) e pausar
+  a licença.
 
-## Como funciona
+Cinco influenciadores de demonstração (personas fictícias) já vêm prontos, cada um
+com voz, jeito de falar e produtos próprios: Lu Beleza, Bia Tech, Dona Neide,
+Carol Move e Mari Mãe.
 
-1. **O criador licencia o avatar.** Ele aceita três termos explícitos (uso da
-   imagem e da voz, poder de recusa e de revogação, selo de IA). Define nichos,
-   preço, jeito de falar e as categorias que não divulga.
-2. **O lojista contrata.** Ele escolhe o avatar na vitrine e descreve o produto.
-3. **A IA escreve o roteiro e revisa o produto** (Claude, com saída estruturada):
-   - um gancho para os 3 primeiros segundos, a fala no jeito do criador, a legenda e as hashtags;
-   - bloqueia categorias proibidas (apostas, armas, tabaco, medicamentos,
-     promessas de renda) e as que o criador recusa;
-   - tira promessas enganosas ("emagrece", "cura", "garantido") e avisa o que mudou.
-4. **O lojista paga por Pix** (AbacatePay). 80% fica com o criador e 20% com a plataforma.
-5. **O criador aprova ou recusa.** Nenhum vídeo sai sem a aprovação dele. Se
-   ele recusar, o pagamento volta.
-6. **A HeyGen gera o vídeo** 9:16 com o avatar falando o roteiro. A legenda
-   leva "Conteúdo feito com IA · #publi".
+## Stack
 
-## Arquitetura
-
-```
-Lojista ──▶ /avatares/[id] ──▶ Claude (roteiro + revisão) ──▶ pedido
-        ──▶ /pedidos/[id]  ──▶ AbacatePay (Pix) ──webhook──▶ pago
-Criador ──▶ /criador       ──▶ aprova ──▶ HeyGen v3 (vídeo 9:16) ──▶ pronto
-```
-
-- **Next.js 16** (App Router, Server Components, Server Actions), TypeScript, Tailwind 4.
-- **Claude Opus 5.5** pelo SDK oficial, com saída estruturada (Zod). Os dados do
-  lojista entram como dados, não como instruções.
-- **HeyGen API v3**: `POST /v3/videos` (avatar ou foto, `aspect_ratio: 9:16`, com
-  `Idempotency-Key`) e `GET /v3/videos/{id}`.
-- **AbacatePay API v2**: Pix por checkout transparente, simulação no Modo Teste e
-  webhook com dupla verificação (segredo + HMAC-SHA256 do corpo cru).
-- **Drizzle ORM** com libSQL: arquivo SQLite local, Turso em produção.
-- Dinheiro sempre em centavos inteiros. Os tetos diários de roteiros e de vídeos
-  protegem a demo pública de custo sem fim.
-
-Código principal: [`src/lib/market.ts`](src/lib/market.ts),
-[`src/lib/script.ts`](src/lib/script.ts), [`src/lib/heygen.ts`](src/lib/heygen.ts),
-[`src/lib/abacatepay.ts`](src/lib/abacatepay.ts).
+- Next.js 16 (App Router, Server Components, Server Actions), TypeScript, Tailwind 4.
+- Claude Opus 5.5 (`@anthropic-ai/sdk`):
+  - conversa em streaming, com ferramenta para mostrar produtos;
+  - roteiro e revisão com saída estruturada.
+- TalkingHead (MIT) + three.js para o avatar 3D, com o módulo de leitura labial
+  pt-BR. Modelo base MPFB/MakeHuman (CC0), comprimido para 3 MB.
+- HeyGen API v3 (vídeo 9:16), AbacatePay API v2 (Pix), Vercel Blob.
+- Drizzle ORM + libSQL: SQLite local, Turso em produção, com migrações versionadas.
 
 ## Rodar localmente
 
@@ -63,41 +41,39 @@ Requer Node 22+ e pnpm.
 
 ```bash
 pnpm install
-cp .env.example .env.local   # ANTHROPIC_API_KEY, HEYGEN_API_KEY, ABACATEPAY_API_KEY
-pnpm db:push                 # cria o banco local
-pnpm db:seed --reset         # criadores de demonstração (com avatares da HeyGen se houver chave)
+cp .env.example .env.local   # pelo menos ANTHROPIC_API_KEY
+pnpm db:migrate              # cria o banco local
+pnpm db:seed                 # influenciadores e produtos de demonstração
 pnpm dev
 ```
 
-- Use a chave do **Modo Teste** da AbacatePay: nada é cobrado e o botão "Simular
-  pagamento" aparece.
-- Sem `HEYGEN_API_KEY`, tudo funciona até a aprovação. O vídeo falha com aviso e
-  o botão "Tentar de novo".
+Sem chaves, a vitrine, as salas e o avatar 3D funcionam. A conversa pede a
+`ANTHROPIC_API_KEY`, o Pix pede a `ABACATEPAY_API_KEY` (Modo Teste) e o vídeo
+pede a `HEYGEN_API_KEY`. Veja o que está configurado em `/api/health`.
 
 ```bash
-pnpm test        # dinheiro, divisão do valor, datas, webhook e cliente HeyGen
+pnpm test        # dinheiro, divisão, datas, webhook e cliente HeyGen
 pnpm typecheck
 pnpm lint
 ```
 
-## Publicar (Vercel + Turso)
+## Publicar na Vercel
 
-1. Crie um banco no [Turso](https://turso.tech) e rode
-   `DATABASE_URL=libsql://... DATABASE_AUTH_TOKEN=... pnpm exec drizzle-kit push`.
-2. Importe o repositório na Vercel e configure as variáveis do `.env.example`.
-3. Na AbacatePay (Modo Teste), cadastre o webhook
+1. Importe o repositório na Vercel.
+2. Em Storage, adicione o **Turso** e o **Blob**. As variáveis são injetadas sozinhas.
+3. Configure `ANTHROPIC_API_KEY`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`,
+   `HEYGEN_API_KEY` e `IP_HASH_SALT`.
+4. Faça o deploy. O build aplica as migrações e cria os influenciadores (`pnpm build`).
+5. Na AbacatePay (Modo Teste), cadastre o webhook
    `https://<seu-app>/api/webhooks/abacatepay` com o evento `transparent.completed`.
 
 ## Ética e limites da demo
 
-- As personas de demonstração são fictícias. Os rostos e as vozes são avatares
-  públicos licenciados pela HeyGen, ou ilustrações quando não há chave. Nenhum
-  dado de pessoa real.
-- No produto, o criador grava o próprio Digital Twin na HeyGen, só com consentimento.
-- A demo não tem login: os painéis do criador e do lojista ficam abertos para o júri.
-- O repasse ao criador aparece no painel. No produto, ele usaria as subcontas e o
-  `splits` do Pix da AbacatePay.
+- As personas são fictícias. O corpo 3D é um modelo aberto (CC0), sem rosto de pessoa real.
+- Todo conteúdo leva o selo "Avatar de IA" e #publi, e tudo o que o avatar diz fica registrado.
+- A demo não tem login. Os avatares de demonstração não podem ser alterados pelo público.
+- Tetos diários (globais e por IP) limitam o custo da demo pública.
 
 ## Licença
 
-MIT
+MIT. O modelo 3D MPFB/MakeHuman é CC0.

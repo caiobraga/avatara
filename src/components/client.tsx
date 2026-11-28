@@ -19,7 +19,7 @@ export function ActionButton({
   const [pending, start] = useTransition();
   const [result, setResult] = useState<FormState>(null);
   const cls = {
-    primary: "bg-[#16131a] text-white hover:bg-black",
+    primary: "bg-ink text-white hover:bg-black",
     ghost: "bg-white ring-1 ring-black/10 hover:bg-stone-50",
     danger: "bg-white text-red-700 ring-1 ring-red-200 hover:bg-red-50",
   }[variant];

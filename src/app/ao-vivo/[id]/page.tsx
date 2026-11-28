@@ -1,0 +1,76 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { LiveRoom } from "@/components/live/LiveRoom";
+import { DEFAULT_LOOK, HOST_MODEL_URL } from "@/lib/looks";
+import { getCreator, listProducts } from "@/lib/market";
+import { formatBRL } from "@/lib/money";
+import { MARKETPLACE_LABEL } from "@/lib/script";
+
+export const metadata: Metadata = { title: "Sala ao vivo · Avatara" };
+
+export default function LivePage({ params }: PageProps<"/ao-vivo/[id]">) {
+  return (
+    <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-10">
+      <Suspense fallback={<div className="mx-auto aspect-[9/16] max-w-[440px] animate-pulse rounded-[32px] bg-stone-200/60" />}>
+        <Room params={params} />
+      </Suspense>
+    </main>
+  );
+}
+
+async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }) {
+  await connection();
+  const { id } = await params;
+  const creator = await getCreator(id);
+  if (!creator || !creator.licenseActive) notFound();
+  const products = await listProducts(creator.id);
+  const live = creator.liveAvatar;
+  const first = creator.name.split(" ")[0];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <Link href="/" className="text-sm text-muted hover:text-foreground">
+            ← Vitrine
+          </Link>
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+            Ao vivo com <span className="text-brand">{first}</span>
+          </h1>
+        </div>
+        <Link
+          href={`/avatares/${creator.id}`}
+          className="rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white"
+        >
+          Contratar {first} · {formatBRL(creator.priceCents)}/vídeo
+        </Link>
+      </div>
+      <LiveRoom
+        creator={{
+          id: creator.id,
+          name: creator.name,
+          handle: creator.handle,
+          imageUrl: creator.imageUrl,
+          greeting:
+            creator.greeting ??
+            `Oi! Eu sou ${first}, avatar de IA aqui no Avatara. Me pergunta sobre os produtos da sala!`,
+          modelUrl: live?.modelUrl ?? HOST_MODEL_URL,
+          look: live?.look ?? DEFAULT_LOOK,
+          pitch: live?.pitch ?? 1,
+          rate: live?.rate ?? 1,
+        }}
+        products={products.map((p) => ({
+          id: p.id,
+          name: p.name,
+          price: p.priceCents ? formatBRL(p.priceCents) : "Preço no anúncio",
+          marketplace: MARKETPLACE_LABEL[p.marketplace],
+          emoji: p.emoji,
+          url: p.url,
+        }))}
+      />
+    </div>
+  );
+}

@@ -1,19 +1,91 @@
 @import "tailwindcss";
 
+/*
+ * Linguagem visual de plataformas de humanos digitais (referência: grandes
+ * plataformas de live commerce): fundo claro e frio, títulos enormes com
+ * gradiente perolado, pílulas em azul-violeta, cartões com reflexo ciano/lilás
+ * e formas de vidro iridescente.
+ */
 :root {
-  --background: #fbf8f5;
-  --foreground: #16131a;
+  --background: #f5f8f9;
+  --foreground: #16161a;
+  --muted: #6b6f7b;
+  --brand-1: #2e8bf5;
+  --brand-2: #5a6cf2;
+  --brand-3: #8257f0;
+  --pearl-1: #f5dffc;
+  --pearl-2: #d5c9f4;
+  --pearl-3: #aee4ed;
+  --ink: #0c0d14;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --color-muted: var(--muted);
+  --color-brand-1: var(--brand-1);
+  --color-brand-2: var(--brand-2);
+  --color-brand-3: var(--brand-3);
+  --color-ink: var(--ink);
+  --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-inter), "Inter", system-ui, sans-serif;
+}
+
+@utility text-pearl {
+  background: linear-gradient(90deg, #fff, #fff 40%, var(--pearl-1) 62%, var(--pearl-2) 80%, var(--pearl-3));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility text-brand {
+  background: linear-gradient(120deg, var(--brand-1), var(--brand-2) 50%, var(--brand-3));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility bg-brand {
+  background-image: linear-gradient(120deg, var(--brand-1), var(--brand-2) 50%, var(--brand-3));
+}
+
+@utility card-sheen {
+  background-image: linear-gradient(145deg, rgba(142, 232, 226, 0.18), #fff 44%, rgba(169, 147, 244, 0.18));
+}
+
+@utility glass-blob {
+  background:
+    radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.9), transparent 40%),
+    conic-gradient(from 200deg, #aee4ed, #8257f0, #2e8bf5, #f5dffc, #aee4ed);
+  filter: blur(0.5px) saturate(1.1);
+  opacity: 0.55;
+  border-radius: 9999px;
+}
+
+@keyframes float-slow {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-14px) rotate(6deg); }
+}
+
+@utility animate-float {
+  animation: float-slow 9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float { animation: none; }
+}
+
+@keyframes slide-up {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@utility animate-slide-up {
+  animation: slide-up 0.35s ease-out both;
 }

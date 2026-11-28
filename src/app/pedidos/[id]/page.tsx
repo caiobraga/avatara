@@ -12,7 +12,7 @@ import { ActionButton, CopyButton, LiveStatus } from "@/components/client";
 import { AiBadge, Card, StatusPill } from "@/components/ui";
 import type { OrderStatus } from "@/db/schema";
 import { heygenConfigured } from "@/lib/heygen";
-import { ensureOrderPix, freshVideoUrl, getOrder, type OrderView } from "@/lib/market";
+import { ensureOrderPix, getOrder, playableVideoUrl, type OrderView } from "@/lib/market";
 import { formatBRL } from "@/lib/money";
 import { MARKETPLACE_LABEL } from "@/lib/script";
 
@@ -91,8 +91,8 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
             </p>
           ) : (
             <>
-              <div className="rounded-2xl bg-gradient-to-br from-fuchsia-50 to-orange-50 p-4">
-                <p className="text-xs font-semibold uppercase tracking-wider text-fuchsia-700">Gancho (0–3 s)</p>
+              <div className="rounded-2xl bg-gradient-to-br from-[#eef2ff] to-[#fdf2f8] p-4">
+                <p className="text-xs font-semibold uppercase tracking-wider text-brand-2">Gancho (0–3 s)</p>
                 <p className="mt-1 text-lg font-semibold">{s.gancho}</p>
               </div>
               <div>
@@ -108,7 +108,7 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
                   <CopyButton text={`${s.legenda}\n\n${s.hashtags.map((h) => `#${h}`).join(" ")}`} label="Copiar legenda" />
                 </div>
                 <p className="mt-2">{s.legenda}</p>
-                <p className="mt-1 text-sm text-fuchsia-700">{s.hashtags.map((h) => `#${h}`).join(" ")}</p>
+                <p className="mt-1 text-sm text-brand-2">{s.hashtags.map((h) => `#${h}`).join(" ")}</p>
               </div>
               {s.alertas.length > 0 && (
                 <div className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
@@ -187,7 +187,7 @@ async function StatePanel({ order, first, pixError }: { order: OrderView; first:
           <p className="text-sm text-stone-600">
             Nenhum vídeo sai sem o criador ver o roteiro. Se {first} recusar, o pagamento volta para você.
           </p>
-          <Link href={`/criador?id=${order.creatorId}`} className="inline-block rounded-full bg-[#16131a] px-4 py-2 text-sm font-medium text-white">
+          <Link href={`/criador?id=${order.creatorId}`} className="inline-block rounded-full bg-ink px-4 py-2 text-sm font-medium text-white">
             Demo: abrir o painel de {first} ↗
           </Link>
         </Card>
@@ -200,12 +200,12 @@ async function StatePanel({ order, first, pixError }: { order: OrderView; first:
             {first} aprovou. O avatar está gravando na HeyGen; leva de 1 a 5 minutos. Esta página atualiza sozinha.
           </p>
           <div className="h-2 overflow-hidden rounded-full bg-stone-100">
-            <div className="h-full w-1/3 animate-pulse rounded-full bg-gradient-to-r from-fuchsia-600 to-orange-500" />
+            <div className="h-full w-1/3 animate-pulse rounded-full bg-brand" />
           </div>
         </Card>
       );
     case "ready": {
-      const url = await freshVideoUrl(order);
+      const url = await playableVideoUrl(order);
       return (
         <Card className="space-y-3">
           <div className="flex items-center justify-between">
@@ -215,7 +215,7 @@ async function StatePanel({ order, first, pixError }: { order: OrderView; first:
           {url ? (
             <>
               <video src={url} poster={order.thumbnailUrl ?? undefined} controls playsInline className="mx-auto aspect-[9/16] w-full max-w-[300px] rounded-2xl bg-black" />
-              <a href={url} download className="block rounded-full bg-[#16131a] px-4 py-2 text-center text-sm font-medium text-white">
+              <a href={url} download className="block rounded-full bg-ink px-4 py-2 text-center text-sm font-medium text-white">
                 Baixar vídeo (9:16)
               </a>
             </>
@@ -231,7 +231,7 @@ async function StatePanel({ order, first, pixError }: { order: OrderView; first:
         <Card className="space-y-2">
           <h2 className="text-lg font-semibold">{first} recusou</h2>
           <p className="text-sm text-stone-600">Motivo: {order.statusReason}</p>
-          <p className="text-sm text-stone-600">O pagamento volta para você. Escolha outro avatar na vitrine.</p>
+          <p className="text-sm text-stone-600">O pagamento é devolvido (no Modo Teste, a devolução é simulada). Escolha outro avatar na vitrine.</p>
         </Card>
       );
     case "failed":

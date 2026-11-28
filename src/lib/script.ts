@@ -73,10 +73,12 @@ export async function generateScript(input: {
   productPriceCents: number | null;
   productDetails: string;
   productUrl: string | null;
-}): Promise<Script> {
+}, beforeCall?: () => Promise<void>): Promise<Script> {
   if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
     throw new ScriptConfigError("Falta a ANTHROPIC_API_KEY para gerar o roteiro.");
   }
+  // O teto de uso só conta chamadas que vão de fato ao modelo.
+  await beforeCall?.();
   const client = new Anthropic();
   const c = input.creator;
 

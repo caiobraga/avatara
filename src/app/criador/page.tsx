@@ -29,7 +29,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
     return (
       <Card className="text-center">
         <p className="text-stone-600">Nenhum criador ainda.</p>
-        <Link href="/criador/novo" className="mt-3 inline-block rounded-full bg-[#16131a] px-5 py-2.5 text-white">
+        <Link href="/criador/novo" className="mt-3 inline-block rounded-full bg-ink px-5 py-2.5 text-white">
           Licenciar meu avatar
         </Link>
       </Card>
@@ -54,12 +54,12 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
             <Link
               key={c.id}
               href={`/criador?id=${c.id}`}
-              className={`rounded-full px-3 py-1 ring-1 ring-black/10 ${c.id === creator.id ? "bg-[#16131a] text-white" : "bg-white"}`}
+              className={`rounded-full px-3 py-1 ring-1 ring-black/10 ${c.id === creator.id ? "bg-ink text-white" : "bg-white"}`}
             >
               {c.name.split(" ")[0]}
             </Link>
           ))}
-          <Link href="/criador/novo" className="rounded-full px-3 py-1 text-fuchsia-700 ring-1 ring-fuchsia-200">
+          <Link href="/criador/novo" className="rounded-full px-3 py-1 text-brand-2 ring-1 ring-brand-2/30">
             + Novo
           </Link>
         </nav>
@@ -101,7 +101,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
                   <span className="text-sm font-semibold text-emerald-700">+{formatBRL(o.creatorShareCents)}</span>
                 </div>
                 <p className="text-sm text-stone-500">De {o.sellerName} · categoria: {o.script?.categoria}</p>
-                <blockquote className="border-l-4 border-fuchsia-300 pl-3 text-[15px] leading-relaxed">
+                <blockquote className="border-l-4 border-brand-2/40 pl-3 text-[15px] leading-relaxed">
                   {o.script?.fala}
                 </blockquote>
                 {o.script && o.script.alertas.length > 0 && (

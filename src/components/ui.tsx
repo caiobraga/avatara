@@ -31,7 +31,7 @@ export function StatusPill({ status }: { status: OrderStatus }) {
 export function AiBadge({ className = "" }: { className?: string }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white ${className}`}
+      className={`inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur ${className}`}
     >
       ✦ Avatar de IA
     </span>
@@ -39,5 +39,33 @@ export function AiBadge({ className = "" }: { className?: string }) {
 }
 
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <section className={`rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5 ${className}`}>{children}</section>;
+  return (
+    <section className={`card-sheen rounded-3xl p-5 shadow-[0_10px_40px_-20px_rgba(46,52,120,0.25)] ring-1 ring-black/5 ${className}`}>
+      {children}
+    </section>
+  );
+}
+
+/** Retrato do avatar sobre o fundo da sala dele. */
+export function Portrait({
+  src,
+  alt,
+  backdrop,
+  className = "",
+}: {
+  src: string;
+  alt: string;
+  backdrop?: [string, string];
+  className?: string;
+}) {
+  const bg = backdrop ?? ["#dbe4ff", "#f3d9fa"];
+  return (
+    <div
+      className={`relative overflow-hidden ${className}`}
+      style={{ background: `linear-gradient(170deg, ${bg[0]}, ${bg[1]})` }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar (PNG local ou imagem externa) */}
+      <img src={src} alt={alt} className="absolute inset-0 size-full object-cover object-top" />
+    </div>
+  );
 }

@@ -1,15 +1,12 @@
-import { isEmpty, resetData, seedDemoCreators } from "../src/lib/seed";
+import { seedDemoData } from "../src/lib/seed";
 
-// pnpm db:seed          -> cria os criadores de demonstração se o banco estiver vazio
-// pnpm db:seed --reset  -> apaga tudo e cria de novo
-async function main() {
-  if (process.argv.includes("--reset")) await resetData();
-  if (!(await isEmpty())) {
-    console.log("O banco já tem dados. Use --reset para recomeçar.");
-    return;
-  }
-  const withHeyGen = await seedDemoCreators();
-  console.log(`Criadores de demonstração criados (${withHeyGen} com avatar da HeyGen).`);
-}
-
-main().then(() => process.exit(0));
+// Cria ou atualiza os influenciadores de demonstração. Idempotente: roda em todo build.
+seedDemoData()
+  .then(() => {
+    console.log("Influenciadores de demonstração prontos.");
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error("Falha no seed:", err);
+    process.exit(1);
+  });

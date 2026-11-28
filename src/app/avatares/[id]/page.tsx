@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { OrderForm } from "@/components/OrderForm";
-import { AiBadge, Card } from "@/components/ui";
+import Link from "next/link";
+import { AiBadge, Card, Portrait } from "@/components/ui";
 import { getCreator, splitAmount } from "@/lib/market";
 import { formatBRL } from "@/lib/money";
 import { FORBIDDEN_CATEGORIES } from "@/lib/script";
@@ -27,15 +28,17 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
   return (
     <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
       <div className="space-y-4">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-fuchsia-100 to-orange-100 ring-1 ring-black/5">
+        <div className="relative overflow-hidden rounded-3xl ring-1 ring-black/5">
           {c.previewVideoUrl ? (
             <video src={c.previewVideoUrl} poster={c.imageUrl} autoPlay muted loop playsInline className="aspect-[3/4] w-full object-cover" />
           ) : (
-            // eslint-disable-next-line @next/next/no-img-element -- imagem de avatar externa
-            <img src={c.imageUrl} alt={`Avatar de ${c.name}`} className="aspect-[3/4] w-full object-cover" />
+            <Portrait src={c.imageUrl} alt={`Avatar de ${c.name}`} backdrop={c.liveAvatar?.look?.backdrop} className="aspect-[3/4] w-full" />
           )}
           <AiBadge className="absolute left-3 top-3" />
         </div>
+        <Link href={`/ao-vivo/${c.id}`} className="bg-brand block rounded-full py-3 text-center font-semibold text-white">
+          Conversar ao vivo com {c.name.split(" ")[0]}
+        </Link>
         <Card className="space-y-2 text-sm">
           <p className="font-semibold">Licença do avatar</p>
           <p className="text-stone-600">
@@ -47,7 +50,7 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
           {c.demo && (
             <p className="rounded-xl bg-amber-50 p-2 text-xs text-amber-800">
               Persona de demonstração: nome e estilo são fictícios
-              {c.heygenAvatarId ? "; o rosto e a voz são um avatar público licenciado pela HeyGen." : "."}
+              ; o corpo 3D é um modelo aberto (CC0).
             </p>
           )}
         </Card>
@@ -55,7 +58,7 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
 
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">{c.name}</h1>
+          <h1 className="text-4xl font-extrabold tracking-tight">{c.name}</h1>
           <p className="text-stone-500">{c.handle}</p>
           <p className="mt-3 text-lg">{c.bio}</p>
           <div className="mt-3 flex flex-wrap gap-2 text-sm">

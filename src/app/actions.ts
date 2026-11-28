@@ -1,9 +1,10 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { MARKETPLACES, type Marketplace } from "@/db/schema";
+import { AbacatePayError } from "@/lib/abacatepay";
+import { HeyGenError } from "@/lib/heygen";
 import {
   approveOrder,
   createCreator,
@@ -13,20 +14,26 @@ import {
   regenerateScript,
   rejectOrder,
   simulateOrderPayment,
-  syncOrderPayment,
+  syncOrder,
   updateCreatorSettings,
 } from "@/lib/market";
 import { parseBRLToCents } from "@/lib/money";
 import { ScriptConfigError } from "@/lib/script";
-import { isEmpty, NICHES, seedDemoCreators } from "@/lib/seed";
+import { NICHES, seedDemoData } from "@/lib/seed";
+import { rememberOrder } from "@/lib/visitor";
 
 export type FormState = { error?: string; ok?: string } | null;
 
-const ORDERS_COOKIE = "avatara_pedidos";
-
+/** Só mensagens que fomos nós que escrevemos chegam à tela; o resto vira uma genérica. */
 function errorMessage(err: unknown, fallback: string): string {
-  if (err instanceof QuotaError || err instanceof ScriptConfigError) return err.message;
-  if (err instanceof Error && err.message.length < 200) return err.message;
+  if (
+    err instanceof QuotaError ||
+    err instanceof ScriptConfigError ||
+    err instanceof AbacatePayError ||
+    err instanceof HeyGenError
+  ) {
+    return err.message;
+  }
   return fallback;
 }
 
@@ -52,34 +59,21 @@ export async function createOrderAction(_prev: FormState, formData: FormData): P
   try {
     id = await createOrder({
       creatorId: get("creatorId"),
-      sellerName: get("sellerName"),
-      sellerEmail: get("sellerEmail"),
+      sellerName: get("sellerName").slice(0, 80),
+      sellerEmail: get("sellerEmail").slice(0, 120),
       marketplace,
-      productName: get("productName"),
-      productUrl: url || null,
+      productName: get("productName").slice(0, 120),
+      productUrl: url ? url.slice(0, 500) : null,
       productPriceCents,
       productDetails: get("productDetails").slice(0, 3000),
     });
   } catch (err) {
-    console.error("createOrder", err);
-    return { error: errorMessage(err, "Não deu para criar o pedido. Tente de novo.") };
+    console.error(JSON.stringify({ event: "order.create_failed", error: String(err) }));
+    if (err instanceof Error && err.message === "Este avatar não está disponível.") return { error: err.message };
+    return { error: errorMessage(err, "Não deu para criar o pedido agora. Tente de novo em instantes.") };
   }
-
-  // "Meus pedidos" deste navegador, sem login.
-  const jar = await cookies();
-  const ids = (jar.get(ORDERS_COOKIE)?.value ?? "").split(",").filter(Boolean);
-  jar.set(ORDERS_COOKIE, [id, ...ids].slice(0, 30).join(","), {
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 90,
-    path: "/",
-  });
+  await rememberOrder(id);
   redirect(`/pedidos/${id}`);
-}
-
-export async function myOrderIds(): Promise<string[]> {
-  const jar = await cookies();
-  return (jar.get(ORDERS_COOKIE)?.value ?? "").split(",").filter(Boolean);
 }
 
 async function run(fn: () => Promise<void>, ok: string, fallback: string): Promise<FormState> {
@@ -88,7 +82,7 @@ async function run(fn: () => Promise<void>, ok: string, fallback: string): Promi
     refresh();
     return { ok };
   } catch (err) {
-    console.error(err);
+    console.error(JSON.stringify({ event: "action.failed", error: String(err) }));
     return { error: errorMessage(err, fallback) };
   }
 }
@@ -102,7 +96,7 @@ export async function simulatePaymentAction(orderId: string): Promise<FormState>
 }
 
 export async function syncPaymentAction(orderId: string): Promise<FormState> {
-  return run(() => syncOrderPayment(orderId), "Status atualizado.", "Não deu para consultar.");
+  return run(() => syncOrder(orderId, true), "Status atualizado.", "Não deu para consultar.");
 }
 
 export async function approveOrderAction(orderId: string): Promise<FormState> {
@@ -116,7 +110,10 @@ export async function rejectOrderAction(orderId: string, reason: string): Promis
 /** Cadastro de criador, com os três consentimentos explícitos. */
 export async function createCreatorAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const get = (k: string) => String(formData.get(k) ?? "").trim();
-  const niches = formData.getAll("niches").map(String).filter((n) => (NICHES as readonly string[]).includes(n));
+  const niches = formData
+    .getAll("niches")
+    .map(String)
+    .filter((n) => (NICHES as readonly string[]).includes(n));
   const price = parseBRLToCents(get("price"));
   const consents = ["consentImage", "consentApproval", "consentLabel"].every((k) => formData.get(k) === "on");
   const lookId = get("heygenAvatarId");
@@ -133,32 +130,45 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
   if (!consents) return { error: "Para entrar na vitrine, aceite os três termos." };
 
   const handle = get("handle").startsWith("@") ? get("handle") : `@${get("handle")}`;
-  const c = await createCreator({
-    name: get("name"),
-    handle,
-    bio: get("bio") || "Criador no Avatara.",
-    niches,
-    voiceStyle: get("voiceStyle"),
-    imageUrl: lookId ? get("lookImageUrl") || imageUrl : imageUrl,
-    previewVideoUrl: null,
-    heygenAvatarId: lookId || null,
-    heygenVoiceId: get("voiceId") || null,
-    priceCents: price,
-    blockedCategories: get("blocked")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 10),
-    autoApprove: false,
-    demo: false,
-  });
-  redirect(`/criador?id=${c.id}`);
+  let id: string;
+  try {
+    const c = await createCreator({
+      name: get("name").slice(0, 60),
+      handle,
+      bio: (get("bio") || "Criador no Avatara.").slice(0, 160),
+      niches,
+      voiceStyle: get("voiceStyle").slice(0, 300),
+      greeting: null,
+      imageUrl: lookId ? get("lookImageUrl") || imageUrl : imageUrl,
+      previewVideoUrl: null,
+      liveAvatar: null,
+      heygenAvatarId: lookId || null,
+      heygenVoiceId: get("voiceId") || null,
+      anamAvatarId: null,
+      anamVoiceId: null,
+      priceCents: price,
+      blockedCategories: get("blocked")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 10),
+      autoApprove: false,
+    });
+    id = c.id;
+  } catch (err) {
+    const dup = String(err).includes("UNIQUE");
+    return { error: dup ? "Esse @ já está no Avatara." : "Não deu para cadastrar agora. Tente de novo." };
+  }
+  redirect(`/criador?id=${id}`);
 }
 
 export async function updateCreatorAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const id = String(formData.get("id") ?? "");
   const creator = await getCreator(id);
   if (!creator) return { error: "Criador não encontrado." };
+  if (creator.demo) {
+    return { error: "Este é um avatar de demonstração: a licença dele não pode ser alterada aqui." };
+  }
   const price = parseBRLToCents(String(formData.get("price") ?? ""));
   if (!price || price < 1000) return { error: "O preço mínimo por vídeo é R$ 10,00." };
   await updateCreatorSettings(id, {
@@ -175,8 +185,8 @@ export async function updateCreatorAction(_prev: FormState, formData: FormData):
   return { ok: "Salvo." };
 }
 
+/** Recria os avatares de demonstração que faltarem (idempotente). */
 export async function seedAction(): Promise<void> {
-  if (await isEmpty()) await seedDemoCreators();
+  await seedDemoData();
   refresh();
 }
-

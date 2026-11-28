@@ -19,11 +19,16 @@ export async function POST(request: Request) {
     signature: request.headers.get("x-webhook-signature"),
     expectedSecret: process.env.ABACATEPAY_WEBHOOK_SECRET,
   });
-  if (!ok) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!ok) {
+    if (!process.env.ABACATEPAY_WEBHOOK_SECRET) {
+      console.error(JSON.stringify({ event: "abacatepay.webhook_secret_missing" }));
+    }
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   let event: {
     event?: string;
-    data?: { transparent?: { id?: string; metadata?: { chargeId?: string } } };
+    data?: { transparent?: { id?: string; amount?: number; metadata?: { chargeId?: string } } };
   };
   try {
     event = JSON.parse(rawBody);
@@ -38,7 +43,9 @@ export async function POST(request: Request) {
       const [o] = await db.select({ id: orders.id }).from(orders).where(eq(orders.pixId, t.id));
       orderId = o?.id;
     }
-    const changed = orderId ? await markOrderPaid(orderId) : false;
+    const changed = orderId
+      ? await markOrderPaid(orderId, typeof t.amount === "number" ? t.amount : undefined)
+      : false;
     return Response.json({ received: true, matched: Boolean(orderId), changed });
   }
   return Response.json({ received: true, ignored: event.event ?? null });
