@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { LiveRoom } from "@/components/live/LiveRoom";
 import { DEFAULT_LOOK, HOST_MODEL_URL } from "@/lib/looks";
 import { getCreator, listProducts } from "@/lib/market";
-import { formatBRL } from "@/lib/money";
+import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script";
 
 export const metadata: Metadata = { title: "Sala ao vivo · Avatara" };
@@ -26,7 +26,7 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
   const { id } = await params;
   const creator = await getCreator(id);
   if (!creator || !creator.licenseActive) notFound();
-  const products = await listProducts(creator.id);
+  const [products, money] = await Promise.all([listProducts(creator.id), moneyFormatter()]);
   const live = creator.liveAvatar;
   const first = creator.name.split(" ")[0];
 
@@ -45,7 +45,7 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
           href={`/avatares/${creator.id}`}
           className="rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white"
         >
-          Contratar {first} · {formatBRL(creator.priceCents)}/vídeo
+          Contratar {first} · {money.fmt(creator.priceCents)}/vídeo
         </Link>
       </div>
       <LiveRoom
@@ -65,7 +65,7 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
         products={products.map((p) => ({
           id: p.id,
           name: p.name,
-          price: p.priceCents ? formatBRL(p.priceCents) : "Preço no anúncio",
+          price: p.priceCents ? money.fmt(p.priceCents) : "Preço no anúncio",
           marketplace: MARKETPLACE_LABEL[p.marketplace],
           emoji: p.emoji,
           url: p.url,

@@ -6,7 +6,7 @@ import { ActionButton, RejectButton } from "@/components/client";
 import { CreatorSettings } from "@/components/CreatorForms";
 import { Card, StatusPill } from "@/components/ui";
 import { creatorStats, listAllCreators, listOrders } from "@/lib/market";
-import { formatBRL } from "@/lib/money";
+import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script";
 
 export default function CreatorDashboard({ searchParams }: PageProps<"/criador">) {
@@ -36,7 +36,13 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
     );
   }
 
-  const [stats, orders] = await Promise.all([creatorStats(creator.id), listOrders({ creatorId: creator.id })]);
+  const [stats, orders, money] = await Promise.all([
+    creatorStats(creator.id),
+    listOrders({ creatorId: creator.id }),
+    moneyFormatter(),
+  ]);
+  // O repasse ao criador é em reais (Pix): mostramos em reais.
+  const formatBRL = money.brl;
   const toApprove = orders.filter((o) => o.status === "awaiting_creator");
   const history = orders.filter((o) => o.status !== "awaiting_creator");
 

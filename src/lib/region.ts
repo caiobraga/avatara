@@ -1,0 +1,45 @@
+import { cookies, headers } from "next/headers";
+import { CURRENCIES, currencyForCountry, formatMoney, getRates, type Currency } from "./currency";
+
+/**
+ * Região de quem visita. A Cloudflare manda o país no cabeçalho cf-ipcountry;
+ * a pessoa pode trocar a moeda à mão (cookie). Sem nada disso, Brasil.
+ */
+
+export const CURRENCY_COOKIE = "avatara_moeda";
+
+export interface Region {
+  country: string | null;
+  currency: Currency;
+  /** true quando a pessoa escolheu a moeda à mão */
+  chosen: boolean;
+}
+
+export async function getRegion(): Promise<Region> {
+  const [h, jar] = await Promise.all([headers(), cookies()]);
+  const country = h.get("cf-ipcountry") ?? h.get("x-vercel-ip-country") ?? null;
+  const chosen = jar.get(CURRENCY_COOKIE)?.value as Currency | undefined;
+  if (chosen && CURRENCIES.includes(chosen)) return { country, currency: chosen, chosen: true };
+  return { country, currency: currencyForCountry(country), chosen: false };
+}
+
+/** Formatador de preços para esta requisição: centavos de real -> moeda local. */
+export async function moneyFormatter(): Promise<{
+  currency: Currency;
+  /** Preço na moeda local (aproximado se não for real). */
+  fmt: (brlCents: number) => string;
+  /** Preço em reais, a moeda da cobrança. */
+  brl: (brlCents: number) => string;
+  converted: boolean;
+  ratesSource: string;
+}> {
+  const [{ currency }, rates] = await Promise.all([getRegion(), getRates()]);
+  const converted = currency !== "BRL";
+  return {
+    currency,
+    converted,
+    ratesSource: rates.source,
+    fmt: (c) => (converted ? `≈ ${formatMoney(c, currency, rates.rates)}` : formatMoney(c, "BRL", rates.rates)),
+    brl: (c) => formatMoney(c, "BRL", rates.rates),
+  };
+}

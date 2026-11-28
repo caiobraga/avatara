@@ -21,6 +21,9 @@ import { parseBRLToCents } from "@/lib/money";
 import { ScriptConfigError } from "@/lib/script";
 import { NICHES, seedDemoData } from "@/lib/seed";
 import { rememberOrder } from "@/lib/visitor";
+import { CURRENCIES, type Currency } from "@/lib/currency";
+import { CURRENCY_COOKIE } from "@/lib/region";
+import { cookies } from "next/headers";
 
 export type FormState = { error?: string; ok?: string } | null;
 
@@ -188,5 +191,18 @@ export async function updateCreatorAction(_prev: FormState, formData: FormData):
 /** Recria os avatares de demonstração que faltarem (idempotente). */
 export async function seedAction(): Promise<void> {
   await seedDemoData();
+  refresh();
+}
+
+/** A pessoa escolheu outra moeda para ver os preços. */
+export async function setCurrencyAction(currency: Currency): Promise<void> {
+  if (!CURRENCIES.includes(currency)) return;
+  const jar = await cookies();
+  jar.set(CURRENCY_COOKIE, currency, {
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 60 * 60 * 24 * 365,
+    path: "/",
+  });
   refresh();
 }

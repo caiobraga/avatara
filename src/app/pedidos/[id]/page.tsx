@@ -13,7 +13,7 @@ import { AiBadge, Card, StatusPill } from "@/components/ui";
 import type { OrderStatus } from "@/db/schema";
 import { heygenConfigured } from "@/lib/heygen";
 import { ensureOrderPix, getOrder, playableVideoUrl, type OrderView } from "@/lib/market";
-import { formatBRL } from "@/lib/money";
+import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script";
 
 export default function OrderPage({ params }: PageProps<"/pedidos/[id]">) {
@@ -40,9 +40,11 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
   await ensureOrderPix(id).catch(() => {
     pixError = true;
   });
-  const order = await getOrder(id);
+  const [order, money] = await Promise.all([getOrder(id), moneyFormatter()]);
   if (!order) notFound();
   const s = order.script;
+  // A cobrança é em reais (Pix). Para quem é de fora, mostramos também o valor local.
+  const formatBRL = money.brl;
   const first = order.creator.name.split(" ")[0];
 
   return (
@@ -139,6 +141,11 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
               <span>Taxa Avatara</span>
               <span>{formatBRL(order.platformFeeCents)}</span>
             </div>
+            {money.converted && (
+              <p className="mt-3 border-t border-black/5 pt-3 text-xs text-muted">
+                Na sua moeda: {money.fmt(order.amountCents)} (câmbio do dia, {money.ratesSource}). A cobrança é em reais.
+              </p>
+            )}
           </Card>
         </div>
       </div>

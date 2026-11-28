@@ -5,7 +5,7 @@ import { OrderForm } from "@/components/OrderForm";
 import Link from "next/link";
 import { AiBadge, Card, Portrait } from "@/components/ui";
 import { getCreator, splitAmount } from "@/lib/market";
-import { formatBRL } from "@/lib/money";
+import { moneyFormatter } from "@/lib/region";
 import { FORBIDDEN_CATEGORIES } from "@/lib/script";
 
 export default function CreatorPage({ params }: PageProps<"/avatares/[id]">) {
@@ -24,6 +24,7 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
   const c = await getCreator(id);
   if (!c || !c.licenseActive) notFound();
   const { creatorShareCents } = splitAmount(c.priceCents);
+  const money = await moneyFormatter();
 
   return (
     <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
@@ -76,8 +77,11 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
         <div className="grid gap-3 sm:grid-cols-2">
           <Card>
             <p className="text-sm text-stone-500">Preço por vídeo</p>
-            <p className="text-3xl font-semibold">{formatBRL(c.priceCents)}</p>
-            <p className="text-xs text-stone-500">{formatBRL(creatorShareCents)} vão para {c.name.split(" ")[0]}</p>
+            <p className="text-3xl font-extrabold">{money.fmt(c.priceCents)}</p>
+            {money.converted && (
+              <p className="text-xs text-muted">Cobrado em reais: {money.brl(c.priceCents)} por Pix</p>
+            )}
+            <p className="text-xs text-stone-500">{money.fmt(creatorShareCents)} vão para {c.name.split(" ")[0]}</p>
           </Card>
           <Card className="text-sm">
             <p className="font-semibold">Não divulga</p>

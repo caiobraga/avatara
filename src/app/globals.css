@@ -89,3 +89,93 @@ body {
 @utility animate-slide-up {
   animation: slide-up 0.35s ease-out both;
 }
+
+/* ---------- Movimento (inspirado em plataformas de humanos digitais) ---------- */
+:root {
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.2, 0.72, 0.2, 1);
+}
+
+/* O hero "respira": zoom lento e contínuo. */
+@keyframes breathe {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+@utility animate-breathe {
+  animation: breathe 18s ease-in-out infinite alternate;
+}
+
+/* Entrada no carregamento, em cascata. */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(28px); filter: blur(6px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+@utility animate-fade-up {
+  animation: fade-up 0.9s var(--ease-out-expo) both;
+}
+
+/* Cartões flutuando de leve. */
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+@utility animate-bob {
+  animation: bob 6s ease-in-out infinite;
+}
+
+/* Brilho passando pelo título perolado. */
+@keyframes sheen {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@utility text-pearl-animated {
+  background: linear-gradient(100deg, #fff 0%, #fff 35%, var(--pearl-1) 50%, var(--pearl-2) 60%, var(--pearl-3) 70%, #fff 85%, #fff 100%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sheen 9s linear infinite;
+}
+
+/* Faixa que rola sem parar. */
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@utility animate-marquee {
+  animation: marquee 28s linear infinite;
+}
+
+/* Revelar ao rolar (ver components/motion.tsx). */
+.reveal {
+  opacity: 0;
+  transform: translateY(32px);
+  filter: blur(4px);
+  transition:
+    opacity 0.9s var(--ease-out-expo),
+    transform 0.9s var(--ease-out-expo),
+    filter 0.9s var(--ease-out-expo);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+.reveal[data-visible="true"] {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-breathe,
+  .animate-fade-up,
+  .animate-bob,
+  .animate-marquee,
+  .animate-float,
+  .text-pearl-animated {
+    animation: none !important;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    transition: none;
+  }
+}

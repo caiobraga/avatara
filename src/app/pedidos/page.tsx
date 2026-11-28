@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { myOrderIds } from "@/lib/visitor";
 import { StatusPill } from "@/components/ui";
 import { listOrders } from "@/lib/market";
-import { formatBRL } from "@/lib/money";
+import { moneyFormatter } from "@/lib/region";
 
 export default function OrdersPage() {
   return (
@@ -20,7 +20,7 @@ export default function OrdersPage() {
 async function List() {
   await connection();
   const ids = await myOrderIds();
-  const list = await listOrders({ ids });
+  const [list, money] = await Promise.all([listOrders({ ids }), moneyFormatter()]);
   if (list.length === 0) {
     return (
       <p className="rounded-3xl bg-white p-6 text-center text-stone-500 ring-1 ring-black/5">
@@ -38,7 +38,7 @@ async function List() {
             <div className="mr-auto min-w-0">
               <p className="truncate font-medium">{o.productName}</p>
               <p className="text-sm text-stone-500">
-                {o.creator.name} · {formatBRL(o.amountCents)}
+                {o.creator.name} · {money.fmt(o.amountCents)}
               </p>
             </div>
             <StatusPill status={o.status} />
