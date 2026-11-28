@@ -2,24 +2,25 @@
 
 import { useActionState, useState } from "react";
 import { createCreatorAction, updateCreatorAction, type FormState } from "@/app/actions";
+import { FormError, submitWith } from "@/components/client";
 import type { Creator } from "@/db/schema";
+import { MAX_BLOCKED, MAX_BLOCKED_LENGTH, SUGGESTED_BLOCKED, normalizeBlocked, sameCategory } from "@/lib/blocked";
 
 const field =
   "w-full rounded-xl border border-black/10 bg-stone-50 px-3 py-2.5 outline-none focus:border-brand-2 focus:bg-white";
 
+const MAX_PHOTO_BYTES = 4_500_000; // limite da Anam; o servidor confere de novo
+
 export function CreatorSettings({ creator, price }: { creator: Creator; price: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(updateCreatorAction, null);
   return (
-    <form action={action} className="grid gap-3">
+    <form action={action} onSubmit={submitWith(action)} className="grid gap-3">
       <input type="hidden" name="id" value={creator.id} />
       <label className="grid gap-1 text-sm">
         Preço por vídeo
         <input name="price" defaultValue={price} inputMode="decimal" className={field} />
       </label>
-      <label className="grid gap-1 text-sm">
-        Não divulgo (separe por vírgula)
-        <input name="blocked" defaultValue={creator.blockedCategories.join(", ")} className={field} />
-      </label>
+      <BlockedCategoriesPicker initial={creator.blockedCategories} />
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="autoApprove" defaultChecked={creator.autoApprove} className="mt-1" />
         <span>Pré-aprovar roteiros que passam na revisão (o vídeo sai logo após o pagamento)</span>
@@ -34,10 +35,89 @@ export function CreatorSettings({ creator, price }: { creator: Creator; price: s
         <button disabled={pending} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-white disabled:opacity-50">
           {pending ? "Salvando…" : "Salvar"}
         </button>
-        {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
-        {state?.ok && <span className="text-sm text-emerald-700">{state.ok}</span>}
+        <FormError message={state?.error} />
+        {state?.ok && (
+          <span role="status" className="text-sm text-emerald-700">
+            {state.ok}
+          </span>
+        )}
       </div>
     </form>
+  );
+}
+
+/**
+ * "Não divulgo": chips para tocar e um campo para outra categoria. Cada
+ * categoria marcada vai num campo `blocked` próprio, sem vírgulas.
+ */
+function BlockedCategoriesPicker({ initial = [] }: { initial?: readonly string[] }) {
+  const [items, setItems] = useState<string[]>(() => normalizeBlocked(initial));
+  const [draft, setDraft] = useState("");
+  const has = (c: string) => items.some((i) => sameCategory(i, c));
+  const full = items.length >= MAX_BLOCKED;
+  const toggle = (c: string) =>
+    setItems(has(c) ? items.filter((i) => !sameCategory(i, c)) : normalizeBlocked([...items, c]));
+  const add = () => {
+    if (draft.trim()) setItems(normalizeBlocked([...items, draft]));
+    setDraft("");
+  };
+  const custom = items.filter((i) => !SUGGESTED_BLOCKED.some((s) => sameCategory(s, i)));
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1 text-sm">Não divulgo</legend>
+      {items.map((i) => (
+        <input key={i} type="hidden" name="blocked" value={i} />
+      ))}
+      <div className="flex flex-wrap gap-2">
+        {[...SUGGESTED_BLOCKED, ...custom].map((c) => {
+          const on = has(c);
+          return (
+            <button
+              type="button"
+              key={c}
+              aria-pressed={on}
+              disabled={!on && full}
+              onClick={() => toggle(c)}
+              className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm ring-1 transition disabled:opacity-40 ${
+                on ? "bg-ink text-white ring-ink" : "bg-white ring-black/10 hover:ring-black/30"
+              }`}
+            >
+              <span aria-hidden>{on ? "✕" : "+"}</span> {c}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex max-w-md gap-2">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+          maxLength={MAX_BLOCKED_LENGTH}
+          disabled={full}
+          aria-label="Outra categoria que você não divulga"
+          placeholder="Outra categoria"
+          className={field}
+        />
+        <button
+          type="button"
+          onClick={add}
+          disabled={full || !draft.trim()}
+          className="shrink-0 rounded-xl bg-white px-4 text-sm font-medium ring-1 ring-black/10 disabled:opacity-40"
+        >
+          Adicionar
+        </button>
+      </div>
+      <p className="text-xs text-muted">
+        {full
+          ? `Você marcou ${MAX_BLOCKED}, o máximo.`
+          : "Toque para marcar. Apostas, armas, tabaco e as outras proibidas já ficam de fora para todos."}
+      </p>
+    </fieldset>
   );
 }
 
@@ -62,12 +142,13 @@ export function CreatorSignup({
   const [state, action, pending] = useActionState<FormState, FormData>(createCreatorAction, null);
   const [look, setLook] = useState<LookOption | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState("");
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} onSubmit={submitWith(action)} className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">
           Nome de criador
-          <input name="name" required className={field} placeholder="Ex.: Lu Beleza" />
+          <input name="name" required maxLength={60} className={field} placeholder="Ex.: Lu Beleza" />
         </label>
         <label className="grid gap-1 text-sm">
           @ nas redes
@@ -85,10 +166,6 @@ export function CreatorSignup({
           Preço por vídeo
           <input name="price" required inputMode="decimal" className={field} placeholder="R$ 150,00" />
         </label>
-        <label className="grid gap-1 text-sm">
-          Não divulgo (separe por vírgula)
-          <input name="blocked" className={field} placeholder="Ex.: bebidas alcoólicas, suplementos" />
-        </label>
       </div>
 
       <fieldset className="grid gap-2">
@@ -102,11 +179,13 @@ export function CreatorSignup({
         </div>
       </fieldset>
 
+      <BlockedCategoriesPicker />
+
       {realistic ? (
         <fieldset className="grid gap-3">
           <legend className="mb-1 text-sm">Seu avatar realista</legend>
           <div className="flex flex-wrap items-center gap-4">
-            <label className="group relative grid size-32 cursor-pointer place-items-center overflow-hidden rounded-3xl bg-gradient-to-br from-[#dbe4ff] to-[#f3d9fa] ring-1 ring-black/10">
+            <label className="group relative grid size-32 cursor-pointer place-items-center overflow-hidden rounded-3xl bg-gradient-to-br from-[#dbe4ff] to-[#f3d9fa] ring-1 ring-black/10 focus-within:ring-2 focus-within:ring-brand-2 focus-within:ring-offset-2">
               {preview ? (
                 // eslint-disable-next-line @next/next/no-img-element -- pré-visualização local da foto
                 <img src={preview} alt="Sua foto" className="size-full object-cover" />
@@ -118,14 +197,39 @@ export function CreatorSignup({
                 name="photo"
                 accept="image/jpeg,image/png,image/webp"
                 required
+                aria-label="Escolher sua foto"
+                aria-describedby={photoError ? "foto-erro foto-ajuda" : "foto-ajuda"}
+                aria-invalid={photoError ? true : undefined}
                 className="absolute inset-0 cursor-pointer opacity-0"
                 onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  setPreview(f ? URL.createObjectURL(f) : null);
+                  const input = e.target;
+                  const f = input.files?.[0];
+                  // Barra aqui o que o servidor recusaria: acima do limite do corpo, a página nem chega à action.
+                  const problem =
+                    f && f.size > MAX_PHOTO_BYTES
+                      ? "A foto precisa ter até 4,5 MB."
+                      : f && !/^image\/(jpeg|png|webp)$/.test(f.type)
+                        ? "Envie a foto em JPG, PNG ou WebP."
+                        : "";
+                  input.setCustomValidity(problem);
+                  setPhotoError(problem);
+                  if (problem) {
+                    input.reportValidity();
+                    input.value = "";
+                  }
+                  setPreview((old) => {
+                    if (old) URL.revokeObjectURL(old);
+                    return f && !problem ? URL.createObjectURL(f) : null;
+                  });
                 }}
               />
             </label>
-            <div className="max-w-sm space-y-2 text-xs text-muted">
+            <div id="foto-ajuda" className="max-w-sm space-y-2 text-xs text-muted">
+              {photoError && (
+                <p id="foto-erro" role="alert" className="font-medium text-red-700">
+                  {photoError} Escolha outra foto.
+                </p>
+              )}
               <p>Foto sua, de frente, com um só rosto, boa luz e fundo simples. JPG, PNG ou WebP, até 4,5 MB.</p>
               <p>Em menos de um minuto ela vira o seu avatar realista, que fala ao vivo em português.</p>
             </div>
@@ -149,13 +253,14 @@ export function CreatorSignup({
               </p>
               <input type="hidden" name="heygenAvatarId" value={look?.id ?? ""} />
               <input type="hidden" name="lookImageUrl" value={look?.image ?? ""} />
-              <div className="grid max-h-72 grid-cols-4 gap-2 overflow-y-auto sm:grid-cols-6">
+              <div className="grid max-h-72 grid-cols-4 gap-2 overflow-y-auto p-1 sm:grid-cols-6">
                 {looks.map((l) => (
                   <button
                     type="button"
                     key={l.id}
                     onClick={() => setLook(l)}
-                    className={`overflow-hidden rounded-xl ring-2 ${look?.id === l.id ? "ring-brand-2" : "ring-transparent"}`}
+                    aria-pressed={look?.id === l.id}
+                    className={`overflow-hidden rounded-xl ring-2 outline-none focus-visible:ring-brand-2 ${look?.id === l.id ? "ring-brand-2" : "ring-transparent"}`}
                     title={l.name}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element -- prévia externa da HeyGen */}
@@ -207,7 +312,7 @@ export function CreatorSignup({
         <button disabled={pending} className="rounded-full bg-brand px-6 py-3 font-semibold text-white disabled:opacity-50">
           {pending ? "Criando…" : "Entrar na vitrine"}
         </button>
-        {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
+        <FormError message={state?.error} />
       </div>
     </form>
   );

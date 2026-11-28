@@ -1,4 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import type { AnamAvatar } from "./anam";
 
 /**
  * Copia um arquivo de uma URL temporária (vídeo da HeyGen, retrato e vídeo
@@ -10,18 +11,15 @@ export async function copyToBlob(key: string, url: string): Promise<string | nul
   const base = process.env.MEDIA_PUBLIC_URL;
   if (!bucket || !base) return null;
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
     if (!res.ok || !res.body) throw new Error(`download ${res.status}`);
     const len = Number(res.headers.get("content-length"));
-    let body: ReadableStream | ArrayBuffer;
-    if (len > 0 && !res.headers.get("content-encoding")) {
-      // Em streaming, sem carregar o arquivo inteiro na memória.
-      const fixed = new FixedLengthStream(len);
-      void res.body.pipeTo(fixed.writable);
-      body = fixed.readable;
-    } else {
-      body = await res.arrayBuffer();
-    }
+    // Em streaming quando o tamanho é conhecido, sem carregar o arquivo inteiro na
+    // memória. pipeThrough repassa um erro do download ao bucket.put, e o catch o pega.
+    const body =
+      len > 0 && !res.headers.get("content-encoding")
+        ? res.body.pipeThrough(new FixedLengthStream(len))
+        : await res.arrayBuffer();
     await bucket.put(key, body, {
       httpMetadata: {
         contentType: res.headers.get("content-type") ?? "application/octet-stream",
@@ -33,4 +31,27 @@ export async function copyToBlob(key: string, url: string): Promise<string | nul
     console.error(JSON.stringify({ event: "media.copy_failed", key, error: String(err) }));
     return null;
   }
+}
+
+/** Diz se a URL é da nossa cópia no R2 (o mesmo prefixo que copyToBlob devolve). */
+export function isStoredMedia(url: string): boolean {
+  const base = process.env.MEDIA_PUBLIC_URL;
+  if (!base) return false;
+  return url.startsWith(`${base.replace(/\/$/, "")}/`);
+}
+
+/**
+ * Copia o retrato e o vídeo parado do avatar para o R2: os links da Anam
+ * expiram em 1 hora. Cada URL é null se não houver mídia ou a cópia falhar.
+ */
+export async function copyAvatarMedia(
+  slug: string,
+  a: AnamAvatar,
+): Promise<{ imageUrl: string | null; idleUrl: string | null }> {
+  const image = a.portraitImageUrl ?? a.imageUrl;
+  const [imageUrl, idleUrl] = await Promise.all([
+    image ? copyToBlob(`avatars/${slug}-${a.id}.jpg`, image) : null,
+    a.idleVideoUrl ? copyToBlob(`avatars/${slug}-${a.id}-idle.mp4`, a.idleVideoUrl) : null,
+  ]);
+  return { imageUrl, idleUrl };
 }

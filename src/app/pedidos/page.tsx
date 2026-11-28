@@ -1,10 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { myOrderIds } from "@/lib/visitor";
 import { StatusPill } from "@/components/ui";
 import { listOrders } from "@/lib/market";
 import { moneyFormatter } from "@/lib/region";
+import { myOrderIds } from "@/lib/visitor";
+
+export const metadata: Metadata = { title: "Meus pedidos", robots: { index: false } };
 
 export default function OrdersPage() {
   return (

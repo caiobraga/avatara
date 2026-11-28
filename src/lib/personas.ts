@@ -10,6 +10,8 @@ import type { LiveAvatarLook } from "./looks";
  */
 
 export const NICHES = ["beleza", "moda", "casa", "tecnologia", "fitness", "família", "pets"] as const;
+export type Niche = (typeof NICHES)[number];
+export const isNiche = (n: string): n is Niche => (NICHES as readonly string[]).includes(n);
 export const DEMO_CONSENT_VERSION = "2026-11-28";
 
 interface DemoProduct {
@@ -24,7 +26,7 @@ export interface Persona {
   slug: string;
   name: string;
   handle: string;
-  niches: string[];
+  niches: Niche[];
   bio: string;
   voiceStyle: string;
   greeting: string;

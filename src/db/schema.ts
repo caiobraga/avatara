@@ -1,11 +1,10 @@
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { LiveAvatarLook } from "@/lib/looks";
+import type { Script } from "@/lib/script-schema";
 
 /** Como o avatar aparece na sala ao vivo. */
 export interface LiveAvatarConfig {
-  /** "anam": rosto realista em tempo real. "voice": retrato + voz do aparelho. */
-  kind: "anam" | "voice";
   gender: "F" | "M";
   look?: LiveAvatarLook;
   /** Tom e velocidade da voz do aparelho (modo "voice"). */
@@ -88,21 +87,13 @@ export const ORDER_STATUSES = [
   "awaiting_creator", // pago, esperando o criador aprovar o roteiro
   "generating",
   "ready",
-  "rejected", // o criador recusou; o pagamento volta (simulado no Modo Teste)
+  "rejected", // o criador recusou; a devolução ainda não é automática
   "failed", // a geração do vídeo falhou
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-export interface Script {
-  categoria: string;
-  bloqueado: boolean;
-  motivo_bloqueio: string | null;
-  gancho: string;
-  fala: string;
-  legenda: string;
-  hashtags: string[];
-  alertas: string[];
-}
+/** O roteiro gravado no pedido: o mesmo formato que o Claude devolve. */
+export type { Script };
 
 /** Um pedido: um vendedor contrata um vídeo de um avatar para um produto. */
 export const orders = sqliteTable(
@@ -113,7 +104,6 @@ export const orders = sqliteTable(
       .notNull()
       .references(() => creators.id),
     sellerName: text("seller_name").notNull(),
-    sellerEmail: text("seller_email").notNull(),
     marketplace: text("marketplace", { enum: MARKETPLACES }).notNull(),
     productName: text("product_name").notNull(),
     productUrl: text("product_url"),

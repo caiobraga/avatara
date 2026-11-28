@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { backdropStyle, LiveBadge } from "@/components/ui";
+import { MAX_MESSAGE_CHARS, type ChatEvent } from "@/lib/chat-protocol";
+import { firstName, shortName } from "@/lib/names";
+import { readSse } from "@/lib/sse";
 import { AnamStage, VoiceStage, type StageApi } from "./stages";
 
 export interface RoomProduct {
@@ -29,9 +33,9 @@ export interface RoomCreator {
 }
 
 interface Line {
+  id: number;
   role: "user" | "assistant" | "system";
   text: string;
-  productId?: string;
 }
 
 // Tipos mínimos do reconhecimento de voz do navegador (não estão no lib.dom).
@@ -58,25 +62,14 @@ function getRecognition(): SpeechRecognitionCtor | null {
 
 const noopSubscribe = () => () => {};
 
-/** "Fone Bluetooth com Cancelamento de Ruído ANC" -> "Fone Bluetooth"; "Sérum Vitamina C 10%" -> "Sérum Vitamina C". */
-export function shortName(name: string): string {
-  const words = name.split(/[(,]/)[0].trim().split(/\s+/);
-  const connector = /^(com|de|da|do|das|dos|para|e|em)$/i;
-  const out: string[] = [];
-  let content = 0;
-  for (const w of words) {
-    if (content >= 2) {
-      if (/^[A-Za-zÀ-ú]$/.test(w)) out.push(w); // "Vitamina C"
-      break;
-    }
-    out.push(w);
-    if (!connector.test(w) && w.length > 2) content++;
-  }
-  return out.join(" ");
-}
+/** Erros do reconhecimento de voz que valem um aviso na conversa. */
+const MIC_ERRORS: Record<string, string> = {
+  "not-allowed": "Libere o microfone nas permissões do navegador para falar comigo.",
+  "no-speech": "Não ouvi nada. Tenta de novo?",
+};
 
 export function LiveRoom({ creator, products }: { creator: RoomCreator; products: RoomProduct[] }) {
-  const first = creator.name.split(" ")[0];
+  const first = firstName(creator.name);
   const [mode, setMode] = useState<"anam" | "voice">(creator.realtime ? "anam" : "voice");
   const [ready, setReady] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -85,12 +78,20 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
   const [subtitle, setSubtitle] = useState("");
   const [product, setProduct] = useState<RoomProduct | null>(null);
   const [input, setInput] = useState("");
+  // busy só desabilita os botões; a trava do envio é busyRef, que nenhuma closure antiga lê desatualizado.
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const conversationId = useRef<string | null>(null);
   const apiRef = useRef<StageApi | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const recRef = useRef<SpeechRecognitionLike | null>(null);
+  const nextId = useRef(0);
+  const busyRef = useRef(false);
+  /** O texto da fala em curso, para o palco de voz repetir se o vídeo cair no meio. */
+  const speechRef = useRef("");
+  /** O vídeo caiu e o palco de voz ainda não assumiu a fala. */
+  const fellBackRef = useRef(false);
 
   // Só no navegador: o servidor não sabe se há microfone.
   const micSupported = useSyncExternalStore(
@@ -98,62 +99,115 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
     () => Boolean(getRecognition()),
     () => false,
   );
+  /** A conversa acompanha o fim: medido na rolagem, antes do conteúdo novo chegar. */
+  const stickRef = useRef(true);
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
-  }, [lines]);
-  useEffect(() => () => abortRef.current?.abort(), []);
+    // Acompanha o fim só para quem já está lá: quem rolou para cima para ler fica onde está.
+    const el = listRef.current;
+    if (el && stickRef.current) el.scrollTo({ top: el.scrollHeight, behavior: busy ? "auto" : "smooth" });
+  }, [lines, busy]);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      recRef.current?.stop();
+    },
+    [],
+  );
 
-  const onReady = useCallback((a: StageApi) => {
-    apiRef.current = a;
-    setReady(true);
+  const addSystem = useCallback((text: string) => {
+    const id = nextId.current++;
+    setLines((l) => [...l, { id, role: "system", text }]);
   }, []);
 
-  const onFallback = useCallback((reason: string) => {
-    console.warn("avatar ao vivo indisponível:", reason);
-    setMode("voice");
-    setLines((l) => [...l, { role: "system", text: "Vídeo ao vivo indisponível agora. Seguimos com voz e legenda." }]);
-  }, []);
-
-  /** Fala um texto inteiro (a saudação). */
+  /** Fala um texto inteiro (a saudação, ou a fala que o vídeo não terminou). */
   const sayAll = useCallback((text: string) => {
+    speechRef.current = text;
     const api = apiRef.current;
-    if (!api) return;
+    if (!api || !text) return;
     const turn = api.beginTurn();
     turn.push(text);
     turn.end();
   }, []);
 
+  const onReady = useCallback(
+    (a: StageApi) => {
+      apiRef.current = a;
+      setReady(true);
+      if (!fellBackRef.current) return;
+      fellBackRef.current = false;
+      // Com um envio em curso, o próprio envio passa a fala para o palco novo.
+      if (!busyRef.current) sayAll(speechRef.current);
+    },
+    [sayAll],
+  );
+
+  const onFallback = useCallback(
+    (reason: string) => {
+      console.warn("avatar ao vivo indisponível:", reason);
+      fellBackRef.current = true;
+      setMode("voice");
+      addSystem("Vídeo ao vivo indisponível agora. Seguimos com voz e legenda.");
+    },
+    [addSystem],
+  );
+
+  const onSpeaking = useCallback((on: boolean) => {
+    setSpeaking(on);
+    // A fala terminou: nada a repetir se o vídeo cair depois.
+    if (!on && !busyRef.current && !fellBackRef.current) speechRef.current = "";
+  }, []);
+
   const join = useCallback(() => {
     if (joined) return;
     setJoined(true);
-    setLines([{ role: "assistant", text: creator.greeting }]);
-    const api = apiRef.current;
-    void api?.start().catch(() => undefined);
+    // Dentro do clique e em qualquer modo: libera a voz do aparelho (iOS), a reserva se o vídeo cair.
+    if (typeof speechSynthesis !== "undefined") {
+      speechSynthesis.cancel();
+      speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    }
+    const id = nextId.current++;
+    setLines([{ id, role: "assistant", text: creator.greeting }]);
+    void apiRef.current?.start().catch(() => undefined);
     sayAll(creator.greeting);
   }, [creator.greeting, joined, sayAll]);
 
   const send = useCallback(
     async (raw: string) => {
-      const message = raw.trim().slice(0, 500);
-      if (!message || busy) return;
-      const api = apiRef.current;
-      api?.interrupt();
+      const message = raw.trim().slice(0, MAX_MESSAGE_CHARS);
+      if (!message || busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      let stage = apiRef.current;
+      stage?.interrupt();
+      speechRef.current = "";
       setSubtitle("");
       setInput("");
-      const turn = api?.beginTurn();
-      setBusy(true);
-      setLines((l) => [...l, { role: "user", text: message }, { role: "assistant", text: "" }]);
+      let turn = stage?.beginTurn();
+      /** O palco mudou (o vídeo caiu): o palco novo fala do começo o que já chegou. */
+      const followStage = () => {
+        const now = apiRef.current;
+        if (!now || now === stage) return false;
+        stage = now;
+        fellBackRef.current = false;
+        turn = now.beginTurn();
+        turn.push(speechRef.current);
+        return true;
+      };
+
+      const userId = nextId.current++;
+      const replyId = nextId.current++;
+      // Quem pergunta quer ver a resposta.
+      stickRef.current = true;
+      setLines((l) => [
+        ...l,
+        { id: userId, role: "user", text: message },
+        { id: replyId, role: "assistant", text: "" },
+      ]);
+      const updateReply = (change: (x: Line) => Line) =>
+        setLines((l) => l.map((x) => (x.id === replyId ? change(x) : x)));
 
       const controller = new AbortController();
       abortRef.current = controller;
-      const appendAssistant = (delta: string) =>
-        setLines((l) => {
-          const copy = [...l];
-          const last = copy[copy.length - 1];
-          copy[copy.length - 1] = { ...last, text: last.text + delta };
-          return copy;
-        });
-
       try {
         const res = await fetch("/api/chat", {
           method: "POST",
@@ -165,59 +219,51 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
           const data = (await res.json().catch(() => ({}))) as { error?: string };
           throw new Error(data.error ?? "Não consegui responder agora.");
         }
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let pending = "";
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          pending += decoder.decode(value, { stream: true });
-          const events = pending.split("\n\n");
-          pending = events.pop() ?? "";
-          for (const ev of events) {
-            const line = ev.split("\n").find((x) => x.startsWith("data: "));
-            if (!line) continue;
-            const data = JSON.parse(line.slice(6));
-            if (data.type === "meta") conversationId.current = data.conversationId;
-            else if (data.type === "text") {
-              turn?.push(data.delta);
-              appendAssistant(data.delta);
-            } else if (data.type === "product") {
-              const p = products.find((x) => x.id === data.productId);
-              if (p) {
-                setProduct(p);
-                setLines((l) => {
-                  const copy = [...l];
-                  copy[copy.length - 1] = { ...copy[copy.length - 1], productId: p.id };
-                  return copy;
-                });
-              }
-            } else if (data.type === "error") {
-              throw new Error(data.message);
+        for await (const ev of readSse<ChatEvent>(res.body)) {
+          switch (ev.type) {
+            case "meta":
+              conversationId.current = ev.conversationId;
+              break;
+            case "text":
+              speechRef.current += ev.delta;
+              if (!followStage()) turn?.push(ev.delta);
+              updateReply((x) => ({ ...x, text: x.text + ev.delta }));
+              break;
+            case "product": {
+              const p = products.find((x) => x.id === ev.productId);
+              if (p) setProduct(p);
+              break;
             }
+            case "error":
+              throw new Error(ev.message);
+            case "done":
+              break;
           }
         }
-        turn?.end();
       } catch (err) {
-        turn?.end();
         if (controller.signal.aborted) return;
         const msg = err instanceof Error ? err.message : "Não consegui responder agora.";
-        setLines((l) => {
-          const copy = [...l];
-          if (copy[copy.length - 1]?.role === "assistant" && !copy[copy.length - 1].text) copy.pop();
-          return [...copy, { role: "system", text: msg }];
-        });
+        const id = nextId.current++;
+        setLines((l) => [...l.filter((x) => !(x.id === replyId && !x.text)), { id, role: "system", text: msg }]);
       } finally {
+        followStage();
+        turn?.end();
+        busyRef.current = false;
         setBusy(false);
       }
     },
-    [busy, creator.id, products],
+    [creator.id, products],
   );
 
   const listen = useCallback(() => {
+    if (listening) {
+      recRef.current?.stop();
+      return;
+    }
     const Ctor = getRecognition();
-    if (!Ctor || listening) return;
+    if (!Ctor) return;
     const rec = new Ctor();
+    recRef.current = rec;
     rec.lang = "pt-BR";
     rec.interimResults = false;
     rec.maxAlternatives = 1;
@@ -225,55 +271,52 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
       const text = e.results[0]?.[0]?.transcript ?? "";
       if (text) void send(text);
     };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+    rec.onend = () => {
+      setListening(false);
+      if (recRef.current === rec) recRef.current = null;
+    };
+    rec.onerror = (e) => {
+      setListening(false);
+      const msg = MIC_ERRORS[e.error];
+      if (msg) addSystem(msg);
+    };
     setListening(true);
     rec.start();
-  }, [listening, send]);
+  }, [addSystem, listening, send]);
 
   const suggestions = [
-    ...products.slice(0, 2).map((p) => `Me fala do ${shortName(p.name)}`),
+    ...products.slice(0, 2).map((p) => `O que você acha de ${shortName(p.name)}?`),
     "Você é uma pessoa de verdade?",
   ];
+  const stageProps = {
+    creatorId: creator.id,
+    posterUrl: creator.imageUrl,
+    idleVideoUrl: creator.idleVideoUrl,
+    onReady,
+    onSubtitle: setSubtitle,
+    onSpeaking,
+  };
+  const micLabel = listening ? "Parar de ouvir" : "Falar com o microfone";
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,440px)_1fr]">
-      {/* Palco vertical 9:16 */}
+      {/* Palco vertical 9:16; no celular a altura é cortada para o campo de mensagem caber na tela */}
       <div
-        className={`relative mx-auto aspect-[9/16] w-full max-w-[440px] overflow-hidden rounded-[32px] shadow-[0_30px_80px_-30px_rgba(46,52,120,0.45)] ring-1 transition-shadow duration-500 ${
+        className={`relative mx-auto aspect-[9/16] max-h-[70svh] w-full max-w-[440px] overflow-hidden rounded-[32px] shadow-[0_30px_80px_-30px_rgba(46,52,120,0.45)] ring-1 transition-shadow duration-500 lg:max-h-none ${
           speaking ? "ring-2 ring-brand-2/60" : "ring-black/5"
         }`}
-        style={{ background: `linear-gradient(170deg, ${creator.backdrop[0]}, ${creator.backdrop[1]})` }}
+        style={backdropStyle(creator.backdrop)}
       >
         <div className="glass-blob animate-float absolute -right-16 top-24 size-48" aria-hidden />
         {mode === "anam" ? (
-          <AnamStage
-            key="anam"
-            creatorId={creator.id}
-            name={creator.name}
-            posterUrl={creator.imageUrl}
-            idleVideoUrl={creator.idleVideoUrl}
-            gender={creator.gender}
-            pitch={creator.pitch}
-            rate={creator.rate}
-            onReady={onReady}
-            onSubtitle={setSubtitle}
-            onSpeaking={setSpeaking}
-            onFallback={onFallback}
-          />
+          <AnamStage key="anam" {...stageProps} onFallback={onFallback} />
         ) : (
           <VoiceStage
             key="voice"
-            creatorId={creator.id}
-            name={creator.name}
-            posterUrl={creator.imageUrl}
-            idleVideoUrl={creator.idleVideoUrl}
+            {...stageProps}
             gender={creator.gender}
             pitch={creator.pitch}
             rate={creator.rate}
-            onReady={onReady}
-            onSubtitle={setSubtitle}
-            onSpeaking={setSpeaking}
           />
         )}
 
@@ -286,9 +329,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
               <p className="text-sm font-semibold">{creator.name}</p>
               <p className="text-[11px] text-white/70">{creator.handle}</p>
             </div>
-            <span className="ml-1 flex items-center gap-1 rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">
-              <span className="size-1.5 animate-pulse rounded-full bg-white" /> ao vivo
-            </span>
+            <LiveBadge className="ml-1 tracking-wide" />
           </div>
           <div className="flex flex-col items-end gap-1 text-[10px] font-semibold text-white">
             <span className="rounded-full bg-black/55 px-2 py-1 backdrop-blur">✦ Avatar de IA</span>
@@ -308,7 +349,10 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
         {/* cartão do produto */}
         {product && (
           <div className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-2xl bg-white/95 p-3 shadow-lg backdrop-blur animate-slide-up">
-            <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#eef2ff] to-[#fdf2f8] text-3xl">
+            <span
+              className="grid size-14 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#eef2ff] to-[#fdf2f8] text-3xl"
+              aria-hidden
+            >
               {product.emoji}
             </span>
             <div className="min-w-0 flex-1">
@@ -316,14 +360,18 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
               <p className="text-xs text-muted">{product.marketplace}</p>
               <p className="text-base font-bold text-brand">{product.price}</p>
             </div>
-            <a
-              href={product.url ?? `/avatares/${creator.id}`}
-              target={product.url ? "_blank" : undefined}
-              rel="noopener noreferrer"
-              className="bg-brand rounded-full px-4 py-2 text-sm font-semibold text-white"
-            >
-              Comprar
-            </a>
+            {/* Sem anúncio cadastrado não há onde comprar: o cartão mostra só o preço. */}
+            {product.url && (
+              <a
+                href={product.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Comprar ${product.name} na ${product.marketplace} (abre em nova aba)`}
+                className="bg-brand rounded-full px-4 py-2 text-sm font-semibold text-white"
+              >
+                Comprar
+              </a>
+            )}
           </div>
         )}
 
@@ -350,18 +398,32 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
       <div className="flex min-h-[520px] flex-col gap-4">
         <div className="card-sheen flex min-h-0 flex-1 flex-col rounded-3xl ring-1 ring-black/5">
           <div className="flex items-center justify-between border-b border-black/5 px-5 py-3">
-            <p className="font-semibold">Conversa</p>
-            <p className="text-xs text-muted">Tudo o que o avatar diz fica registrado para {first} auditar.</p>
+            <h2 className="font-semibold">Conversa</h2>
+            <p className="text-xs text-muted">
+              Suas perguntas e as respostas do avatar no chat ficam registradas para {first} auditar.
+            </p>
           </div>
-          <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-5 py-4" style={{ maxHeight: 420 }}>
+          <div
+            ref={listRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+            }}
+            role="log"
+            aria-live="polite"
+            aria-label="Conversa"
+            aria-busy={busy}
+            className="flex-1 space-y-2 overflow-y-auto px-5 py-4"
+            style={{ maxHeight: 420 }}
+          >
             {!joined && <p className="text-sm text-muted">Toque em “Entrar na sala” para começar.</p>}
-            {lines.map((l, i) =>
+            {lines.map((l) =>
               l.role === "system" ? (
-                <p key={i} className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                <p key={l.id} className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
                   {l.text}
                 </p>
               ) : (
-                <div key={i} className={l.role === "user" ? "flex justify-end" : "flex justify-start"}>
+                <div key={l.id} className={l.role === "user" ? "flex justify-end" : "flex justify-start"}>
                   <div
                     className={
                       l.role === "user"
@@ -373,7 +435,11 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
                       <p className="mb-0.5 text-[11px] font-semibold text-brand-2">{first} · avatar de IA</p>
                     )}
                     <p className="whitespace-pre-wrap text-[15px] leading-relaxed">
-                      {l.text || <span className="animate-pulse text-muted">digitando…</span>}
+                      {l.text || (
+                        <span className="animate-pulse text-muted">
+                          <span className="sr-only">{first} está </span>digitando…
+                        </span>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -410,9 +476,9 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
                   if (!joined) join();
                   listen();
                 }}
-                disabled={busy}
-                aria-label="Falar com o microfone"
-                title="Falar com o microfone"
+                disabled={busy && !listening}
+                aria-label={micLabel}
+                title={micLabel}
                 className={`grid size-11 shrink-0 place-items-center rounded-full ring-1 ring-black/10 ${
                   listening ? "bg-rose-500 text-white" : "bg-white"
                 }`}
@@ -425,7 +491,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              maxLength={500}
+              maxLength={MAX_MESSAGE_CHARS}
               placeholder={listening ? "Ouvindo…" : `Pergunte algo para ${first}`}
               aria-label={`Mensagem para ${first}`}
               className="min-w-0 flex-1 rounded-full border border-black/10 bg-white px-4 py-2.5 outline-none focus:border-brand-2"
@@ -442,11 +508,13 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
 
         {products.length > 0 && (
           <div className="rounded-3xl bg-white p-4 ring-1 ring-black/5">
-            <p className="mb-3 text-sm font-semibold">Vitrine da sala</p>
+            <h2 className="mb-3 text-sm font-semibold">Vitrine da sala</h2>
             <ul className="grid gap-2 sm:grid-cols-2">
               {products.map((p) => (
                 <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-background p-2.5">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-2xl">{p.emoji}</span>
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-2xl" aria-hidden>
+                    {p.emoji}
+                  </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{p.name}</p>
                     <p className="text-xs text-muted">
@@ -456,9 +524,10 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
                   <button
                     type="button"
                     disabled={busy}
+                    aria-label={`Perguntar sobre ${p.name}`}
                     onClick={() => {
                       if (!joined) join();
-                      void send(`Me conta sobre o ${p.name}`);
+                      void send(`Me conta sobre ${p.name}`);
                     }}
                     className="shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ring-1 ring-black/10 hover:bg-white disabled:opacity-50"
                   >

@@ -5,7 +5,8 @@ import { useId } from "react";
  * em vidro iridescente, com uma faísca de IA. Desenhada em SVG, sem imagem.
  */
 export function LogoMark({ className = "size-9" }: { className?: string }) {
-  const id = useId().replace(/:/g, "");
+  // No React 19.3 o useId já sai sem dois-pontos (_R_..._), válido em url(#id).
+  const id = useId();
   return (
     <svg viewBox="0 0 48 48" className={className} aria-hidden>
       <defs>

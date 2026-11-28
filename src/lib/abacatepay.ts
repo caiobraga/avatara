@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { safeEqual } from "./crypto";
 
 /**
  * Cliente mínimo da API v2 da AbacatePay (checkout transparente Pix).
@@ -7,6 +8,8 @@ import crypto from "node:crypto";
  */
 
 const BASE_URL = "https://api.abacatepay.com/v2";
+/** Tempo máximo de uma chamada: ensureOrderPix roda durante a renderização da página do pedido. */
+const TIMEOUT_MS = 10_000;
 
 export type PixStatus =
   | "PENDING"
@@ -35,29 +38,49 @@ interface Envelope<T> {
   error: string | null;
 }
 
+/** Erro do Pix com mensagem nossa, para a tela. O detalhe técnico vai só para o log. */
 export class AbacatePayError extends Error {}
 
 function apiKey(): string {
   const key = process.env.ABACATEPAY_API_KEY;
-  if (!key) throw new AbacatePayError("ABACATEPAY_API_KEY não configurada.");
+  if (!key) {
+    console.error(JSON.stringify({ event: "abacatepay.key_missing" }));
+    throw new AbacatePayError("O Pix não está disponível agora. Tente de novo mais tarde.");
+  }
   return key;
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${apiKey()}`,
-      "Content-Type": "application/json",
-      ...init.headers,
-    },
-    cache: "no-store",
-  });
+  // Sem a query (ids de Pix) no log.
+  const logPath = path.split("?")[0];
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${apiKey()}`,
+        "Content-Type": "application/json",
+        ...init.headers,
+      },
+      cache: "no-store",
+      signal: init.signal ?? AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    if (err instanceof AbacatePayError) throw err;
+    console.error(JSON.stringify({ event: "abacatepay.network_error", path: logPath, error: String(err) }));
+    throw new AbacatePayError("O Pix está fora do ar agora. Tente de novo em alguns instantes.");
+  }
   const body = (await res.json().catch(() => null)) as Envelope<T> | null;
   if (!res.ok || !body?.success || !body.data) {
-    throw new AbacatePayError(
-      body?.error ?? `AbacatePay respondeu ${res.status} em ${path}`,
+    console.error(
+      JSON.stringify({
+        event: "abacatepay.call_failed",
+        path: logPath,
+        status: res.status,
+        error: body?.error ?? null,
+      }),
     );
+    throw new AbacatePayError("O Pix está fora do ar agora. Tente de novo em alguns instantes.");
   }
   return body.data;
 }
@@ -102,12 +125,6 @@ export function simulatePixPayment(pixId: string): Promise<PixCharge> {
 // https://docs.abacatepay.com/pages/notificacoes/seguranca
 const ABACATEPAY_PUBLIC_KEY =
   "t9dXRhHHo3yDEj5pVDYz0frf7q6bMKyMRmxxCPIPp3RCplBfXRxqlC6ZpiWmOqj4L63qEaeUOtrCI8P0VMUgo6iIga2ri9ogaHFs0WIIywSMg0q7RmBfybe1E5XJcfC4IW3alNqym0tXoAKkzvfEjZxV6bE0oG2zJrNNYmUCKZyV0KZ3JS8Votf9EAWWYdiDkMkpbMdPggfh1EqHlVkMiTady6jOR3hyzGEHrIz2Ret0xHKMbiqkr9HS1JhNHDX9";
-
-function safeEqual(a: string, b: string): boolean {
-  const A = Buffer.from(a, "utf8");
-  const B = Buffer.from(b, "utf8");
-  return A.length === B.length && crypto.timingSafeEqual(A, B);
-}
 
 /**
  * Confere as duas provas de um webhook: o segredo (quem mandou) e a

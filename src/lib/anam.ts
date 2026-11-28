@@ -1,13 +1,19 @@
 /**
  * Anam: avatar realista em tempo real (rosto e voz) no navegador, com o nosso
- * Claude como cérebro (llmId CUSTOMER_CLIENT_V1). O servidor só cria o token da
- * sessão; a chave nunca vai para o navegador.
+ * Claude como cérebro (llmId CUSTOMER_CLIENT_V1). O servidor cria o token da
+ * sessão, cria avatares por foto e lista vozes; a chave nunca vai para o navegador.
  * Docs: https://anam.ai/docs/api-reference/sessions/create-session-token
  */
 
 const BASE_URL = "https://api.anam.ai/v1";
+/** Modelo de rosto usado nas sessões e nos avatares criados por foto. */
+const AVATAR_MODEL = "cara-4.1-express";
+/** Tempo máximo de uma chamada comum à Anam. */
+const CALL_TIMEOUT_MS = 10_000;
+/** Criar avatar por foto processa a imagem: leva mais tempo. */
+const CREATE_AVATAR_TIMEOUT_MS = 30_000;
 /** Teto por sessão: limita custo (a Anam cobra por segundo). */
-export const MAX_SESSION_SECONDS = 300;
+const MAX_SESSION_SECONDS = 300;
 
 export class AnamError extends Error {
   constructor(
@@ -25,11 +31,25 @@ export function anamConfigured(): boolean {
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const key = process.env.ANAM_API_KEY;
   if (!key) throw new AnamError("ANAM_API_KEY não configurada.");
-  const res = await fetch(`${BASE_URL}${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...init.headers },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${key}`,
+        // Com FormData, o fetch monta o Content-Type com o boundary sozinho.
+        ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+        ...init.headers,
+      },
+      signal: init.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS),
+      cache: "no-store",
+    });
+  } catch (err) {
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new AnamError("A Anam demorou para responder.", 504);
+    }
+    throw err;
+  }
   const body = (await res.json().catch(() => null)) as (T & { message?: string; error?: string }) | null;
   if (!res.ok || !body) {
     throw new AnamError(body?.message ?? body?.error ?? `Anam respondeu ${res.status}`, res.status);
@@ -37,7 +57,10 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body;
 }
 
-/** Token de uso único para o navegador abrir uma sessão do avatar. */
+/**
+ * Token de uso único (1 sessão, válido por 1 min) para o navegador abrir uma
+ * sessão do avatar. O cliente pede um token novo a cada abertura.
+ */
 export async function createSessionToken(input: {
   name: string;
   avatarId: string;
@@ -49,7 +72,7 @@ export async function createSessionToken(input: {
       personaConfig: {
         name: input.name,
         avatarId: input.avatarId,
-        avatarModel: "cara-4.1-express",
+        avatarModel: AVATAR_MODEL,
         voiceId: input.voiceId,
         llmId: "CUSTOMER_CLIENT_V1", // o texto vem do nosso Claude
         languageCode: "pt",
@@ -58,10 +81,11 @@ export async function createSessionToken(input: {
       },
       // Vídeo em pé (9:16 aproximado), como numa live de celular.
       sessionOptions: { videoWidth: 768, videoHeight: 1152 },
-      maxSessions: 3,
-      expiresInSeconds: 120,
+      maxSessions: 1,
+      expiresInSeconds: 60,
     }),
   });
+  if (!data.sessionToken) throw new AnamError("A Anam não devolveu o token.");
   return data.sessionToken;
 }
 
@@ -73,8 +97,8 @@ export interface AnamAvatar {
   idleVideoUrl: string | null;
 }
 
-export async function getAvatar(id: string): Promise<AnamAvatar> {
-  const a = await call<AnamAvatar>(`/avatars/${encodeURIComponent(id)}`);
+/** Normaliza o avatar da Anam: campos ausentes viram null. */
+function toAvatar(a: AnamAvatar): AnamAvatar {
   return {
     id: a.id,
     displayName: a.displayName,
@@ -82,6 +106,10 @@ export async function getAvatar(id: string): Promise<AnamAvatar> {
     portraitImageUrl: a.portraitImageUrl ?? null,
     idleVideoUrl: a.idleVideoUrl ?? null,
   };
+}
+
+export async function getAvatar(id: string): Promise<AnamAvatar> {
+  return toAvatar(await call<AnamAvatar>(`/avatars/${encodeURIComponent(id)}`));
 }
 
 export interface AnamVoice {
@@ -92,7 +120,7 @@ export interface AnamVoice {
 }
 
 /** Vozes em português do Brasil, por gênero. */
-export async function listVoices(gender: "female" | "male"): Promise<AnamVoice[]> {
+async function listVoices(gender: "female" | "male"): Promise<AnamVoice[]> {
   const q = new URLSearchParams({ language: "pt", country: "BR", gender, perPage: "50" });
   const data = await call<{ data: AnamVoice[] }>(`/voices?${q}`);
   return data.data ?? [];
@@ -105,29 +133,18 @@ export async function listVoices(gender: "female" | "male"): Promise<AnamVoice[]
  * Docs: https://anam.ai/docs/api-reference/avatars/create-avatar
  */
 export async function createAvatarFromPhoto(input: { displayName: string; photo: Blob }): Promise<AnamAvatar> {
-  const key = process.env.ANAM_API_KEY;
-  if (!key) throw new AnamError("ANAM_API_KEY não configurada.");
   const form = new FormData();
   form.set("displayName", input.displayName.slice(0, 60));
-  form.set("avatarModel", "cara-4.1-express");
+  form.set("avatarModel", AVATAR_MODEL);
   form.set("imageProcessing", "auto");
   form.set("imageFile", input.photo, "foto.jpg");
-  const res = await fetch(`${BASE_URL}/avatars`, {
+  const a = await call<AnamAvatar>("/avatars", {
     method: "POST",
-    headers: { Authorization: `Bearer ${key}` },
     body: form,
+    signal: AbortSignal.timeout(CREATE_AVATAR_TIMEOUT_MS),
   });
-  const body = (await res.json().catch(() => null)) as (AnamAvatar & { message?: string; error?: string }) | null;
-  if (!res.ok || !body?.id) {
-    throw new AnamError(body?.message ?? body?.error ?? `Anam respondeu ${res.status}`, res.status);
-  }
-  return {
-    id: body.id,
-    displayName: body.displayName,
-    imageUrl: body.imageUrl ?? null,
-    portraitImageUrl: body.portraitImageUrl ?? null,
-    idleVideoUrl: body.idleVideoUrl ?? null,
-  };
+  if (!a.id) throw new AnamError("A Anam não devolveu o avatar.");
+  return toAvatar(a);
 }
 
 /** Primeira voz pt-BR do gênero pedido (ou a definida por variável de ambiente). */

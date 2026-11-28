@@ -16,28 +16,25 @@ export interface StageTurn {
 }
 
 export interface StageApi {
-  kind: "anam" | "voice";
   /** Chame dentro de um clique: abre a sessão de vídeo ou libera o áudio. */
   start(): Promise<void>;
   /** Uma resposta do avatar: texto em pedaços, na ordem. */
   beginTurn(): StageTurn;
   /** Para de falar agora (o visitante mandou outra pergunta). */
   interrupt(): void;
-  stop(): void;
 }
 
 export interface StageProps {
   creatorId: string;
-  name: string;
   posterUrl: string;
   idleVideoUrl: string | null;
-  gender: "F" | "M";
-  pitch: number;
-  rate: number;
   onReady: (api: StageApi) => void;
   onSubtitle: (text: string) => void;
   onSpeaking?: (speaking: boolean) => void;
 }
+
+/** A voz do aparelho precisa saber o gênero e o tom da persona. */
+export type VoiceStageProps = StageProps & { gender: "F" | "M"; pitch: number; rate: number };
 
 // ---------------------------------------------------------------- Anam
 
@@ -55,6 +52,8 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
     let starting: Promise<void> | null = null;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
+    /** Geração da sessão: stopSession a avança, e uma abertura antiga se descarta sozinha. */
+    let epoch = 0;
     const spoken = new Map<string, string>();
 
     const touch = () => {
@@ -63,6 +62,7 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
     };
 
     async function stopSession() {
+      epoch++;
       clearTimeout(idleTimer);
       const c = client;
       client = null;
@@ -73,6 +73,7 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
     }
 
     async function openSession() {
+      const mine = epoch;
       setConnecting(true);
       try {
         const res = await fetch("/api/avatar/session", {
@@ -83,9 +84,12 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
         const data = (await res.json().catch(() => ({}))) as { sessionToken?: string; error?: string };
         if (!res.ok || !data.sessionToken) throw new Error(data.error ?? "sem sessão");
         const { createClient, AnamEvent, MessageRole } = await import("@anam-ai/js-sdk");
-        if (disposed) return;
+        // A aba saiu de vista (ou o palco da tela) enquanto o token chegava: não abre.
+        if (disposed || mine !== epoch) return;
         const c = createClient(data.sessionToken, { disableInputAudio: true });
-        c.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => setLive(true));
+        c.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => {
+          if (mine === epoch) setLive(true);
+        });
         c.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, (ev) => {
           if (ev.role !== MessageRole.PERSONA) return;
           const text = (spoken.get(ev.id) ?? "") + ev.content;
@@ -95,20 +99,28 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
           if (ev.endOfSpeech || ev.interrupted) setTimeout(() => onSubtitle(""), 1800);
         });
         c.addListener(AnamEvent.CONNECTION_CLOSED, (reason) => {
+          // Sessão velha, já encerrada por stopSession: não apaga o vídeo da nova.
+          if (mine !== epoch) return;
           setLive(false);
-          onSpeaking?.(false);
           if (client === c) {
             client = null;
             starting = null;
           }
           // Fechamento normal (inatividade, fim da sessão): reabre na próxima pergunta.
-          if (!String(reason).endsWith("NORMAL")) onFallback("A conexão de vídeo caiu.");
+          // A queda avisa antes do fim da fala, para a sala repetir na voz o que estava sendo dito.
+          if (!disposed && !String(reason).endsWith("NORMAL")) onFallback("A conexão de vídeo caiu.");
+          onSpeaking?.(false);
         });
         await c.streamToVideoElement(videoId);
+        // O palco saiu da tela (ou a aba foi escondida) durante a conexão: fecha já a sessão paga.
+        if (disposed || mine !== epoch) {
+          await c.stopStreaming().catch(() => {});
+          return;
+        }
         client = c;
         touch();
       } catch (err) {
-        onFallback(err instanceof Error ? err.message : "Não deu para abrir o vídeo ao vivo.");
+        if (!disposed && mine === epoch) onFallback(err instanceof Error ? err.message : "Não deu para abrir o vídeo ao vivo.");
         throw err;
       } finally {
         setConnecting(false);
@@ -127,7 +139,6 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
     document.addEventListener("visibilitychange", onHidden);
 
     onReady({
-      kind: "anam",
       start: ensure,
       beginTurn() {
         touch();
@@ -158,9 +169,6 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
       },
       interrupt() {
         client?.interruptPersona();
-      },
-      stop() {
-        void stopSession();
       },
     });
 
@@ -212,21 +220,26 @@ async function pickVoice(gender: "F" | "M"): Promise<SpeechSynthesisVoice | unde
   return pt[0];
 }
 
-export function VoiceStage(props: StageProps) {
+export function VoiceStage(props: VoiceStageProps) {
   const { posterUrl, idleVideoUrl, gender, pitch, rate, onReady, onSubtitle, onSpeaking } = props;
   const voiceRef = useRef<SpeechSynthesisVoice | undefined>(undefined);
   const [speaking, setSpeaking] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
+    // Cada interrupção abre uma geração nova: frases enfileiradas de uma
+    // geração antiga não falam mais, mesmo que a cadeia antiga ainda ande.
+    let gen = 0;
     let chain: Promise<void> = Promise.resolve();
     const live: SpeechSynthesisUtterance[] = []; // o Chrome perde o onend se a fala for coletada
-    void pickVoice(gender).then((v) => (voiceRef.current = v));
+    // A fala espera a voz carregar (até 2 s), senão a primeira frase sai só como legenda.
+    const voiceReady = pickVoice(gender).then((v) => {
+      voiceRef.current = v;
+    });
 
-    const say = (sentence: string) =>
+    const say = (sentence: string, g: number) =>
       new Promise<void>((resolve) => {
         const text = sentence.trim();
-        if (!text || cancelled) return resolve();
+        if (!text || g !== gen) return resolve();
         onSubtitle(text);
         if (typeof speechSynthesis === "undefined" || !voiceRef.current) {
           setTimeout(resolve, Math.min(6000, 400 + text.length * 55)); // só legenda
@@ -248,11 +261,14 @@ export function VoiceStage(props: StageProps) {
       });
 
     const enqueue = (sentence: string) => {
+      const g = gen;
       chain = chain.then(async () => {
-        if (cancelled) return;
+        if (g !== gen) return;
+        await voiceReady;
+        if (g !== gen) return;
         setSpeaking(true);
         onSpeaking?.(true);
-        await say(sentence);
+        await say(sentence, g);
       });
       const mine = chain;
       void mine.then(() => {
@@ -265,16 +281,13 @@ export function VoiceStage(props: StageProps) {
     };
 
     onReady({
-      kind: "voice",
       async start() {
-        cancelled = false;
         if (typeof speechSynthesis !== "undefined") {
           speechSynthesis.cancel();
           speechSynthesis.speak(new SpeechSynthesisUtterance("")); // libera a voz no iOS
         }
       },
       beginTurn() {
-        cancelled = false;
         let buffer = "";
         const flush = (final: boolean) => {
           const re = /[^.!?…]+[.!?…]+(\s|$)/g;
@@ -300,19 +313,17 @@ export function VoiceStage(props: StageProps) {
         };
       },
       interrupt() {
-        cancelled = true;
+        gen++;
         chain = Promise.resolve();
         if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+        setSpeaking(false);
+        onSpeaking?.(false);
         onSubtitle("");
-      },
-      stop() {
-        cancelled = true;
-        if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
       },
     });
 
     return () => {
-      cancelled = true;
+      gen++;
       if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
     };
   }, [gender, pitch, rate, onReady, onSubtitle, onSpeaking]);

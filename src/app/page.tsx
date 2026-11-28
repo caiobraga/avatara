@@ -1,19 +1,21 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { Suspense } from "react";
-import { seedAction } from "./actions";
+import { cache, Suspense, type ReactNode } from "react";
 import { Coverflow, type CoverItem } from "@/components/Coverflow";
 import { CountUp, Reveal } from "@/components/motion";
 import { ProductTabs, type TabPanel } from "@/components/ProductTabs";
-import { AiBadge, Portrait } from "@/components/ui";
+import { AiBadge, backdropStyle, LiveBadge, Portrait } from "@/components/ui";
 import type { Creator } from "@/db/schema";
 import { DEFAULT_LOOK, PLACEHOLDER_PORTRAIT } from "@/lib/looks";
-import { getCreator, listCreators } from "@/lib/market";
+import { listCreators } from "@/lib/market";
 import { NICHES } from "@/lib/personas";
 import { ensureSeeded } from "@/lib/seed";
 import { localAmount, moneyFormatter } from "@/lib/region";
 
-const TABS: TabPanel[] = [
+/** Aba da seção de produtos: o rosto vem do influenciador do banco com este id. */
+type TabConfig = Omit<TabPanel, "image" | "backdrop"> & { creatorId: string };
+
+const TABS: TabConfig[] = [
   {
     key: "live",
     label: "Ao vivo",
@@ -24,8 +26,7 @@ const TABS: TabPanel[] = [
       "Cartão do produto com botão de compra",
       "Só fala o que está no anúncio: nada de promessa enganosa",
     ],
-    image: "demo-lubeleza",
-    backdrop: ["#fbcfe8", "#ddd6fe"],
+    creatorId: "demo-lubeleza",
     overlay: "live",
   },
   {
@@ -38,8 +39,7 @@ const TABS: TabPanel[] = [
       "Revisão automática de categorias proibidas",
       "Formato 9:16 para TikTok Shop, Shopee e Mercado Livre",
     ],
-    image: "demo-ninacasa",
-    backdrop: ["#ffe8cc", "#fff3bf"],
+    creatorId: "demo-ninacasa",
     overlay: "video",
   },
   {
@@ -52,9 +52,27 @@ const TABS: TabPanel[] = [
       "Pausa a licença com um clique",
       "Registro de tudo o que o avatar disse",
     ],
-    image: "demo-rafatech",
-    backdrop: ["#a5d8ff", "#c5f6fa"],
+    creatorId: "demo-rafatech",
     overlay: "license",
+  },
+];
+
+const TRUST: { title: string; text: string }[] = [
+  {
+    title: "Consentimento",
+    text: "O criador aceita termos específicos para rosto e voz (LGPD, dado biométrico) e pode revogar quando quiser.",
+  },
+  {
+    title: "Aprovação",
+    text: "Nenhum vídeo sai sem o criador aprovar o roteiro. A revisão por IA barra categorias proibidas e promessas enganosas.",
+  },
+  {
+    title: "Transparência",
+    text: "Selo “Avatar de IA” e #publi o tempo todo, como pede o guia de influenciadores do CONAR. Tudo o que o avatar fala fica registrado.",
+  },
+  {
+    title: "Regras das plataformas",
+    text: "O TikTok Shop não aceita voz de IA em LIVE. Por isso a sala ao vivo é no Avatara, e para as lojas vão vídeos identificados.",
   },
 ];
 
@@ -82,7 +100,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
               Live commerce com avatares de criadores
             </p>
             <h1 className="mt-4 text-5xl font-extrabold leading-[1.02] tracking-[-0.015em] sm:text-7xl">
-              <span className="animate-fade-up text-pearl-animated block [animation-delay:120ms]">Seu avatar vende.</span>
+              <span className="animate-fade-up text-pearl-animated block [animation-delay:120ms]">Seu avatar vende.</span>{" "}
               <span className="animate-fade-up text-pearl-animated block [animation-delay:260ms]">Você recebe.</span>
             </h1>
             <p className="animate-fade-up mt-6 max-w-xl text-lg text-white/70 [animation-delay:420ms]">
@@ -119,7 +137,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
             </div>
             <AiBadge className="absolute right-4 top-4" />
             <div className="animate-bob absolute -bottom-6 left-2 flex items-center gap-3 rounded-2xl bg-white p-3 text-ink shadow-xl sm:-left-10">
-              <span className="grid size-12 place-items-center rounded-xl bg-gradient-to-br from-orange-100 to-pink-100 text-2xl">
+              <span aria-hidden className="grid size-12 place-items-center rounded-xl bg-gradient-to-br from-orange-100 to-pink-100 text-2xl">
                 🍊
               </span>
               <div>
@@ -141,13 +159,22 @@ export default function Home({ searchParams }: PageProps<"/">) {
 
         {/* faixa contínua */}
         <div className="relative border-t border-white/10 py-4">
-          <div className="flex w-max animate-marquee gap-10 whitespace-nowrap text-sm font-medium text-white/50">
+          {/* Duas cópias iguais, cada uma com o espaço final (pr-10): -50% cai no início exato da segunda. */}
+          <div
+            aria-hidden
+            className="flex w-max animate-marquee whitespace-nowrap text-sm font-medium text-white/50 hover:[animation-play-state:paused]"
+          >
             {[...MARQUEE, ...MARQUEE].map((m, i) => (
-              <span key={i} className="flex items-center gap-10">
+              <span key={i} className="flex items-center gap-10 pr-10">
                 {m} <span className="text-white/20">✦</span>
               </span>
             ))}
           </div>
+          <ul className="sr-only">
+            {MARQUEE.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
         </div>
       </section>
 
@@ -190,16 +217,11 @@ export default function Home({ searchParams }: PageProps<"/">) {
               Confiança aparece na tela, não só no contrato
             </h2>
             <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              {[
-                ["Consentimento", "O criador aceita termos específicos para rosto e voz (LGPD, dado biométrico) e pode revogar quando quiser."],
-                ["Aprovação", "Nenhum vídeo sai sem o criador aprovar o roteiro. A revisão por IA barra categorias proibidas e promessas enganosas."],
-                ["Transparência", "Selo “Avatar de IA” e #publi o tempo todo, como pede o guia de influenciadores do CONAR. Tudo o que o avatar fala fica registrado."],
-                ["Regras das plataformas", "O TikTok Shop não aceita voz de IA em LIVE. Por isso a sala ao vivo é no Avatara, e para as lojas vão vídeos identificados."],
-              ].map(([t, d], i) => (
-                <Reveal key={t} delay={i * 120}>
+              {TRUST.map(({ title, text }, i) => (
+                <Reveal key={title} delay={i * 120}>
                   <div className="h-full rounded-3xl bg-white/5 p-5 ring-1 ring-white/10 transition duration-300 hover:-translate-y-1 hover:bg-white/10">
-                    <p className="font-semibold">{t}</p>
-                    <p className="mt-2 text-sm text-white/65">{d}</p>
+                    <h3 className="font-semibold">{title}</h3>
+                    <p className="mt-2 text-sm text-white/65">{text}</p>
                   </div>
                 </Reveal>
               ))}
@@ -227,30 +249,103 @@ export default function Home({ searchParams }: PageProps<"/">) {
   );
 }
 
+/**
+ * Influenciadores da home, lidos uma vez por requisição (cache do React):
+ * o hero, as abas e a vitrine dividem a mesma checagem do seed e o mesmo SELECT.
+ * Fica no cache por requisição, nunca numa promise do módulo: no Workers, a E/S
+ * de uma requisição não pode ser reaproveitada por outra.
+ */
+const homeCreators = cache(async (): Promise<Creator[]> => {
+  await ensureSeeded().catch((err) => console.error(JSON.stringify({ event: "seed.failed", error: String(err) })));
+  return listCreators();
+});
+
+function backdropOf(c: Creator): [string, string] {
+  return c.liveAvatar?.look?.backdrop ?? DEFAULT_LOOK.backdrop;
+}
+
 /** Rosto (vídeo parado ou retrato) da influenciadora em destaque no hero. */
 async function HeroFace() {
   await connection();
-  await ensureSeeded().catch(() => undefined);
-  const c = await getCreator("demo-lubeleza").catch(() => null);
-  const backdrop: [string, string] = ["#fbcfe8", "#ddd6fe"];
+  const all = await homeCreators().catch(() => []);
+  const c = all.find((x) => x.id === "demo-lubeleza");
+  const backdrop = c ? backdropOf(c) : DEFAULT_LOOK.backdrop;
   if (c?.previewVideoUrl) {
     return (
-      <div className="relative aspect-[3/4]" style={{ background: `linear-gradient(170deg, ${backdrop[0]}, ${backdrop[1]})` }}>
-        <video src={c.previewVideoUrl} poster={c.imageUrl} autoPlay muted loop playsInline className="animate-breathe absolute inset-0 size-full object-cover" />
+      <div className="relative aspect-[3/4]" style={backdropStyle(backdrop)}>
+        {/* Retrato parado embaixo do vídeo: com menos movimento, o vídeo some e fica só ele. */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar */}
+        <img src={c.imageUrl} alt="" aria-hidden className="absolute inset-0 size-full object-cover" />
+        {/* decorativo: o nome já está no selo "AO VIVO" ao lado */}
+        <video
+          aria-hidden
+          src={c.previewVideoUrl}
+          poster={c.imageUrl}
+          autoPlay
+          muted
+          loop
+          playsInline
+          className="animate-breathe absolute inset-0 size-full object-cover motion-reduce:hidden"
+        />
       </div>
     );
   }
   return (
-    <Portrait src={c?.imageUrl ?? PLACEHOLDER_PORTRAIT} alt="Avatar da Lu Beleza" backdrop={backdrop} className="animate-breathe aspect-[3/4]" />
+    <Portrait
+      src={c?.imageUrl ?? PLACEHOLDER_PORTRAIT}
+      alt="Avatar da Lu Beleza"
+      backdrop={backdrop}
+      loading="eager"
+      className="animate-breathe aspect-[3/4]"
+    />
   );
 }
 
-/** As abas mostram os rostos reais dos influenciadores do banco (o campo image guarda o id). */
+/** As abas mostram os rostos reais dos influenciadores do banco. */
 async function TabsWithFaces() {
   await connection();
-  const faces = await Promise.all(TABS.map((t) => getCreator(t.image).catch(() => null)));
-  const tabs = TABS.map((t, i) => ({ ...t, image: faces[i]?.imageUrl ?? PLACEHOLDER_PORTRAIT }));
+  const all = await homeCreators().catch(() => []);
+  const byId = new Map(all.map((c) => [c.id, c]));
+  // Rosto e fundo vêm do influenciador, com a mesma regra do HeroFace.
+  const tabs: TabPanel[] = TABS.map(({ creatorId, ...t }) => {
+    const c = byId.get(creatorId);
+    return {
+      ...t,
+      image: c?.imageUrl ?? PLACEHOLDER_PORTRAIT,
+      backdrop: c ? backdropOf(c) : DEFAULT_LOOK.backdrop,
+    };
+  });
   return <ProductTabs tabs={tabs} />;
+}
+
+const SOURCE_CLS = "inline-flex rounded-full px-2.5 py-1 text-[11px] font-medium";
+
+/** Cartão pequeno de número do mercado, com a fonte embaixo. */
+function StatCard({
+  tag,
+  value,
+  caption,
+  source,
+  delay,
+}: {
+  tag: string;
+  value: ReactNode;
+  caption: string;
+  source: string;
+  delay: number;
+}) {
+  return (
+    <Reveal delay={delay}>
+      <div className="card-sheen flex h-full flex-col justify-between rounded-[28px] p-4 ring-1 ring-black/5 transition duration-300 hover:-translate-y-1 sm:rounded-[32px] sm:p-6">
+        <span className={`${SOURCE_CLS} w-fit bg-white text-foreground/70 ring-1 ring-black/5`}>{tag}</span>
+        <div>
+          <p className="text-brand mt-6 whitespace-nowrap text-2xl font-black tracking-tight sm:text-4xl">{value}</p>
+          <p className="mt-2 text-sm text-foreground/75">{caption}</p>
+          <p className="mt-3 text-[11px] text-muted">{source}</p>
+        </div>
+      </div>
+    </Reveal>
+  );
 }
 
 /**
@@ -260,8 +355,6 @@ async function TabsWithFaces() {
 async function MarketNumbers() {
   await connection();
   const [china, voice] = await Promise.all([localAmount(55_000_000, "CNY"), localAmount(22_000_000, "USD")]);
-  const sourceCls = "inline-flex rounded-full px-2.5 py-1 text-[11px] font-medium";
-
   return (
     <div>
       <Reveal>
@@ -288,7 +381,7 @@ async function MarketNumbers() {
               }}
             />
             <div className="glass-blob animate-float absolute -right-10 -top-10 size-44 opacity-60" aria-hidden />
-            <span className={`${sourceCls} relative w-fit bg-white/10 text-white/80 ring-1 ring-white/15`}>
+            <span className={`${SOURCE_CLS} relative w-fit bg-white/10 text-white/80 ring-1 ring-white/15`}>
               China · gêmeo digital
             </span>
             <div className="relative">
@@ -299,41 +392,31 @@ async function MarketNumbers() {
                 vendidos em pouco mais de 6 horas pelo avatar de um influenciador chinês, mais do que a live do próprio
                 influenciador.
               </p>
-              <p className="mt-4 text-xs text-white/45">Fonte: CNBC, jun. 2025 (¥ 55 milhões)</p>
+              <p className="mt-4 text-xs text-white/60">Fonte: CNBC, jun. 2025 (¥ 55 milhões)</p>
             </div>
           </div>
         </Reveal>
 
-        <Reveal delay={100}>
-          <div className="card-sheen flex h-full flex-col justify-between rounded-[28px] p-4 ring-1 ring-black/5 transition duration-300 hover:-translate-y-1 sm:rounded-[32px] sm:p-6">
-            <span className={`${sourceCls} w-fit bg-white text-foreground/70 ring-1 ring-black/5`}>Brasil · TikTok Shop</span>
-            <div>
-              <p className="text-brand mt-6 whitespace-nowrap text-2xl font-black tracking-tight sm:text-4xl">
-                <CountUp to={102} prefix="×" />
-              </p>
-              <p className="mt-2 text-sm text-foreground/75">vendas diárias no primeiro ano no país</p>
-              <p className="mt-3 text-[11px] text-muted">Fonte: TikTok, mai. 2026</p>
-            </div>
-          </div>
-        </Reveal>
+        <StatCard
+          tag="Brasil · TikTok Shop"
+          value={<CountUp to={102} prefix="×" />}
+          caption="vendas diárias no primeiro ano no país"
+          source="Fonte: TikTok, mai. 2026"
+          delay={100}
+        />
 
-        <Reveal delay={180}>
-          <div className="card-sheen flex h-full flex-col justify-between rounded-[28px] p-4 ring-1 ring-black/5 transition duration-300 hover:-translate-y-1 sm:rounded-[32px] sm:p-6">
-            <span className={`${sourceCls} w-fit bg-white text-foreground/70 ring-1 ring-black/5`}>Licença de voz</span>
-            <div>
-              <p className="text-brand mt-6 whitespace-nowrap text-2xl font-black tracking-tight sm:text-4xl">
-                <CountUp to={voice.value} currency={voice.currency} locale={voice.locale} />
-              </p>
-              <p className="mt-2 text-sm text-foreground/75">já pagos a criadores que licenciam a própria voz</p>
-              <p className="mt-3 text-[11px] text-muted">Fonte: ElevenLabs, 2026 (US$ 22 milhões)</p>
-            </div>
-          </div>
-        </Reveal>
+        <StatCard
+          tag="Licença de voz"
+          value={<CountUp to={voice.value} currency={voice.currency} locale={voice.locale} />}
+          caption="já pagos a criadores que licenciam a própria voz"
+          source="Fonte: ElevenLabs, 2026 (US$ 22 milhões)"
+          delay={180}
+        />
 
         <Reveal delay={260} className="col-span-2">
           <div className="card-sheen flex h-full flex-col justify-between gap-5 rounded-[32px] p-6 ring-1 ring-black/5 sm:flex-row sm:items-end">
             <div>
-              <span className={`${sourceCls} bg-white text-foreground/70 ring-1 ring-black/5`}>Criadores no Brasil</span>
+              <span className={`${SOURCE_CLS} bg-white text-foreground/70 ring-1 ring-black/5`}>Criadores no Brasil</span>
               <p className="text-brand mt-6 text-5xl font-black tracking-tight">
                 <CountUp to={22} suffix="%" />
               </p>
@@ -359,25 +442,36 @@ async function HeroPrice({ cents }: { cents: number }) {
   return <>{money.fmt(cents)}</>;
 }
 
-function backdropOf(c: Creator): [string, string] {
-  return c.liveAvatar?.look?.backdrop ?? DEFAULT_LOOK.backdrop;
-}
-
 async function Showcase({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   await connection();
   const params = await searchParams;
   const niche = typeof params.nicho === "string" ? params.nicho : undefined;
-  await ensureSeeded().catch((err) => console.error(JSON.stringify({ event: "seed.failed", error: String(err) })));
-  const [all, money] = await Promise.all([listCreators(), moneyFormatter()]);
+  let all: Creator[];
+  try {
+    all = await homeCreators();
+  } catch (err) {
+    // Uma falha do D1 tira só a vitrine do ar, não a home inteira.
+    console.error(JSON.stringify({ event: "showcase.failed", error: String(err) }));
+    return (
+      <p className="card-sheen mx-auto max-w-6xl rounded-3xl p-8 text-center text-muted ring-1 ring-black/5">
+        Não conseguimos carregar a vitrine agora.{" "}
+        <Link href="/" className="font-semibold underline">
+          Tentar de novo
+        </Link>
+      </p>
+    );
+  }
+  const money = await moneyFormatter();
   const list = niche ? all.filter((c) => c.niches.includes(niche)) : all;
 
   if (all.length === 0) {
     return (
       <div className="card-sheen mx-auto max-w-6xl rounded-3xl p-8 text-center ring-1 ring-black/5">
         <p className="text-muted">A vitrine está vazia.</p>
-        <form action={seedAction} className="mt-3">
-          <button className="bg-brand rounded-full px-5 py-2.5 font-semibold text-white">Carregar avatares de demonstração</button>
-        </form>
+        {/* A nova visita roda o ensureSeeded de novo. */}
+        <Link href="/" className="bg-brand mt-3 inline-block rounded-full px-5 py-2.5 font-semibold text-white">
+          Tentar de novo
+        </Link>
       </div>
     );
   }
@@ -408,10 +502,11 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
       <div className="mx-auto w-full max-w-6xl space-y-6 px-4">
         <div className="flex flex-wrap items-end gap-3">
           <h3 className="mr-auto text-2xl font-extrabold tracking-tight">Todos os avatares</h3>
-          <nav className="flex flex-wrap gap-1 text-sm">
+          <nav aria-label="Filtrar por nicho" className="flex flex-wrap gap-1 text-sm">
             <Link
               href="/#vitrine"
               scroll={false}
+              aria-current={!niche ? "page" : undefined}
               className={`rounded-full px-3 py-1.5 font-medium transition ${!niche ? "bg-brand text-white" : "bg-white ring-1 ring-black/10 hover:ring-black/25"}`}
             >
               Todos
@@ -421,6 +516,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
                 key={n}
                 href={`/?nicho=${encodeURIComponent(n)}#vitrine`}
                 scroll={false}
+                aria-current={niche === n ? "page" : undefined}
                 className={`rounded-full px-3 py-1.5 font-medium capitalize transition ${
                   niche === n ? "bg-brand text-white" : "bg-white ring-1 ring-black/10 hover:ring-black/25"
                 }`}
@@ -435,18 +531,17 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
         ) : (
           <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
             {list.map((c, i) => (
-              <Reveal as="li" key={c.id} delay={i * 80}>
+              <Reveal as="li" key={c.id} delay={Math.min(i, 4) * 80}>
                 <div className="group overflow-hidden rounded-3xl bg-white ring-1 ring-black/5 transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_24px_60px_-28px_rgba(46,52,120,0.5)]">
-                  <Link href={`/ao-vivo/${c.id}`} className="relative block overflow-hidden">
+                  {/* Fora do Tab e do leitor de tela: o "Conversar" abaixo é o link acessível para a sala. */}
+                  <Link href={`/ao-vivo/${c.id}`} tabIndex={-1} aria-hidden className="relative block overflow-hidden">
                     <Portrait
                       src={c.imageUrl}
                       alt={`Avatar de ${c.name}`}
                       backdrop={backdropOf(c)}
-                      className="aspect-[3/4] transition duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.05]"
+                      className="aspect-[3/4] transition duration-700 ease-out-expo group-hover:scale-[1.05]"
                     />
-                    <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                      <span className="size-1.5 animate-pulse rounded-full bg-white" /> ao vivo
-                    </span>
+                    <LiveBadge className="absolute left-2 top-2" />
                     <AiBadge className="absolute bottom-2 left-2" />
                   </Link>
                   <div className="p-3">

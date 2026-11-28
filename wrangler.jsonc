@@ -21,7 +21,7 @@
     {
       "binding": "DB",
       "database_name": "avatara",
-      // Troque pelo id que o `wrangler d1 create avatara --location=enam` mostrar.
+      // D1 de produção (criado com wrangler d1 create avatara --location=enam).
       "database_id": "8b9f2be7-9422-4439-ad6c-84ea8fe8bf5e",
       "migrations_dir": "drizzle"
     }

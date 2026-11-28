@@ -1,4 +1,5 @@
-import { syncOrder, verifyHeygenCallback } from "@/lib/market";
+import { verifyHeygenCallback } from "@/lib/heygen";
+import { syncOrder } from "@/lib/market";
 
 /**
  * Aviso da HeyGen de que um vídeo terminou. O corpo não é usado: conferimos o
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
   if (!orderId || !verifyHeygenCallback(orderId, token)) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
-  await syncOrder(orderId, true).catch((err) =>
+  await syncOrder(orderId, 0).catch((err) =>
     console.error(JSON.stringify({ event: "heygen.callback_sync_failed", orderId, error: String(err) })),
   );
   return Response.json({ received: true });

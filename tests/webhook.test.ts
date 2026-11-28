@@ -25,7 +25,15 @@ describe("verifyWebhook", () => {
   });
   it("recusa quando o app não tem segredo configurado", () => {
     expect(
-      verifyWebhook({ rawBody: body, secretReceived: "", signature: sign(body), expectedSecret: undefined }),
+      verifyWebhook({ rawBody: body, secretReceived: "s3", signature: sign(body), expectedSecret: undefined }),
+    ).toBe(false);
+  });
+  it("recusa sem assinatura", () => {
+    expect(verifyWebhook({ rawBody: body, secretReceived: "s3", signature: null, expectedSecret: "s3" })).toBe(false);
+  });
+  it("recusa assinatura de outro corpo", () => {
+    expect(
+      verifyWebhook({ rawBody: body, secretReceived: "s3", signature: sign("{}"), expectedSecret: "s3" }),
     ).toBe(false);
   });
 });
