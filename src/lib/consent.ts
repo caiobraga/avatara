@@ -14,14 +14,11 @@ import {
 } from "./consent-check";
 import { PLACEHOLDER_PORTRAIT } from "./looks";
 import { QuotaError, takeQuota } from "./guard";
-import { heygenConfigured } from "./heygen";
 import { newId } from "./ids";
 import { copyToBlob, deleteBlobs, keyFromPublicUrl, publicUrl, putBlob } from "./media";
-import { removeTwin, startTwinInBackground } from "./twin";
 
 /**
- * Consentimento em vídeo para licenciar o avatar, no modelo do digital twin da
- * HeyGen: o cadastro fica "pending" e fora da vitrine até a própria pessoa
+ * Consentimento em vídeo para licenciar o avatar: o cadastro fica "pending" e fora da vitrine até a própria pessoa
  * gravar um vídeo curto lendo o nome, a autorização e um código aleatório.
  * A foto do avatar sai de um quadro desse mesmo vídeo, então o rosto do avatar
  * é o de quem consentiu. Revogar apaga o rosto (Anam e R2), não só pausa.
@@ -220,11 +217,9 @@ async function checkAndStore(
     .update(creatorConsents)
     .set({ ...keys, status: "accepted", statusReason: null, transcript: transcript.slice(0, 2000) })
     .where(eq(creatorConsents.id, consent.id));
-  // Cada rosto realista (Anam) e cada gêmeo (HeyGen) é pago: o teto diário de avatares novos vale aqui.
-  const paid = anamConfigured() || heygenConfigured() ? await takeAvatarQuota(creator.id) : false;
+  // Cada rosto realista (Anam) é pago: o teto diário de avatares novos vale aqui.
+  const paid = anamConfigured() ? await takeAvatarQuota(creator.id) : false;
   const notice = await activateAvatar(creator, frame, paid);
-  // O mesmo vídeo treina o gêmeo da HeyGen (rosto e voz para os vídeos de produto).
-  if (paid) startTwinInBackground(creator, video, keys.videoKey);
   return { status: "accepted", creatorId: creator.id, notice };
 }
 
@@ -255,15 +250,15 @@ async function activateAvatar(creator: Creator, frame: Blob, paid: boolean): Pro
     consentAt: new Date().toISOString(),
     consentVersion: CONSENT_VERSION,
     licenseActive: true,
-    // Sem um avatar pronto da HeyGen, os vídeos animam esta foto.
+    // Sem o rosto realista, a sala ao vivo mostra esta foto.
     imageUrl: photoUrl ?? creator.imageUrl,
   };
   let notice: string | undefined;
 
   if (anamConfigured() && !paid) {
     notice =
-      "O consentimento valeu, mas o limite de avatares realistas de hoje acabou. O avatar usa a foto com voz; " +
-      "no painel dá para fazer o avatar dos vídeos amanhã.";
+      "O consentimento valeu, mas o limite de avatares realistas de hoje acabou. Por enquanto, o avatar usa a " +
+      "foto com voz e ainda não grava vídeos.";
   } else if (anamConfigured()) {
     try {
       const avatar = await createAvatarFromPhoto({ displayName: creator.name, photo: frame });
@@ -294,8 +289,7 @@ async function activateAvatar(creator: Creator, frame: Blob, paid: boolean): Pro
 }
 
 /**
- * Revoga a licença de vez (diferente de pausar): apaga o rosto na Anam, o gêmeo
- * e a voz clonada na HeyGen, a foto,
+ * Revoga a licença de vez (diferente de pausar): apaga o rosto na Anam, a foto,
  * o vídeo parado e os vídeos de consentimento no R2, e recusa os pedidos que
  * esperavam aprovação. Fica só o registro de que houve consentimento e
  * revogação, com as datas (LGPD art. 8, § 5º, e art. 11). Os vídeos já
@@ -317,8 +311,6 @@ export async function revokeConsent(creatorId: string): Promise<void> {
       );
     }
   }
-
-  await removeTwin(creator);
 
   const attempts = await db.select().from(creatorConsents).where(eq(creatorConsents.creatorId, creatorId));
   await deleteBlobs([

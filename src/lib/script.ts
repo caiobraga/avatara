@@ -18,7 +18,7 @@ import {
  * enganosas, regras do criador). Saída estruturada: nada de texto solto.
  */
 
-/** ~120 palavras com folga; a HeyGen cobra por duração. */
+/** ~120 palavras com folga; o avatar grava na hora, e a Anam cobra por segundo. */
 const MAX_FALA_CHARS = 1200;
 const RETRY = "Não deu para escrever o roteiro agora. Tente de novo.";
 

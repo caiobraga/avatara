@@ -10,7 +10,6 @@ import { normalizeBlocked } from "@/lib/blocked";
 import { ConsentError, consentPath, restartConsent, revokeConsent, startConsent } from "@/lib/consent";
 import { isCurrency, type Currency } from "@/lib/currency";
 import { callerKey, QuotaError } from "@/lib/guard";
-import { HeyGenError } from "@/lib/heygen";
 import { DEFAULT_LOOK, PLACEHOLDER_PORTRAIT } from "@/lib/looks";
 import {
   approveOrder,
@@ -32,7 +31,6 @@ import { parseBRLToCents } from "@/lib/money";
 import { isNiche } from "@/lib/personas";
 import { CURRENCY_COOKIE } from "@/lib/region";
 import { ScriptConfigError, ScriptRetryError } from "@/lib/script";
-import { TwinError, renewTwinConsent, retryTwin } from "@/lib/twin";
 import { myOrderIds, rememberOrder } from "@/lib/visitor";
 
 export type FormState = { error?: string; ok?: string } | null;
@@ -59,8 +57,7 @@ function errorMessage(err: unknown, fallback: string): string {
     err instanceof ScriptRetryError ||
     err instanceof ScriptRejectedError ||
     err instanceof UnavailableError ||
-    err instanceof AbacatePayError ||
-    err instanceof HeyGenError
+    err instanceof AbacatePayError
   ) {
     return err.message;
   }
@@ -215,12 +212,12 @@ export async function approveOrderAction(orderId: string): Promise<FormState> {
       const outcome = await approveOrder(orderId, await callerKey());
       if (outcome === "unchanged") throw new ActionError(ORDER_CHANGED);
       if (outcome !== "started") {
-        // O pedido foi para "failed" (ou não pode gerar vídeo): run() só atualiza a tela no sucesso.
+        // O avatar não pode gravar (o pedido fica como estava): run() só atualiza a tela no sucesso.
         refresh();
         throw new ActionError(outcome.failed);
       }
     },
-    "Aprovado: o vídeo está sendo gerado.",
+    "Aprovado: o avatar grava o vídeo na página do pedido.",
     "Não deu para aprovar.",
   );
 }
@@ -287,9 +284,7 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
       imageUrl: PLACEHOLDER_PORTRAIT,
       previewVideoUrl: null,
       liveAvatar: { gender, look: DEFAULT_LOOK },
-      // O rosto e a voz dos vídeos vêm do gêmeo digital treinado com o vídeo do criador.
-      heygenAvatarId: null,
-      heygenVoiceId: null,
+      // O rosto realista sai de um quadro do vídeo de consentimento (lib/consent.ts).
       anamAvatarId: null,
       anamVoiceId: null,
       priceCents: price,
@@ -376,30 +371,6 @@ export async function updateCreatorAction(_prev: FormState, formData: FormData):
     "Salvo.",
     "Não deu para salvar agora.",
   );
-}
-
-/** Ações do gêmeo digital: só o navegador que cadastrou o avatar (ou um avatar de demonstração). */
-async function twinAction(creatorId: string, fn: () => Promise<void>, ok: string): Promise<FormState> {
-  const creator = await getCreator(creatorId);
-  if (!creator || !(await canManageCreator(creator))) return { error: "Só o criador deste avatar pode fazer isso." };
-  try {
-    await fn();
-  } catch (err) {
-    console.error(JSON.stringify({ event: "twin.action_failed", creatorId, error: String(err) }));
-    return { error: err instanceof TwinError ? err.message : "Não deu agora. Tente de novo." };
-  }
-  refresh();
-  return { ok };
-}
-
-/** Link novo para confirmar o avatar na HeyGen (o anterior vale 24 h). */
-export async function renewTwinConsentAction(creatorId: string): Promise<FormState> {
-  return twinAction(creatorId, () => renewTwinConsent(creatorId), "Link novo pronto.");
-}
-
-/** Manda de novo o vídeo para a HeyGen depois de uma falha. */
-export async function retryTwinAction(creatorId: string): Promise<FormState> {
-  return twinAction(creatorId, () => retryTwin(creatorId), "Vídeo enviado de novo para a HeyGen.");
 }
 
 /** A pessoa escolheu outra moeda para ver os preços. */

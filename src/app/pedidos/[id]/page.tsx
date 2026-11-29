@@ -11,9 +11,10 @@ import {
 } from "@/app/actions";
 import { canManageCreator } from "@/app/criador/access";
 import { ActionButton, CopyButton, LiveStatus } from "@/components/client";
+import { OrderRecorder } from "@/components/OrderRecorder";
 import { AiBadge, Card, StatusPill } from "@/components/ui";
 import type { OrderStatus } from "@/db/schema";
-import { ensureOrderPix, getOrder, playableVideoUrl, type OrderView } from "@/lib/market";
+import { ensureOrderPix, getOrder, type OrderView } from "@/lib/market";
 import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script-schema";
@@ -141,7 +142,14 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
         </Card>
 
         <div className="space-y-4">
-          <StatePanel order={order} first={first} pixError={pixError} mine={mine} canRetry={canRetry} />
+          <StatePanel
+            order={order}
+            first={first}
+            pixError={pixError}
+            mine={mine}
+            canRetry={canRetry}
+            seconds={Math.max(5, Math.round(words / 2.5))}
+          />
           <Card className="text-sm">
             <div className="flex justify-between">
               <span className="text-stone-500">Vídeo</span>
@@ -170,19 +178,22 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
 /**
  * O que fazer agora, por etapa. `mine`: o pedido foi feito neste navegador (só ele
  * paga e refaz o roteiro). `canRetry`: este navegador pode tentar de novo um vídeo que falhou.
+ * `seconds`: duração estimada da fala, para a gravação.
  */
-async function StatePanel({
+function StatePanel({
   order,
   first,
   pixError,
   mine,
   canRetry,
+  seconds,
 }: {
   order: OrderView;
   first: string;
   pixError: boolean;
   mine: boolean;
   canRetry: boolean;
+  seconds: number;
 }) {
   switch (order.status) {
     case "awaiting_payment":
@@ -238,18 +249,13 @@ async function StatePanel({
       );
     case "generating":
       return (
-        <Card className="space-y-2">
-          <h2 className="text-lg font-semibold">Gerando o vídeo…</h2>
-          <p className="text-sm text-stone-600">
-            {first} aprovou. O avatar está gravando na HeyGen; leva de 1 a 5 minutos. Esta página atualiza sozinha.
-          </p>
-          <div className="h-2 overflow-hidden rounded-full bg-stone-100">
-            <div className="h-full w-1/3 animate-pulse rounded-full bg-brand" />
-          </div>
+        <Card className="space-y-3">
+          <h2 className="text-lg font-semibold">Aprovado! Hora de gravar</h2>
+          <OrderRecorder orderId={order.id} posterUrl={order.creator.imageUrl} first={first} seconds={seconds} />
         </Card>
       );
     case "ready": {
-      const url = await playableVideoUrl(order);
+      const url = order.videoUrl;
       return (
         <Card className="space-y-3">
           <div className="flex items-center justify-between">
@@ -264,7 +270,7 @@ async function StatePanel({
               </a>
             </>
           ) : (
-            <p className="text-sm text-stone-500">O link do vídeo expirou. Recarregue a página.</p>
+            <p className="text-sm text-stone-500">O vídeo não está disponível.</p>
           )}
           <p className="text-xs text-stone-500">Ao postar, use a legenda com o selo de IA e #publi.</p>
         </Card>

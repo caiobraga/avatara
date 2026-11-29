@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { cache, Suspense } from "react";
 import { OrderForm } from "@/components/OrderForm";
 import { AiBadge, Card, Portrait } from "@/components/ui";
-import { getCreator, hasVideoSource } from "@/lib/market";
+import { getCreator, hasLiveVideo } from "@/lib/market";
 import { platformFeeBps, splitAmount } from "@/lib/money";
 import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
@@ -112,7 +112,7 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
 
         <Card>
           <h2 className="mb-1 text-xl font-semibold">Contratar um vídeo</h2>
-          {hasVideoSource(c) ? (
+          {hasLiveVideo(c) ? (
             <>
               <p className="mb-4 text-sm text-stone-500">
                 A IA escreve o roteiro agora. Você vê o roteiro antes de pagar.
@@ -120,8 +120,8 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
               <OrderForm creatorId={c.id} creatorName={c.name} />
             </>
           ) : (
-            // Sem fonte de vídeo, createOrder recusaria o pedido: não pedimos os dados à toa.
-            <p className="text-sm text-stone-500">Este avatar ainda não pode gerar vídeos. Tente de novo mais tarde.</p>
+            // Sem o avatar realista, createOrder recusaria o pedido: não pedimos os dados à toa.
+            <p className="text-sm text-stone-500">Este avatar ainda não pode gravar vídeos. Tente de novo mais tarde.</p>
           )}
         </Card>
       </div>

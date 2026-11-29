@@ -26,14 +26,13 @@ export async function GET() {
     database,
     integrations: {
       anthropic: claudeConfigured(),
-      heygen: has("HEYGEN_API_KEY"),
       abacatepay: has("ABACATEPAY_API_KEY"),
       abacatepayWebhook: has("ABACATEPAY_WEBHOOK_SECRET"),
       anam: has("ANAM_API_KEY"),
+      // O R2 guarda os retratos e os vídeos gravados pelo avatar.
       media: has("MEDIA_PUBLIC_URL"),
-      // Sem IP_HASH_SALT, o sal do IP é público e nenhum criador cadastrado consegue aprovar; sem o callback, o vídeo só sai de "gerando" com a página aberta.
+      // Sem IP_HASH_SALT, o sal do IP é público e nenhum criador cadastrado consegue aprovar.
       ipHashSalt: has("IP_HASH_SALT"),
-      heygenCallback: has("HEYGEN_CALLBACK_SECRET"),
     },
     country: getCloudflareContext().cf?.country ?? null,
   };

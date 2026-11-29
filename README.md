@@ -17,16 +17,16 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
 - **Contratar um vídeo** (`/avatares/[id]`):
   - a IA escreve o roteiro no jeito do criador e barra produtos proibidos e promessas enganosas;
   - o pagamento é por Pix (AbacatePay, Modo Teste);
-  - o criador aprova (ou pré-aprova os roteiros que passam na revisão), e a HeyGen gera o vídeo vertical.
+  - o criador aprova (ou pré-aprova os roteiros que passam na revisão);
+  - na página do pedido, o avatar realista (Anam) fala o roteiro e o navegador grava o vídeo vertical (9:16, com o selo "Avatar de IA · #publi"), que vai para o R2. Sem gerador de vídeo de fora.
 - **Ser criador** (`/criador`): licenciar o avatar com um **vídeo de consentimento**,
   aprovar ou recusar roteiros, ver os ganhos (80% de cada vídeo), pausar e revogar a licença:
   - a própria pessoa grava no navegador, de 20 a 75 s: lê o nome, a autorização e um código aleatório, e depois fala um texto de produto do seu jeito;
   - o link vale uma vez e por 24 h, e abre no celular por QR code;
-  - o Whisper (Workers AI) confere a fala, e uma imagem do vídeo vira o avatar ao vivo (Anam): o rosto é o de quem consentiu;
-  - o mesmo vídeo treina o gêmeo digital da HeyGen, com a voz clonada, para os vídeos de produto; a pessoa confirma no link da HeyGen pelo painel;
-  - revogar apaga o rosto (Anam, HeyGen e R2), a voz clonada e recusa os pedidos pendentes.
+  - o Whisper (Workers AI) confere a fala, e uma imagem do vídeo vira o avatar realista (Anam), ao vivo e nos vídeos de produto: o rosto é o de quem consentiu;
+  - revogar apaga o rosto (Anam e R2) e recusa os pedidos pendentes.
 - **Usar o próprio avatar** (plano reduzido): no painel, o criador pede vídeos do avatar dele
-  por R$ 19,90 cada (ou o preço dele, se for menor), sem repasse e sem aprovação: o vídeo sai logo após o Pix.
+  por R$ 19,90 cada (ou o preço dele, se for menor), sem repasse e sem aprovação: o vídeo é gravado logo após o Pix.
 - **Preço na moeda local:** o país vem da Cloudflare e o câmbio é o do dia. A cobrança é em reais.
 
 Oito influenciadores de demonstração (personas fictícias) são criados sozinhos na
@@ -37,7 +37,7 @@ Lari Pets e Leo Games.
 
 - Next.js 16 em **Cloudflare Workers** (OpenNext), com **D1**, **R2** e Rate Limiting (freio de rajada no chat).
 - Claude Opus 5.5 (`@anthropic-ai/sdk`): conversa em streaming com ferramenta; roteiro e revisão com saída estruturada.
-- Anam (`@anam-ai/js-sdk`) para o avatar realista em tempo real. HeyGen v3 para vídeos. AbacatePay v2 para Pix.
+- Anam (`@anam-ai/js-sdk`) para o avatar realista: ao vivo e nos vídeos de produto (gravados no navegador com `MediaRecorder`). AbacatePay v2 para Pix.
 - Drizzle ORM, Tailwind 4.
 
 ## Rodar localmente
@@ -53,7 +53,7 @@ pnpm preview                 # o mesmo app no runtime da Cloudflare (workerd), p
 ```
 
 ```bash
-pnpm test        # dinheiro, câmbio, região, tetos de uso, Pix (cliente, webhook e pagamento), HeyGen, Anam, roteiro, conversa, consentimento, gêmeo digital e "Não divulgo"
+pnpm test        # dinheiro, câmbio, região, tetos de uso, Pix (cliente, webhook e pagamento), Anam, gravação do vídeo, roteiro, conversa, consentimento e "Não divulgo"
 pnpm typecheck
 pnpm lint
 ```
@@ -83,10 +83,8 @@ requisição é curto demais para o Next.js.
    ```bash
    pnpm exec wrangler secret put ANTHROPIC_API_KEY
    ```
-   Repita o comando para `ANAM_API_KEY`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`,
-   `HEYGEN_API_KEY`, `HEYGEN_CALLBACK_SECRET` e `IP_HASH_SALT`.
-   - `HEYGEN_CALLBACK_SECRET` assina a URL que a HeyGen chama quando o vídeo fica pronto.
-     Sem ele, o pedido só sai de "gerando" com a página aberta.
+   Repita o comando para `ANAM_API_KEY`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`
+   e `IP_HASH_SALT`.
    - `IP_HASH_SALT` é o segredo do servidor: sal do hash do IP e chave do cookie que prova
      quem é dono de um avatar. Sem ele em produção, o sal do IP é público e nenhum criador
      cadastrado consegue aprovar ou recusar pedidos. Trocá-lo desliga o acesso de todos os criadores.
@@ -110,7 +108,7 @@ requisição é curto demais para o Next.js.
    Na AbacatePay (Modo Teste), cadastre o webhook `https://<seu-app>/api/webhooks/abacatepay`.
 
 Confira tudo em `/api/health`: o banco, cada integração configurada (inclusive o
-callback da HeyGen e o sal do IP) e o país detectado.
+sal do IP) e o país detectado.
 
 ## Ética e limites da demo
 
@@ -120,6 +118,9 @@ callback da HeyGen e o sal do IP) e o país detectado.
 - Cada criador novo só entra na vitrine depois do vídeo de consentimento. A
   checagem confere a fala, mas ainda não compara rostos nem detecta deepfake ou
   gravação de tela (próximos passos em `docs/ARQUITETURA.md`).
+- O vídeo de produto é gravado no navegador de quem abre o pedido e toca em "Gravar o vídeo agora": a aba
+  precisa ficar aberta e na frente durante a fala (de 20 a 60 s). Só uma aba grava por vez, e cada aprovação
+  abre no máximo 3 sessões da Anam. A voz é uma voz pt-BR padrão da Anam, não a do criador.
 - A demo não tem login: quem cadastra um avatar recebe um cookie httpOnly assinado (HMAC) e só esse navegador aprova, recusa e muda a licença dele. Nos avatares de demonstração, qualquer visitante pode aprovar ou recusar pedidos, para testar o fluxo inteiro; a licença deles não muda.
 - Tetos diários (globais e por IP) de roteiros, vídeos, conversas, sessões ao vivo e avatares novos,
   um freio de rajada por visitante e sessões de vídeo de no máximo 5 minutos limitam o custo.

@@ -2,7 +2,6 @@ import { eq, inArray, and, not } from "drizzle-orm";
 import { db } from "@/db";
 import { creators, products, type LiveAvatarConfig } from "@/db/schema";
 import { anamConfigured, defaultVoice, getAvatar } from "./anam";
-import { defaultHeygenVoice } from "./heygen";
 import { PLACEHOLDER_PORTRAIT } from "./looks";
 import { copyAvatarMedia } from "./media";
 import { DEMO_CONSENT_VERSION, PERSONAS, type Persona } from "./personas";
@@ -37,9 +36,6 @@ export async function seedDemoData(): Promise<void> {
   const anam = anamConfigured();
   const [F, M] = anam ? await Promise.all([defaultVoice("F"), defaultVoice("M")]) : [null, null];
   const voices = { F, M };
-  // Voz do vídeo HeyGen pelo gênero da persona (o Rafa não pode sair com voz de mulher).
-  const [hF, hM] = await Promise.all([defaultHeygenVoice("F"), defaultHeygenVoice("M")]);
-  const heygenVoices = { F: hF, M: hM };
   const existing = new Map(
     (await db.select().from(creators).where(eq(creators.demo, true))).map((c) => [c.id, c]),
   );
@@ -83,8 +79,6 @@ export async function seedDemoData(): Promise<void> {
       imageUrl: media?.imageUrl ?? before?.imageUrl ?? PLACEHOLDER_PORTRAIT,
       previewVideoUrl: media?.idleUrl ?? before?.previewVideoUrl ?? null,
       liveAvatar,
-      heygenAvatarId: null,
-      heygenVoiceId: heygenVoices[p.gender] ?? before?.heygenVoiceId ?? null,
       // O avatar fica gravado mesmo sem voz: assim needsMedia não baixa a mídia de novo a
       // cada conserto. Quem abre o vídeo ao vivo confere também a voz.
       anamAvatarId: anam ? avatarId : null,

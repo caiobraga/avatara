@@ -6,7 +6,7 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   blocked: "Bloqueado pela revisão",
   awaiting_payment: "Esperando pagamento",
   awaiting_creator: "Esperando o criador aprovar",
-  generating: "Gerando o vídeo",
+  generating: "Esperando a gravação",
   ready: "Vídeo pronto",
   rejected: "Recusado pelo criador",
   failed: "Falha ao gerar o vídeo",

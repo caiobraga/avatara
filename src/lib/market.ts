@@ -16,21 +16,15 @@ import {
 import { checkPix, createPix, simulatePixPayment, AbacatePayError } from "./abacatepay";
 import { anamConfigured } from "./anam";
 import { refundQuota, takeQuota } from "./guard";
-import { callbackToken, createVideo, getVideo, HeyGenError, HeyGenUncertainError } from "./heygen";
 import { newId } from "./ids";
-import { copyToBlob, isStoredMedia } from "./media";
 import { splitAmount } from "./money";
 import { CONSENT_VERSION } from "./consent-check";
 import { selfUsePrice } from "./self-use";
 import { generateScript } from "./script";
 
 const PIX_EXPIRES_IN_SECONDS = 24 * 60 * 60;
-/** Intervalo mínimo entre consultas às APIs externas para o mesmo pedido. */
+/** Intervalo mínimo entre consultas à AbacatePay para o mesmo pedido. */
 const SYNC_INTERVAL_MS = 10_000;
-/** Pedido em "gerando" sem id de vídeo depois disso: a chamada se perdeu. */
-const STUCK_GENERATING_MS = 10 * 60_000;
-/** Vídeo ainda "running" na HeyGen depois disso: desistimos e o pedido pode tentar de novo. */
-const STUCK_RUNNING_MS = 60 * 60_000;
 /** Produtos na vitrine da sala ao vivo: cada um entra no prompt e no enum da ferramenta do Claude. */
 const ROOM_PRODUCTS_MAX = 12;
 
@@ -55,32 +49,21 @@ export async function listAllCreators(): Promise<Creator[]> {
   return db.select().from(creators).orderBy(desc(creators.demo), creators.name);
 }
 
-/** A sala abre o vídeo realista quando a Anam e o avatar do criador estão prontos (o Claude é só para as perguntas). */
+/**
+ * O avatar realista está pronto: a Anam configurada e o rosto e a voz do criador.
+ * A sala ao vivo abre o vídeo com ele, e os vídeos de produto são gravados com ele
+ * (lib/recording.ts). O Claude é só para as perguntas.
+ */
 export function hasLiveVideo<C extends Pick<Creator, "licenseActive" | "anamAvatarId" | "anamVoiceId">>(
   c: C,
 ): c is C & { anamAvatarId: string; anamVoiceId: string } {
   return anamConfigured() && Boolean(c.licenseActive && c.anamAvatarId && c.anamVoiceId);
 }
 
-/** O avatar tem de onde a HeyGen fazer o vídeo: um avatar dela ou um retrato público (https). */
-export function hasVideoSource(c: Pick<Creator, "heygenAvatarId" | "imageUrl">): boolean {
-  return Boolean(c.heygenAvatarId) || /^https:\/\//.test(c.imageUrl);
-}
-
 export async function getCreator(id: string): Promise<Creator | null> {
   const [c] = await db.select().from(creators).where(eq(creators.id, id));
   return c ?? null;
 }
-
-/** O gêmeo digital nasce depois do vídeo (lib/twin.ts), nunca no cadastro. */
-type TwinField =
-  | "twinStatus"
-  | "twinGroupId"
-  | "twinLookId"
-  | "twinVoiceId"
-  | "twinError"
-  | "twinConsentUrl"
-  | "twinConsentExpiresAt";
 
 /** O @ já está em uso? O @ já chega em minúsculas (createCreatorAction), então o índice único cobre maiúsculas. */
 export async function isHandleTaken(handle: string): Promise<boolean> {
@@ -91,7 +74,7 @@ export async function isHandleTaken(handle: string): Promise<boolean> {
 export async function createCreator(
   input: Omit<
     Creator,
-    "id" | "createdAt" | "consentAt" | "consentVersion" | "consentStatus" | "licenseActive" | "demo" | TwinField
+    "id" | "createdAt" | "consentAt" | "consentVersion" | "consentStatus" | "licenseActive" | "demo"
   >,
 ): Promise<Creator> {
   // Fica fora da vitrine até o vídeo de consentimento passar (lib/consent.ts).
@@ -185,9 +168,9 @@ export async function createOrder(input: {
   if (selfUse && creator.consentStatus !== "accepted") {
     throw new UnavailableError("Este avatar ainda não tem o consentimento aceito.");
   }
-  // Antes do roteiro (pago no Claude): sem fonte de vídeo, nenhum pedido daria certo.
-  if (!hasVideoSource(creator)) {
-    throw new UnavailableError("Este avatar ainda não pode gerar vídeos. Tente de novo mais tarde.");
+  // Antes do roteiro (pago no Claude): sem o avatar realista, nenhum vídeo seria gravado.
+  if (!hasLiveVideo(creator)) {
+    throw new UnavailableError("Este avatar ainda não pode gravar vídeos. Tente de novo mais tarde.");
   }
 
   const script = await generateScript({ creator, ...input }, () => takeQuota("script"));
@@ -253,7 +236,7 @@ export async function regenerateScript(orderId: string): Promise<boolean> {
   return res.length > 0;
 }
 
-async function setStatus(
+export async function setStatus(
   orderId: string,
   from: OrderStatus[],
   patch: Partial<Order> & { status: OrderStatus },
@@ -319,7 +302,7 @@ export async function ensureOrderPix(orderId: string): Promise<void> {
 /**
  * Pagamento confirmado (webhook, consulta ou simulação). Idempotente. Se vier
  * um valor (webhook), ele precisa bater com o do pedido. Com autoaprovação, o
- * pedido do vídeo segue em segundo plano: quem confirmou o Pix não espera a HeyGen.
+ * pedido vai direto para a gravação, em segundo plano.
  */
 export async function markOrderPaid(orderId: string, paidAmountCents?: number): Promise<boolean> {
   if (paidAmountCents !== undefined) {
@@ -396,30 +379,18 @@ async function claimSync(orderId: string, intervalMs: number): Promise<boolean> 
 }
 
 /**
- * Consulta o Pix e o vídeo do pedido, com limite de frequência (`minIntervalMs`;
- * 0 consulta na hora). Usado pela página do pedido, pelo botão "Já paguei" e
- * pelo webhook da HeyGen.
+ * Consulta o Pix do pedido, com limite de frequência (`minIntervalMs`; 0
+ * consulta na hora). Usado pela página do pedido e pelo botão "Já paguei".
  */
 export async function syncOrder(orderId: string, minIntervalMs = SYNC_INTERVAL_MS): Promise<void> {
   const [order] = await db
-    .select({
-      id: orders.id,
-      status: orders.status,
-      pixId: orders.pixId,
-      heygenVideoId: orders.heygenVideoId,
-      approvedAt: orders.approvedAt,
-      videoAttempts: orders.videoAttempts,
-    })
+    .select({ status: orders.status, pixId: orders.pixId })
     .from(orders)
     .where(eq(orders.id, orderId));
-  if (!order || (order.status !== "awaiting_payment" && order.status !== "generating")) return;
+  if (!order || order.status !== "awaiting_payment" || !order.pixId) return;
   if (minIntervalMs > 0 && !(await claimSync(orderId, minIntervalMs))) return;
-  if (order.status === "awaiting_payment" && order.pixId) {
-    const remote = await checkPix(order.pixId);
-    if (remote.status === "PAID") await markOrderPaid(orderId);
-  } else if (order.status === "generating") {
-    await syncVideo(order);
-  }
+  const remote = await checkPix(order.pixId);
+  if (remote.status === "PAID") await markOrderPaid(orderId);
 }
 
 /** Modo Teste da AbacatePay: finge que o vendedor pagou. */
@@ -433,25 +404,15 @@ export async function simulateOrderPayment(orderId: string): Promise<void> {
   await markOrderPaid(orderId);
 }
 
-function heygenCallbackUrl(orderId: string): string | null {
-  const secret = process.env.HEYGEN_CALLBACK_SECRET;
-  const base = appUrl();
-  if (!secret || base.startsWith("http://localhost")) return null;
-  const t = callbackToken(orderId, secret);
-  return `${base}/api/webhooks/heygen?o=${encodeURIComponent(orderId)}&t=${t}`;
-}
-
 /**
- * O criador aprovou o roteiro: pede o vídeo à HeyGen. Também serve para
- * tentar de novo um vídeo que falhou. A chave de idempotência só muda quando a
- * HeyGen recusou o pedido ou o vídeo falhou nela; depois de um timeout, erro de
- * rede ou pedido perdido, repetir reaproveita a chave e não paga dois vídeos.
- * `ipKey` é quem paga a cota de vídeo: a aprovação manual passa quem clicou; a
- * autoaprovação (webhook ou waitUntil) não tem o IP do vendedor e passa null.
- * Devolve "started" quando o vídeo foi pedido, "unchanged" quando nada mudou e
- * `{ failed }` com o motivo quando o pedido foi para "failed" (ou, sem foto e voz
- * para o vídeo, ficou como estava). Sem cota de vídeo, lança QuotaError e o
- * pedido fica como estava.
+ * O criador aprovou o roteiro (ou alguém pediu "Tentar de novo" depois de uma
+ * falha): o pedido vai para "gerando", e o avatar grava o vídeo na página do
+ * pedido (lib/recording.ts). `ipKey` é quem paga a cota de vídeo: a aprovação
+ * manual passa quem clicou; a autoaprovação (webhook ou waitUntil) não tem o IP
+ * do vendedor e passa null. Devolve "started" quando o pedido foi para a
+ * gravação, "unchanged" quando nada mudou e `{ failed }` quando o avatar não
+ * pode gravar (o pedido fica como estava). Sem cota de vídeo, lança QuotaError
+ * e o pedido fica como estava.
  */
 export async function approveOrder(
   orderId: string,
@@ -461,85 +422,30 @@ export async function approveOrder(
   if (!order || !order.script) return "unchanged";
   // Licença pausada: nem a autoaprovação nem o "Tentar de novo" usam o rosto do criador.
   if (!order.creator.licenseActive) return "unchanged";
-  // Sem consentimento válido, nenhum vídeo novo é gerado.
+  // Sem consentimento válido, nenhum vídeo novo é gravado.
   if (order.creator.consentStatus !== "accepted") return "unchanged";
   if (order.status !== "awaiting_creator" && order.status !== "failed") return "unchanged";
-
-  // "failed" por demora (STUCK_RUNNING_MS) mantém o heygenVideoId sem a HeyGen ter
-  // confirmado a falha: confira o vídeo antigo antes de pedir (e pagar) outro.
-  if (order.status === "failed" && order.heygenVideoId) {
-    const prev = await getVideo(order.heygenVideoId).catch(() => null);
-    if (prev && prev.state !== "failed") {
-      // O vídeo antigo ainda existe na HeyGen: volta a esperar por ele, sem chave nova nem cota.
-      const back = await setStatus(orderId, ["failed"], {
-        status: "generating",
-        statusReason: null,
-        approvedAt: new Date().toISOString(),
-      });
-      return back ? "started" : "unchanged";
-    }
-  }
-
-  // Sem avatar da HeyGen, o vídeo sai do retrato com uma voz: sem voz ou sem retrato
-  // público, nenhuma tentativa daria certo. Responde sem gastar cota nem mudar o pedido.
-  const c = order.creator;
-  if (!c.heygenAvatarId && (!c.heygenVoiceId || !hasVideoSource(c))) {
-    return { failed: "Este avatar ainda não tem foto e voz para gerar vídeos." };
-  }
+  // Sem o avatar realista, nenhuma gravação daria certo: responde sem gastar cota nem mudar o pedido.
+  if (!hasLiveVideo(order.creator)) return { failed: "Este avatar ainda não tem o rosto realista para gravar vídeos." };
 
   // Cota antes de mudar o pedido: sem cota, o QuotaError sobe, o pedido fica onde
   // estava e a tela mostra o limite. Com ipKey null (autoaprovação) só o teto
   // global vale; na aprovação manual cobra de quem clicou.
   await takeQuota("video", ipKey);
-
-  // Com heygenVideoId em "failed", a HeyGen confirmou state "failed" (syncVideo, ou
-  // a conferência acima): só então o attempt sobe e a chave de idempotência muda.
-  const attempt =
-    order.status === "failed" && order.heygenVideoId
-      ? order.videoAttempts + 1
-      : Math.max(order.videoAttempts, 1);
   const moved = await setStatus(orderId, ["awaiting_creator", "failed"], {
     status: "generating",
     statusReason: null,
-    heygenVideoId: null,
-    videoAttempts: attempt,
+    videoAttempts: order.videoAttempts + 1,
+    recordingStartedAt: null,
+    recordingTokenHash: null,
+    recordingClaims: 0,
     approvedAt: new Date().toISOString(),
   });
   if (!moved) {
     await refundQuota("video", ipKey).catch(() => {});
     return "unchanged";
   }
-
-  try {
-    const videoId = await createVideo({
-      source: c.heygenAvatarId
-        ? { kind: "avatar", avatarId: c.heygenAvatarId }
-        : { kind: "image", imageUrl: c.imageUrl },
-      voiceId: c.heygenVoiceId,
-      script: order.script.fala,
-      title: `${c.handle} · ${order.productName}`,
-      idempotencyKey: `${order.id}-v${attempt}`,
-      callbackUrl: heygenCallbackUrl(order.id),
-      callbackId: order.id,
-    });
-    await db.update(orders).set({ heygenVideoId: videoId }).where(eq(orders.id, orderId));
-    return "started";
-  } catch (err) {
-    const reason = err instanceof HeyGenError ? err.message : "Não deu para pedir o vídeo agora.";
-    console.error(JSON.stringify({ event: "heygen.create_failed", orderId, error: String(err) }));
-    // A HeyGen respondeu com uma recusa: nenhum vídeo foi criado. A cota volta e a
-    // próxima tentativa usa chave nova (a HeyGen pode guardar o erro para a chave).
-    // Em timeout, rede ou 5xx (HeyGenUncertainError) o vídeo pode existir: mesma
-    // chave, sem devolver a cota.
-    const refused = err instanceof HeyGenError && !(err instanceof HeyGenUncertainError);
-    if (refused) await refundQuota("video", ipKey).catch(() => {});
-    await setStatus(orderId, ["generating"], {
-      status: "failed",
-      statusReason: reason,
-      ...(refused ? { videoAttempts: attempt + 1 } : {}),
-    });
-    return { failed: reason };
-  }
+  return "started";
 }
 
 export async function rejectOrder(orderId: string, reason: string): Promise<boolean> {
@@ -549,53 +455,8 @@ export async function rejectOrder(orderId: string, reason: string): Promise<bool
   });
 }
 
-/** Consulta a HeyGen; quando o vídeo fica pronto, guarda uma cópia permanente e põe o produto na sala ao vivo. */
-async function syncVideo(
-  order: Pick<Order, "id" | "heygenVideoId" | "approvedAt" | "videoAttempts">,
-): Promise<void> {
-  if (!order.heygenVideoId) {
-    const since = order.approvedAt ? Date.now() - new Date(order.approvedAt).getTime() : Infinity;
-    if (since > STUCK_GENERATING_MS) {
-      await setStatus(order.id, ["generating"], {
-        status: "failed",
-        statusReason: "O pedido do vídeo se perdeu. Tente de novo.",
-      });
-    }
-    return;
-  }
-  const v = await getVideo(order.heygenVideoId);
-  if (v.state === "completed" && v.videoUrl) {
-    // O link da HeyGen expira: o vídeo e a capa ganham uma cópia permanente.
-    const base = `videos/${order.id}-v${order.videoAttempts}`;
-    const [permanent, thumb] = await Promise.all([
-      copyToBlob(`${base}.mp4`, v.videoUrl),
-      v.thumbnailUrl ? copyToBlob(`${base}.jpg`, v.thumbnailUrl) : null,
-    ]);
-    const done = await setStatus(order.id, ["generating"], {
-      status: "ready",
-      videoUrl: permanent ?? v.videoUrl,
-      thumbnailUrl: thumb ?? v.thumbnailUrl,
-    });
-    if (done) await addOrderProductToLiveRoom(order.id);
-  } else if (v.state === "failed") {
-    await setStatus(order.id, ["generating"], {
-      status: "failed",
-      statusReason: v.failure ?? "A HeyGen não conseguiu gerar o vídeo.",
-    });
-  } else if (
-    v.state === "running" &&
-    order.approvedAt &&
-    Date.now() - new Date(order.approvedAt).getTime() > STUCK_RUNNING_MS
-  ) {
-    await setStatus(order.id, ["generating"], {
-      status: "failed",
-      statusReason: "O vídeo demorou demais na HeyGen. Tente de novo.",
-    });
-  }
-}
-
 /** O produto de um pedido entregue entra na vitrine da sala ao vivo do avatar. */
-async function addOrderProductToLiveRoom(orderId: string): Promise<void> {
+export async function addOrderProductToLiveRoom(orderId: string): Promise<void> {
   const order = await getOrder(orderId);
   if (!order) return;
   await db
@@ -612,14 +473,6 @@ async function addOrderProductToLiveRoom(orderId: string): Promise<void> {
       orderId: order.id,
     })
     .onConflictDoNothing();
-}
-
-/** URL do vídeo para tocar: a cópia permanente, ou um link novo da HeyGen (o dela expira). */
-export async function playableVideoUrl(order: Order): Promise<string | null> {
-  if (order.videoUrl && isStoredMedia(order.videoUrl)) return order.videoUrl;
-  if (!order.heygenVideoId) return order.videoUrl;
-  const v = await getVideo(order.heygenVideoId).catch(() => null);
-  return v?.videoUrl ?? order.videoUrl;
 }
 
 /** Ganhos e pendências do criador, calculados da lista de pedidos dele (sem ir ao banco). */

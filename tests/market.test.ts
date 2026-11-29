@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * Um pedido só, num banco falso. Cobre o que markOrderPaid faz: lê o valor,
  * muda o status com compare-and-set e lê o pedido com o criador.
  * O pedido falso não tem roteiro, então a autoaprovação em segundo plano para
- * logo no início de approveOrder, sem chamar a HeyGen.
+ * logo no início de approveOrder, sem abrir a gravação.
  */
 const state = vi.hoisted(() => ({
   order: null as null | { id: string; amountCents: number; status: string; paidAt: string | null },
