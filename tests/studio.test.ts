@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  bestLag,
+  alignEnvelopes,
   downsampleToInt16,
   editedDuration,
   editedToSource,
@@ -33,16 +33,26 @@ describe("downsampleToInt16", () => {
   });
 });
 
-describe("bestLag", () => {
+describe("alignEnvelopes", () => {
+  const rate = 1000;
+  const speech = (n: number) => {
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = Math.sin(i / 3) * (Math.floor(i / 250) % 3 ? 1 : 0.02) * (1 + Math.sin(i / 700));
+    return out;
+  };
   it("acha o atraso da voz que volta da Anam", () => {
-    const rate = 1000;
-    const mic = new Float32Array(3000);
-    for (let i = 0; i < mic.length; i++) mic[i] = Math.sin(i / 3) * (Math.floor(i / 250) % 2 ? 1 : 0.05);
-    const late = new Float32Array(3000);
-    late.set(mic.subarray(0, 3000 - 480), 480);
-    const a = envelope(mic, rate, 10);
-    const b = envelope(late, rate, 10);
-    expect(bestLag(a, b, 150)).toBe(48);
+    const mic = speech(6000);
+    const late = new Float32Array(6000);
+    late.set(mic.subarray(0, 6000 - 520), 520);
+    const r = alignEnvelopes(envelope(mic, rate, 10), envelope(late, rate, 10), -50, 300);
+    expect(r.lag).toBe(52);
+    expect(r.score).toBeGreaterThan(0.9);
+  });
+  it("aceita defasagem negativa (o arquivo do avatar começou depois)", () => {
+    const mic = speech(6000);
+    const early = mic.subarray(300);
+    const r = alignEnvelopes(envelope(mic, rate, 10), envelope(early, rate, 10), -50, 300);
+    expect(r.lag).toBe(-30);
   });
 });
 

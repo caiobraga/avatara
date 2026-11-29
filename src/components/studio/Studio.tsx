@@ -274,11 +274,9 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
         onLive: (stream) => {
           avatarVideoRef.current = stream;
           setAvatarLive(true);
-          recRef.current?.add("avatar", stream.getVideoTracks(), "video");
         },
         onAudio: (stream) => {
           avatarAudioRef.current = stream;
-          recRef.current?.add("avatarAudio", stream.getAudioTracks(), "audio");
         },
         onClosed: (reason) => {
           setAvatarLive(false);
@@ -344,8 +342,13 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
     rec.add("screen", screen.getVideoTracks(), "video");
     if (screen.getAudioTracks().length) rec.add("screenAudio", screen.getAudioTracks(), "audio");
     if (micRef.current) rec.add("voice", micRef.current.getAudioTracks(), "audio");
-    if (avatarVideoRef.current) rec.add("avatar", avatarVideoRef.current.getVideoTracks(), "video");
-    if (avatarAudioRef.current) rec.add("avatarAudio", avatarAudioRef.current.getAudioTracks(), "audio");
+    if (avatarVideoRef.current) {
+      // Vídeo e áudio do avatar no mesmo arquivo: a boca e a voz que voltam da Anam ficam juntas.
+      const tracks = [...avatarVideoRef.current.getVideoTracks()];
+      const audio = avatarAudioRef.current?.getAudioTracks() ?? avatarVideoRef.current.getAudioTracks();
+      for (const t of audio) if (!tracks.some((x) => x.id === t.id)) tracks.push(t);
+      rec.add("avatar", tracks, "av");
+    }
     recRef.current = rec;
     recAtRef.current = performance.now();
     setElapsed(0);
@@ -375,6 +378,8 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
     return (
       <Editor
         take={take}
+        creatorId={creator.id}
+        defaultTitle={`Estúdio · ${creator.name} · ${new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`}
         posterUrl={posterUrl}
         initialLayout={layout}
         onLayout={setLayout}

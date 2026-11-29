@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatClock, outputSize, pickFormat, recordingFileName } from "@/lib/presentation";
 import {
-  bestLag,
+  alignEnvelopes,
   editedDuration,
   editedToSource,
   envelope,
@@ -21,6 +21,7 @@ import { WorkerClock } from "@/components/recorder/compositor";
 import { LayoutControls } from "./controls";
 import { useDialog } from "@/components/dialog";
 import { decodeLayer, prepareVideo, seekTo, type Take } from "./layers";
+import { saveVideo, thumbFrom } from "./save-video";
 
 /**
  * Edição da gravação: corta trechos, muda o lugar, o tamanho e o fundo do avatar,
@@ -33,37 +34,63 @@ import { decodeLayer, prepareVideo, seekTo, type Take } from "./layers";
 
 /** Atraso padrão da boca do avatar em relação à voz, quando não dá para medir. */
 const DEFAULT_LAG = 0.5;
+/** Abaixo disso a correlação não prova nada (voz baixa, pouca fala): fica o atraso padrão. */
+const MIN_ALIGN_SCORE = 0.3;
 const PREVIEW_WIDTH = 960;
 
 interface Media {
   screen: HTMLVideoElement;
   avatar: HTMLVideoElement | null;
   voice: AudioBuffer | null;
+  /** A voz que voltou da Anam, no mesmo arquivo do vídeo do avatar: sempre junto da boca. */
+  avatarVoice: AudioBuffer | null;
   screenAudio: AudioBuffer | null;
 }
+
+type VoiceSource = "avatar" | "mic";
 
 interface Result {
   url: string;
   name: string;
   size: number;
+  blob: Blob;
+  thumb: Blob | null;
+  durationMs: number;
 }
 
-/** Mede o atraso da boca: compara a voz do microfone com a voz que voltou da Anam. */
-function measureLag(take: Take, voice: AudioBuffer, back: AudioBuffer): number {
+type SaveState = { kind: "idle" } | { kind: "saving"; progress: number } | { kind: "saved"; id: string } | { kind: "error"; message: string };
+
+/** Volume médio de um áudio (para saber se a voz que voltou da Anam veio de verdade). */
+function loudness(buf: AudioBuffer): number {
+  const d = buf.getChannelData(0);
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 16) {
+    sum += d[i] * d[i];
+    n++;
+  }
+  return Math.sqrt(sum / Math.max(1, n));
+}
+
+/**
+ * Onde a voz do microfone aparece no arquivo do avatar: segundos entre um som no
+ * microfone e o mesmo som no arquivo do avatar. Compara os dois arquivos direto,
+ * sem depender de quando cada gravação começou. null se não der para medir.
+ */
+function measureAlign(voice: AudioBuffer, avatarVoice: AudioBuffer): number | null {
   const frameMs = 10;
   const a = envelope(voice.getChannelData(0), voice.sampleRate, frameMs);
-  const b = envelope(back.getChannelData(0), back.sampleRate, frameMs);
-  // Alinha as duas no relógio da gravação antes de comparar.
-  const shift = Math.round((((take.avatarAudio?.offset ?? 0) - (take.voice?.offset ?? 0)) * 1000) / frameMs);
-  const early = shift >= 0 ? a.subarray(shift) : a;
-  const late = shift >= 0 ? b : b.subarray(-shift);
-  const limit = Math.min(early.length, late.length, 9000);
-  const lag = bestLag(early.subarray(0, limit), late.subarray(0, limit), 150);
-  return (lag * frameMs) / 1000;
+  const b = envelope(avatarVoice.getChannelData(0), avatarVoice.sampleRate, frameMs);
+  const limit = 30_000; // até 5 minutos
+  const r = alignEnvelopes(a.subarray(0, limit), b.subarray(0, limit), -100, 300);
+  return r.score >= MIN_ALIGN_SCORE ? (r.lag * frameMs) / 1000 : null;
 }
 
 export function Editor(props: {
   take: Take;
+  creatorId: string;
+  /** Nome sugerido para o vídeo guardado. */
+  defaultTitle: string;
   posterUrl: string;
   initialLayout: StudioLayout;
   onLayout: (l: StudioLayout) => void;
@@ -75,8 +102,11 @@ export function Editor(props: {
   const [duration, setDuration] = useState(take.duration);
   const [segments, setSegments] = useState<Segment[]>(() => initialSegments(take.duration));
   const [layout, setLayoutState] = useState(props.initialLayout);
-  const [lag, setLag] = useState(DEFAULT_LAG);
-  const [measuredLag, setMeasuredLag] = useState<number | null>(null);
+  /** Ajuste fino da boca em relação ao microfone (só com a voz do microfone). */
+  const [lag, setLag] = useState(0);
+  /** Segundos entre um som no microfone e o mesmo som no arquivo do avatar (null: não medido). */
+  const [align, setAlign] = useState<number | null>(null);
+  const [voiceSource, setVoiceSource] = useState<VoiceSource>("mic");
   const [voiceVol, setVoiceVol] = useState(1);
   const [screenVol, setScreenVol] = useState(0.7);
   const [t, setT] = useState(0);
@@ -84,19 +114,23 @@ export function Editor(props: {
   const [exporting, setExporting] = useState<number | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [title, setTitle] = useState(props.defaultTitle);
+  const [save, setSave] = useState<SaveState>({ kind: "idle" });
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const audioRef = useRef<AudioContext | null>(null);
   const rendererRef = useRef<AvatarRenderer | null>(null);
   const posterRef = useRef<HTMLImageElement | null>(null);
-  const stateRef = useRef({ segments, layout, lag, voiceVol, screenVol, t });
+  const stateRef = useRef({ segments, layout, lag, voiceVol, screenVol, t, voiceSource, align });
   const playRef = useRef<{ ctxStart: number; editedStart: number; sources: AudioBufferSourceNode[]; raf: number } | null>(null);
   const cancelExportRef = useRef(false);
+  const titleRef = useRef(props.defaultTitle);
   const dialog = useDialog();
 
   // Os laços de desenho (requestAnimationFrame, relógio do Worker) leem o estado mais recente daqui.
   useLayoutEffect(() => {
-    stateRef.current = { segments, layout, lag, voiceVol, screenVol, t };
+    stateRef.current = { segments, layout, lag, voiceVol, screenVol, t, voiceSource, align };
+    titleRef.current = title;
   });
   const total = editedDuration(segments);
   const setLayout = (l: StudioLayout) => {
@@ -123,22 +157,19 @@ export function Editor(props: {
           take.avatar ? prepareVideo(take.avatar.blob).catch(() => null) : null,
           take.voice ? decodeLayer(ctx, take.voice.blob) : null,
           take.screenAudio ? decodeLayer(ctx, take.screenAudio.blob) : null,
-          take.avatarAudio ? decodeLayer(ctx, take.avatarAudio.blob) : null,
+          // O áudio do próprio arquivo do avatar (a voz que voltou da Anam).
+          take.avatar ? decodeLayer(ctx, take.avatar.blob) : null,
         ]);
         if (cancelled) return;
-        if (voice && back) {
-          const measured = measureLag(take, voice, back);
-          // Uma medida fora do esperado (voz muito baixa, silêncio) não vale: fica o padrão.
-          if (measured >= 0.15 && measured <= 1.4) {
-            setMeasuredLag(measured);
-            setLag(measured);
-          }
-        }
+        const avatarVoice = back && loudness(back) > 0.003 ? back : null;
+        if (voice && avatarVoice) setAlign(measureAlign(voice, avatarVoice));
+        // Com a voz da Anam no arquivo do avatar, ela é a padrão: a boca e a voz saem juntas.
+        setVoiceSource(avatarVoice ? "avatar" : "mic");
         // O relógio da página conta um pouco a mais que o vídeo da tela (o gravador demora a soltar o 1º quadro).
         const real = Number.isFinite(screen.duration) && screen.duration > 0 ? Math.min(take.duration, screen.duration) : take.duration;
         setDuration(real);
         setSegments(initialSegments(real));
-        setMedia({ screen, avatar, voice, screenAudio });
+        setMedia({ screen, avatar, voice, avatarVoice, screenAudio });
       } catch (err) {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : "Não deu para abrir a gravação.");
       }
@@ -156,20 +187,31 @@ export function Editor(props: {
     [result],
   );
 
+  /**
+   * Onde o arquivo do avatar está no tempo de fonte s. A voz do microfone manda
+   * (fica junto da tela); o avatar é adiantado pelo atraso medido. Sem medida, usa
+   * o começo do arquivo do avatar mais o atraso padrão.
+   */
+  const avatarTime = useCallback(
+    (s: number, st: { align: number | null; lag: number; voiceSource: VoiceSource }) => {
+      const nudge = st.voiceSource === "mic" ? st.lag : 0;
+      return st.align !== null
+        ? s - (take.voice?.offset ?? 0) + st.align + nudge
+        : s - (take.avatar?.offset ?? 0) + DEFAULT_LAG + nudge;
+    },
+    [take.voice?.offset, take.avatar?.offset],
+  );
+
   /** Onde cada vídeo deve estar no tempo de fonte s. */
   const positions = useCallback(
-    (s: number, currentLag: number) => ({
-      screen: s,
-      // A boca chega atrasada: o vídeo do avatar é adiantado pelo atraso, e a voz fica junto da tela.
-      avatar: s - (take.avatar?.offset ?? 0) + currentLag,
-    }),
-    [take.avatar?.offset],
+    (s: number, st: { align: number | null; lag: number; voiceSource: VoiceSource }) => ({ screen: s, avatar: avatarTime(s, st) }),
+    [avatarTime],
   );
 
   const avatarFrame = useCallback(
-    (m: Media, s: number, currentLag: number): AvatarSource => {
+    (m: Media, s: number, st: { align: number | null; lag: number; voiceSource: VoiceSource }): AvatarSource => {
       const a = m.avatar;
-      const at = positions(s, currentLag).avatar;
+      const at = positions(s, st).avatar;
       if (a && a.videoWidth && at >= 0 && at <= (Number.isFinite(a.duration) ? a.duration : Infinity)) return frameOf(a);
       return frameOf(posterRef.current);
     },
@@ -179,7 +221,7 @@ export function Editor(props: {
   const draw = useCallback(
     (ctx: CanvasRenderingContext2D, m: Media, s: number) => {
       const st = stateRef.current;
-      composeFrame(ctx, frameOf(m.screen), avatarFrame(m, s, st.lag), st.layout, rendererRef.current!);
+      composeFrame(ctx, frameOf(m.screen), avatarFrame(m, s, st), st.layout, rendererRef.current!);
     },
     [avatarFrame],
   );
@@ -201,7 +243,7 @@ export function Editor(props: {
       if (!media) return;
       const st = stateRef.current;
       const s = editedToSource(st.segments, edited);
-      const pos = positions(s, st.lag);
+      const pos = positions(s, st);
       await Promise.all([seekTo(media.screen, pos.screen), media.avatar ? seekTo(media.avatar, Math.max(0, pos.avatar)) : null]);
       const ctx = previewCtx();
       if (ctx) draw(ctx, media, s);
@@ -215,11 +257,24 @@ export function Editor(props: {
     void showAt(stateRef.current.t);
     const again = setTimeout(() => void showAt(stateRef.current.t), 1200);
     return () => clearTimeout(again);
-  }, [media, layout, lag, playing, showAt]);
+  }, [media, layout, lag, align, voiceSource, playing, showAt]);
 
   /** Agenda os áudios de cada trecho mantido, a partir do tempo editado `from`, em `when` (relógio do AudioContext). */
   const scheduleAudio = useCallback(
-    (ctx: BaseAudioContext, out: AudioNode, m: Media, from: number, when: number, segs: Segment[], vols: { voice: number; screen: number }) => {
+    (
+      ctx: BaseAudioContext,
+      out: AudioNode,
+      m: Media,
+      from: number,
+      when: number,
+      segs: Segment[],
+      vols: { voice: number; screen: number },
+      st: { align: number | null; lag: number; voiceSource: VoiceSource },
+    ) => {
+      // A voz da Anam sai do arquivo do avatar no mesmo ponto do vídeo dele: pos = avatarTime(s).
+      const useAvatarVoice = st.voiceSource === "avatar" && m.avatarVoice;
+      const voiceBuf = useAvatarVoice ? m.avatarVoice : m.voice;
+      const voiceOffset = useAvatarVoice ? -(avatarTime(0, st)) : (take.voice?.offset ?? 0);
       const sources: AudioBufferSourceNode[] = [];
       let edited = 0;
       for (const k of keptSegments(segs)) {
@@ -230,7 +285,7 @@ export function Editor(props: {
           const at = when + (edited + segFrom - from);
           const dur = len - segFrom;
           const layers: [AudioBuffer | null, number, number][] = [
-            [m.voice, take.voice?.offset ?? 0, vols.voice],
+            [voiceBuf, voiceOffset, vols.voice],
             [m.screenAudio, take.screenAudio?.offset ?? 0, vols.screen],
           ];
           for (const [buf, offset, vol] of layers) {
@@ -257,7 +312,7 @@ export function Editor(props: {
       }
       return sources;
     },
-    [take.voice?.offset, take.screenAudio?.offset],
+    [take.voice?.offset, take.screenAudio?.offset, avatarTime],
   );
 
   const pause = useCallback(() => {
@@ -285,7 +340,7 @@ export function Editor(props: {
     const from = st.t >= total - 0.05 ? 0 : st.t;
     await showAt(from);
     const ctxStart = ctx.currentTime + 0.08;
-    const sources = scheduleAudio(ctx, ctx.destination, media, from, ctxStart, st.segments, { voice: st.voiceVol, screen: st.screenVol });
+    const sources = scheduleAudio(ctx, ctx.destination, media, from, ctxStart, st.segments, { voice: st.voiceVol, screen: st.screenVol }, st);
     void media.screen.play().catch(() => undefined);
     void media.avatar?.play().catch(() => undefined);
     const p = { ctxStart, editedStart: from, sources, raf: 0 };
@@ -303,7 +358,7 @@ export function Editor(props: {
         return;
       }
       const s = editedToSource(cur.segments, edited);
-      const pos = positions(s, cur.lag);
+      const pos = positions(s, cur);
       // Corrige o vídeo que escorregou (ou que precisa pular um corte).
       if (Math.abs(media.screen.currentTime - pos.screen) > 0.25) media.screen.currentTime = pos.screen;
       if (media.avatar && pos.avatar >= 0 && Math.abs(media.avatar.currentTime - pos.avatar) > 0.25) media.avatar.currentTime = pos.avatar;
@@ -324,7 +379,7 @@ export function Editor(props: {
     void play();
     // Só quando estes mudam; play/pause mudam junto com media.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [segments, voiceVol, screenVol, lag]);
+  }, [segments, voiceVol, screenVol, lag, voiceSource]);
 
   const seekEdited = (edited: number) => {
     const wasPlaying = Boolean(playRef.current);
@@ -357,6 +412,19 @@ export function Editor(props: {
     segs = segs.map((s) => (s.start >= sourceNow - 1e-6 ? { ...s, removed: true } : s));
     setSegments(segs);
   };
+
+  /** Guarda o vídeo exportado em "Meus vídeos" (Minha área). */
+  const store = useCallback(async (r: Result) => {
+    setSave({ kind: "saving", progress: 0 });
+    try {
+      const id = await saveVideo(r.blob, r.thumb, { creatorId: props.creatorId, title: titleRef.current, durationMs: r.durationMs }, (progress) =>
+        setSave({ kind: "saving", progress }),
+      );
+      setSave({ kind: "saved", id });
+    } catch (err) {
+      setSave({ kind: "error", message: err instanceof Error ? err.message : "Não deu para guardar o vídeo." });
+    }
+  }, [props.creatorId]);
 
   const exportVideo = useCallback(async () => {
     const ctx = audioRef.current;
@@ -404,16 +472,19 @@ export function Editor(props: {
     let done = 0;
     let sources: AudioBufferSourceNode[] = [];
 
+    let thumb: Promise<Blob | null> | null = null;
     const frame = (s: number) => {
-      composeFrame(c2d, frameOf(media.screen), avatarFrame(media, s, st.lag), st.layout, rendererRef.current!);
+      composeFrame(c2d, frameOf(media.screen), avatarFrame(media, s, st), st.layout, rendererRef.current!);
       track.requestFrame();
+      // A capa: um quadro de pouco depois do começo (o primeiro pode sair antes do vídeo andar).
+      if (!thumb && done + (s - (kept[0]?.start ?? 0)) > 0.5) thumb = thumbFrom(canvas);
     };
 
     try {
       for (const [i, k] of kept.entries()) {
         if (cancelExportRef.current) break;
         const len = k.end - k.start;
-        const pos = positions(k.start, st.lag);
+        const pos = positions(k.start, st);
         await Promise.all([seekTo(media.screen, pos.screen), media.avatar ? seekTo(media.avatar, Math.max(0, pos.avatar)) : null]);
         frame(k.start);
         const edStart = done;
@@ -435,10 +506,16 @@ export function Editor(props: {
         if (i === 0) recorder.start(1000);
         else recorder.resume();
         const when = ctx.currentTime;
-        sources = scheduleAudio(ctx, dest, media, 0, when, [{ start: s0, end: k.end, removed: false }], {
-          voice: st.voiceVol,
-          screen: st.screenVol,
-        });
+        sources = scheduleAudio(
+          ctx,
+          dest,
+          media,
+          0,
+          when,
+          [{ start: s0, end: k.end, removed: false }],
+          { voice: st.voiceVol, screen: st.screenVol },
+          st,
+        );
         await new Promise<void>((resolve) => {
           const off = clock.onTick(() => {
             const elapsed = ctx.currentTime - when;
@@ -451,7 +528,7 @@ export function Editor(props: {
             }
             // Se o vídeo da tela atrasar em relação ao áudio, alcança.
             if (s0 + elapsed - s > 0.3) media.screen.currentTime = s0 + elapsed;
-            const p = positions(s, st.lag);
+            const p = positions(s, st);
             if (media.avatar && p.avatar >= 0 && Math.abs(media.avatar.currentTime - p.avatar) > 0.2) media.avatar.currentTime = p.avatar;
             frame(s);
             setExporting(Math.min(1, (edStart + (s - k.start)) / totalLen));
@@ -469,7 +546,9 @@ export function Editor(props: {
       });
       if (!cancelExportRef.current && blob.size > 0) {
         const name = recordingFileName("estudio", new Date(), format.extension);
-        setResult({ url: URL.createObjectURL(blob), name, size: blob.size });
+        const r = { url: URL.createObjectURL(blob), name, size: blob.size, blob, thumb: await (thumb ?? Promise.resolve(null)), durationMs: totalLen * 1000 };
+        setResult(r);
+        void store(r);
       }
     } catch (err) {
       console.error(err);
@@ -488,7 +567,7 @@ export function Editor(props: {
       setExporting(null);
       void showAt(stateRef.current.t);
     }
-  }, [media, pause, take.screenSize, avatarFrame, positions, scheduleAudio, showAt]);
+  }, [media, pause, take.screenSize, avatarFrame, positions, scheduleAudio, showAt, store]);
 
   const discard = async () => {
     if (
@@ -610,6 +689,16 @@ export function Editor(props: {
           </p>
         </div>
 
+        <label className="block max-w-md space-y-1 text-sm">
+          <span className="font-semibold">Nome do vídeo</span>
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={80}
+            disabled={busy || save.kind === "saving"}
+            className="w-full rounded-xl border border-black/10 bg-white px-3 py-2"
+          />
+        </label>
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -639,6 +728,27 @@ export function Editor(props: {
           </p>
         )}
         {exportError && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{exportError}</p>}
+        {save.kind === "saving" && (
+          <div className="space-y-1 text-sm text-stone-600" role="status">
+            <p>Guardando em Meus vídeos… {Math.round(save.progress * 100)}%</p>
+            <div className="h-1.5 max-w-md overflow-hidden rounded-full bg-stone-200">
+              <div className="h-full bg-brand-2 transition-[width]" style={{ width: `${Math.round(save.progress * 100)}%` }} />
+            </div>
+          </div>
+        )}
+        {save.kind === "saved" && (
+          <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800" role="status">
+            Guardado em <a href="/conta#videos" className="font-semibold underline">Meus vídeos</a>, na Minha área.
+          </p>
+        )}
+        {save.kind === "error" && result && (
+          <p className="flex flex-wrap items-center gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">
+            {save.message}
+            <button type="button" onClick={() => void store(result)} className="rounded-full bg-white px-3 py-1 text-xs font-semibold ring-1 ring-red-200">
+              Tentar de novo
+            </button>
+          </p>
+        )}
         {result && <video src={result.url} controls playsInline className="w-full rounded-3xl ring-1 ring-black/10" />}
       </div>
 
@@ -647,24 +757,46 @@ export function Editor(props: {
           <LayoutControls layout={layout} onChange={setLayout} />
         </fieldset>
         <fieldset disabled={busy} className="space-y-4 rounded-3xl bg-white p-4 ring-1 ring-black/5 disabled:opacity-60">
-          <label className="block space-y-1 text-sm">
-            <span className="font-semibold">Sincronia da voz com a boca</span>
-            <input
-              type="range"
-              min={0}
-              max={1.5}
-              step={0.02}
-              value={lag}
-              onChange={(e) => setLag(Number(e.target.value))}
-              className="w-full"
-              disabled={!take.avatar}
-            />
-            <span className="block text-xs text-muted">
-              {take.avatar
-                ? `${lag.toFixed(2).replace(".", ",")} s${measuredLag !== null ? ` (medido: ${measuredLag.toFixed(2).replace(".", ",")} s)` : ""}. Se a boca vier antes da voz, diminua; se vier depois, aumente.`
-                : "Sem vídeo ao vivo do avatar nesta gravação."}
-            </span>
-          </label>
+          <div className="space-y-2 text-sm">
+            <span className="font-semibold">Voz no vídeo</span>
+            {media?.avatarVoice ? (
+              <div className="grid gap-1.5">
+                <label className="flex items-start gap-2">
+                  <input type="radio" name="voz" checked={voiceSource === "avatar"} onChange={() => setVoiceSource("avatar")} className="mt-1" />
+                  <span>
+                    Sincronizada com a boca <span className="text-xs text-muted">(recomendado)</span>
+                    <span className="block text-xs text-muted">A sua voz como voltou do avatar: a boca e a voz saem sempre juntas.</span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input type="radio" name="voz" checked={voiceSource === "mic"} onChange={() => setVoiceSource("mic")} className="mt-1" />
+                  <span>
+                    Microfone original
+                    <span className="block text-xs text-muted">
+                      Som do seu microfone, alinhado com a boca pela medida
+                      {align !== null ? ` (${align.toFixed(2).replace(".", ",")} s de atraso)` : " (não deu para medir: usamos 0,5 s)"}.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            ) : (
+              <p className="text-xs text-muted">
+                {take.avatar
+                  ? "A voz que volta do avatar não veio nesta gravação: usamos o microfone, com a boca alinhada pela medida."
+                  : "Sem vídeo ao vivo do avatar nesta gravação: a voz é a do microfone."}
+              </p>
+            )}
+            {take.avatar && voiceSource === "mic" && (
+              <label className="block space-y-1">
+                <span className="text-xs font-medium">Ajuste fino da boca</span>
+                <input type="range" min={-0.5} max={0.5} step={0.02} value={lag} onChange={(e) => setLag(Number(e.target.value))} className="w-full" />
+                <span className="block text-xs text-muted">
+                  {lag === 0 ? "Sem ajuste." : `${lag > 0 ? "+" : ""}${lag.toFixed(2).replace(".", ",")} s.`} Se a boca vier antes da voz, puxe para a
+                  esquerda; se vier depois, para a direita.
+                </span>
+              </label>
+            )}
+          </div>
           <label className="block space-y-1 text-sm">
             <span className="font-semibold">Volume da sua voz</span>
             <input type="range" min={0} max={2} step={0.05} value={voiceVol} onChange={(e) => setVoiceVol(Number(e.target.value))} className="w-full" />

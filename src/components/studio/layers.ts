@@ -1,12 +1,14 @@
 "use client";
 
 /**
- * Grava cada camada num arquivo separado (a tela, o avatar, a voz, o som da tela
- * e a voz que volta da Anam), para a edição poder cortar e refazer o layout
- * depois. Cada arquivo guarda quando começou, em relação à tela.
+ * Grava cada camada num arquivo separado (a tela, o avatar, a voz e o som da
+ * tela), para a edição poder cortar e refazer o layout depois. O avatar vai num
+ * arquivo só com o vídeo e o áudio que voltam da Anam: assim a boca e a voz
+ * nunca se desencontram dentro dele. Cada arquivo guarda quando começou, em
+ * relação à tela.
  */
 
-export type LayerName = "screen" | "avatar" | "voice" | "screenAudio" | "avatarAudio";
+export type LayerName = "screen" | "avatar" | "voice" | "screenAudio";
 
 export interface Layer {
   blob: Blob;
@@ -22,13 +24,15 @@ export type Take = Partial<Record<LayerName, Layer>> & {
 
 const VIDEO_TYPES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
 const AUDIO_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+const AV_TYPES = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
 
 /**
  * WebM primeiro: a edição pula de um ponto a outro do vídeo, e o WebM do
  * MediaRecorder aceita isso depois do truque da duração (ver prepareVideo).
  */
-export function pickLayerType(kind: "video" | "audio"): string | null {
-  return (kind === "video" ? VIDEO_TYPES : AUDIO_TYPES).find((t) => MediaRecorder.isTypeSupported(t)) ?? null;
+export function pickLayerType(kind: "video" | "audio" | "av"): string | null {
+  const list = kind === "video" ? VIDEO_TYPES : kind === "audio" ? AUDIO_TYPES : AV_TYPES;
+  return list.find((t) => MediaRecorder.isTypeSupported(t)) ?? null;
 }
 
 interface Running {
@@ -44,13 +48,15 @@ export class LayerRecorder {
   private stoppedAt = 0;
 
   /** Começa a gravar uma camada (pode ser chamada depois do start, para a camada que chega atrasada). */
-  add(name: LayerName, tracks: MediaStreamTrack[], kind: "video" | "audio") {
+  add(name: LayerName, tracks: MediaStreamTrack[], kind: "video" | "audio" | "av") {
     if (this.running.has(name) || !tracks.length) return;
-    const type = pickLayerType(kind);
+    // Sem faixa de áudio, "av" grava só o vídeo.
+    const type = pickLayerType(kind === "av" && !tracks.some((t) => t.kind === "audio") ? "video" : kind);
     if (!type) return;
     const recorder = new MediaRecorder(new MediaStream(tracks), {
       mimeType: type,
-      ...(kind === "video" ? { videoBitsPerSecond: name === "screen" ? 5_000_000 : 2_500_000 } : { audioBitsPerSecond: 160_000 }),
+      ...(kind !== "audio" ? { videoBitsPerSecond: name === "screen" ? 5_000_000 : 2_500_000 } : {}),
+      ...(kind !== "video" ? { audioBitsPerSecond: 160_000 } : {}),
     });
     const run: Running = { recorder, chunks: [], startedAt: performance.now(), type: type.split(";")[0] };
     recorder.onstart = () => {

@@ -129,6 +129,34 @@ export const creatorOutfits = sqliteTable(
   (t) => [index("creator_outfits_creator_idx").on(t.creatorId)],
 );
 
+export const STUDIO_VIDEO_STATUSES = ["uploading", "ready"] as const;
+
+/**
+ * Vídeo exportado no estúdio e guardado na "Minha área". O arquivo fica no R2
+ * (chave privada, servido só pela rota com o cookie de quem gravou). Apagado
+ * junto com a licença.
+ */
+export const studioVideos = sqliteTable(
+  "studio_videos",
+  {
+    id: text("id").primaryKey(),
+    creatorId: text("creator_id")
+      .notNull()
+      .references(() => creators.id),
+    title: text("title").notNull(),
+    videoKey: text("video_key").notNull(),
+    thumbKey: text("thumb_key"),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    status: text("status", { enum: STUDIO_VIDEO_STATUSES }).notNull().default("uploading"),
+    /** Upload em partes do R2, enquanto status = "uploading". */
+    uploadId: text("upload_id"),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [index("studio_videos_creator_idx").on(t.creatorId)],
+);
+
 export const MARKETPLACES = ["tiktok_shop", "shopee", "mercado_livre", "amazon", "outro"] as const;
 export type Marketplace = (typeof MARKETPLACES)[number];
 
@@ -264,6 +292,7 @@ export const usage = sqliteTable("usage", {
 
 export type Creator = typeof creators.$inferSelect;
 export type CreatorOutfit = typeof creatorOutfits.$inferSelect;
+export type StudioVideo = typeof studioVideos.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;

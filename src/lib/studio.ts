@@ -59,23 +59,37 @@ export function envelope(samples: Float32Array, rate: number, frameMs = 10): Flo
 }
 
 /**
- * Quantas janelas `late` (a voz que volta da Anam) está atrasada em relação a
- * `early` (o microfone): a defasagem com a maior correlação, de 0 a maxLag.
+ * Onde `b` encaixa em `a`: a defasagem k (em janelas, de minLag a maxLag) em que
+ * a[i] mais se parece com b[i + k], pela correlação de Pearson, e a força dessa
+ * correlação (de -1 a 1). k > 0: o mesmo som aparece k janelas depois em `b`.
  */
-export function bestLag(early: Float32Array, late: Float32Array, maxLag: number): number {
-  const mean = (a: Float32Array) => a.reduce((s, v) => s + v, 0) / (a.length || 1);
-  const me = mean(early);
-  const ml = mean(late);
-  let best = 0;
-  let bestScore = -Infinity;
-  for (let lag = 0; lag <= maxLag; lag++) {
-    let score = 0;
-    const n = Math.min(early.length, late.length - lag);
-    for (let i = 0; i < n; i++) score += (early[i] - me) * (late[i + lag] - ml);
-    if (n > 0 && score / n > bestScore) {
-      bestScore = score / n;
-      best = lag;
+export function alignEnvelopes(a: Float32Array, b: Float32Array, minLag: number, maxLag: number): { lag: number; score: number } {
+  let best = { lag: 0, score: -Infinity };
+  for (let k = minLag; k <= maxLag; k++) {
+    const i0 = Math.max(0, -k);
+    const i1 = Math.min(a.length, b.length - k);
+    const n = i1 - i0;
+    if (n < 50) continue;
+    let sa = 0;
+    let sb = 0;
+    for (let i = i0; i < i1; i++) {
+      sa += a[i];
+      sb += b[i + k];
     }
+    const ma = sa / n;
+    const mb = sb / n;
+    let cov = 0;
+    let va = 0;
+    let vb = 0;
+    for (let i = i0; i < i1; i++) {
+      const da = a[i] - ma;
+      const db = b[i + k] - mb;
+      cov += da * db;
+      va += da * da;
+      vb += db * db;
+    }
+    const score = va > 0 && vb > 0 ? cov / Math.sqrt(va * vb) : 0;
+    if (score > best.score) best = { lag: k, score };
   }
   return best;
 }

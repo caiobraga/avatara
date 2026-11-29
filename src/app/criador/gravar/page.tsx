@@ -70,7 +70,12 @@ async function Recorder({ searchParams }: { searchParams: PageProps<"/criador/gr
   const scriptMode = modo === "roteiro";
   const header = (
     <div>
-      {back}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {back}
+        <Link href="/conta#videos" className="text-sm text-brand-2 hover:underline">
+          Meus vídeos →
+        </Link>
+      </div>
       <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
         {scriptMode ? "Gravar com roteiro: " : "Estúdio de "}
         <span className="text-brand">{first}</span>

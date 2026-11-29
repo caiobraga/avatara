@@ -4,18 +4,21 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { canManageCreator } from "@/app/criador/access";
 import { Card, StatusPill } from "@/components/ui";
+import { VideoLibrary } from "@/components/VideoLibrary";
 import type { Creator } from "@/db/schema";
 import { listAllCreators, listOrders } from "@/lib/market";
 import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
+import { listMyVideos } from "@/lib/videos";
 import { myOrderIds } from "@/lib/visitor";
 
 export const metadata: Metadata = { title: "Minha área", robots: { index: false } };
 
 /**
  * Área de quem usa o site, sem login: os avatares que este navegador cadastrou
- * (com a gravação de apresentação e o painel) e os pedidos feitos aqui. Tudo
- * vem dos cookies assinados de criador/access.ts e lib/visitor.ts.
+ * (com o estúdio e o painel), os vídeos guardados do estúdio e os pedidos feitos
+ * aqui. Tudo vem dos cookies assinados de criador/access.ts, lib/videos.ts e
+ * lib/visitor.ts.
  */
 export default function AccountPage() {
   return (
@@ -49,7 +52,7 @@ async function Account() {
   const mine = all.filter((_, i) => manageable[i]);
   const demos = all.filter((c) => c.demo && c.consentStatus === "accepted" && c.licenseActive).slice(0, 4);
   const ids = await myOrderIds();
-  const [orders, money] = await Promise.all([ids.length ? listOrders({ ids }) : [], moneyFormatter()]);
+  const [orders, money, videos] = await Promise.all([ids.length ? listOrders({ ids }) : [], moneyFormatter(), listMyVideos()]);
 
   return (
     <div className="space-y-6">
@@ -124,6 +127,23 @@ async function Account() {
           </div>
         </Card>
       )}
+
+      <Card className="space-y-3">
+        <h2 id="videos" className="scroll-mt-24 text-lg font-semibold">
+          Meus vídeos
+        </h2>
+        <VideoLibrary
+          initial={videos.map((v) => ({
+            id: v.id,
+            title: v.title,
+            creatorName: v.creatorName,
+            createdAt: v.createdAt,
+            durationMs: v.durationMs,
+            sizeBytes: v.sizeBytes,
+            hasThumb: Boolean(v.thumbKey),
+          }))}
+        />
+      </Card>
 
       <Card className="space-y-3">
         <div className="flex items-center justify-between gap-3">
