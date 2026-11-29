@@ -1,11 +1,12 @@
 import { canManageCreator } from "@/app/criador/access";
 import { callerKey, withinBurstLimit } from "@/lib/guard";
 import { getCreator } from "@/lib/market";
-import { createOutfit, deleteOutfit, OutfitError } from "@/lib/outfits";
+import { createOutfit, createOutfitFromDraft, deleteOutfit, OutfitError } from "@/lib/outfits";
 
 /**
  * Visuais do avatar (lib/outfits.ts), só para o dono:
- * - POST (multipart: `frame` em JPEG e `name`) cria um visual a partir do quadro gravado;
+ * - POST cria um visual: com JSON `{ draftId, name }`, a partir de uma roupa gerada por IA
+ *   (rota drafts); com multipart (`frame` em JPEG e `name`), a partir do quadro gravado;
  * - DELETE ?outfitId=… apaga um visual (Anam, R2 e banco).
  */
 
@@ -33,12 +34,19 @@ export async function POST(request: Request, ctx: RouteContext<"/api/creators/[i
   }
   const creator = await owned(id);
   if (!creator) return Response.json({ error: "Só quem cadastrou o avatar cria visuais." }, { status: 403 });
-  const form = await request.formData().catch(() => null);
-  const frame = form?.get("frame");
-  const name = form?.get("name");
-  if (!(frame instanceof Blob)) return Response.json({ error: "Faltou a foto do vídeo." }, { status: 400 });
   try {
-    const outfit = await createOutfit(creator, { name: typeof name === "string" ? name : "", frame });
+    let outfit;
+    if (request.headers.get("content-type")?.includes("application/json")) {
+      const body = (await request.json().catch(() => null)) as { draftId?: unknown; name?: unknown } | null;
+      if (typeof body?.draftId !== "string") return Response.json({ error: "Pedido inválido." }, { status: 400 });
+      outfit = await createOutfitFromDraft(creator, { draftId: body.draftId, name: typeof body.name === "string" ? body.name : "" });
+    } else {
+      const form = await request.formData().catch(() => null);
+      const frame = form?.get("frame");
+      const name = form?.get("name");
+      if (!(frame instanceof Blob)) return Response.json({ error: "Faltou a foto do vídeo." }, { status: 400 });
+      outfit = await createOutfit(creator, { name: typeof name === "string" ? name : "", frame });
+    }
     return Response.json(
       { outfit: { id: outfit.id, name: outfit.name, imageUrl: outfit.imageUrl, previewVideoUrl: outfit.previewVideoUrl } },
       { headers: NO_STORE },

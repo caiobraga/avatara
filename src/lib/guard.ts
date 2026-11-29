@@ -14,7 +14,7 @@ import { intEnv } from "./env";
 
 export class QuotaError extends Error {}
 
-export type QuotaKind = "script" | "video" | "chat" | "live" | "avatar";
+export type QuotaKind = "script" | "video" | "chat" | "live" | "avatar" | "image";
 
 export const LIMITS: Record<QuotaKind, { global: number; perIp: number }> = {
   script: { global: intEnv("SCRIPT_DAILY_LIMIT", 100), perIp: intEnv("SCRIPT_PER_IP_DAILY", 8) },
@@ -26,6 +26,8 @@ export const LIMITS: Record<QuotaKind, { global: number; perIp: number }> = {
   live: { global: intEnv("LIVE_DAILY_LIMIT", 150), perIp: intEnv("LIVE_PER_IP_DAILY", 20) },
   // Avatares novos a partir da foto do criador (cada um é pago na Anam).
   avatar: { global: intEnv("AVATAR_DAILY_LIMIT", 20), perIp: intEnv("AVATAR_PER_IP_DAILY", 2) },
+  // Pedidos de roupas geradas por IA (3 imagens do FLUX.2 cada, na Workers AI).
+  image: { global: intEnv("IMAGE_DAILY_LIMIT", 150), perIp: intEnv("IMAGE_PER_IP_DAILY", 15) },
 };
 
 const MESSAGES: Record<QuotaKind, string> = {
@@ -34,6 +36,7 @@ const MESSAGES: Record<QuotaKind, string> = {
   chat: "Os avatares já conversaram muito hoje nesta demo. Volte amanhã!",
   live: "Limite de lives em vídeo de hoje atingido. A conversa segue com voz e legenda.",
   avatar: "Limite de avatares novos de hoje atingido nesta demo. Volte amanhã!",
+  image: "Limite de roupas geradas hoje atingido nesta demo. Volte amanhã!",
 };
 
 /**
@@ -47,6 +50,7 @@ const PER_IP_MESSAGES: Record<QuotaKind, string> = {
   chat: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
   live: `${PER_IP_NOTE} A conversa segue com voz e legenda.`,
   avatar: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
+  image: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
 };
 
 /** IPv6 conta pelo prefixo /64 (uma conexão inteira); IPv4 fica como está. */

@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useDialog } from "@/components/dialog";
+import { OUTFIT_PRESETS, outfitRefusal } from "@/lib/outfit-presets";
 
 /**
- * Visuais do avatar: o principal (do vídeo de consentimento) e os que a pessoa
- * criou gravando alguns segundos com outra roupa. O quadro do meio do vídeo vai
- * para o servidor, que confere o rosto e cria o avatar na Anam.
+ * Visuais do avatar: o principal (do vídeo de consentimento) e os criados depois.
+ * Um visual novo nasce de uma roupa gerada por IA (a pessoa escolhe uma de 3
+ * opções) ou, se ela preferir, de 5 s gravados já com a roupa. O servidor confere
+ * o rosto e cria o avatar na Anam (lib/outfits.ts).
  */
 
 export interface OutfitView {
@@ -98,7 +100,7 @@ export function OutfitPicker(props: {
       {error && <p className="text-xs text-red-700">{error}</p>}
       {dialog.element}
       {creating && (
-        <OutfitCapture
+        <OutfitCreator
           creatorId={props.creatorId}
           onCancel={() => setCreating(false)}
           onCreated={(o) => {
@@ -108,6 +110,203 @@ export function OutfitPicker(props: {
           }}
         />
       )}
+    </div>
+  );
+}
+
+function OutfitCreator(props: { creatorId: string; onCancel: () => void; onCreated: (o: OutfitView) => void }) {
+  const [mode, setMode] = useState<"ai" | "camera">("ai");
+  return (
+    <div className="space-y-3 rounded-2xl bg-stone-50 p-3 ring-1 ring-black/5">
+      <div className="space-y-2">
+        <p className="text-sm font-semibold">Novo visual</p>
+        <div className="grid grid-cols-2 gap-1 rounded-full bg-white p-0.5 text-xs ring-1 ring-black/10">
+          {(
+            [
+              ["ai", "✦ Gerar com IA"],
+              ["camera", "Gravar com a roupa"],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMode(m)}
+              aria-pressed={mode === m}
+              className={`rounded-full px-2.5 py-1 ${mode === m ? "bg-ink text-white" : "text-stone-600"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {mode === "ai" ? <AiOutfit {...props} /> : <OutfitCapture {...props} />}
+    </div>
+  );
+}
+
+interface Draft {
+  id: string;
+  dataUrl: string;
+}
+
+/** Escolhe ou descreve a roupa; a IA troca só a roupa na foto do consentimento (3 opções). */
+function AiOutfit(props: { creatorId: string; onCancel: () => void; onCreated: (o: OutfitView) => void }) {
+  const [presetId, setPresetId] = useState<string | null>(null);
+  const [description, setDescription] = useState("");
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [phase, setPhase] = useState<"choose" | "generating" | "pick" | "sending">("choose");
+  const [error, setError] = useState<string | null>(null);
+
+  const preset = OUTFIT_PRESETS.find((p) => p.id === presetId);
+  const canGenerate = Boolean(preset) || !outfitRefusal(description);
+
+  const generate = async () => {
+    const refused = preset ? null : outfitRefusal(description);
+    if (refused) {
+      setError(refused);
+      return;
+    }
+    setError(null);
+    setPhase("generating");
+    setChosen(null);
+    try {
+      const res = await fetch(`/api/creators/${props.creatorId}/outfits/drafts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(preset ? { presetId: preset.id } : { description }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { drafts?: Draft[]; error?: string };
+      if (!res.ok || !data.drafts?.length) throw new Error(data.error ?? "A IA não conseguiu gerar agora.");
+      setDrafts(data.drafts);
+      setChosen(data.drafts[0].id);
+      setName((n) => n || preset?.label || description.slice(0, 40));
+      setPhase("pick");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "A IA não conseguiu gerar agora.");
+      setPhase(drafts.length ? "pick" : "choose");
+    }
+  };
+
+  const create = async () => {
+    if (!chosen) return;
+    setError(null);
+    setPhase("sending");
+    try {
+      const res = await fetch(`/api/creators/${props.creatorId}/outfits`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draftId: chosen, name: name.trim() || "Visual novo" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { outfit?: OutfitView; error?: string };
+      if (!res.ok || !data.outfit) throw new Error(data.error ?? "Não deu para criar o visual.");
+      props.onCreated(data.outfit);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não deu para criar o visual.");
+      setPhase("pick");
+    }
+  };
+
+  const busy = phase === "generating" || phase === "sending";
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-stone-600">
+        Escolha ou descreva a roupa. A IA troca só a roupa na sua foto do vídeo de consentimento; o rosto continua o seu, e
+        nós conferimos isso antes de criar o visual.
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {OUTFIT_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setPresetId(presetId === p.id ? null : p.id);
+              setDescription("");
+            }}
+            aria-pressed={presetId === p.id}
+            className={`rounded-full px-2.5 py-1 text-xs ring-1 disabled:opacity-50 ${presetId === p.id ? "bg-ink text-white ring-ink" : "bg-white ring-black/10 hover:bg-stone-100"}`}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <input
+        value={description}
+        disabled={busy}
+        onChange={(e) => {
+          setDescription(e.target.value);
+          if (e.target.value) setPresetId(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && canGenerate && !busy) void generate();
+        }}
+        maxLength={200}
+        placeholder="Ou descreva: camisa polo verde-escura, jaqueta de couro…"
+        className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm"
+      />
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => void generate()}
+          disabled={busy || !canGenerate}
+          className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+        >
+          {phase === "generating" ? "Gerando 3 opções…" : drafts.length ? "Gerar outras" : "✦ Gerar 3 opções"}
+        </button>
+        {phase !== "sending" && (
+          <button type="button" onClick={props.onCancel} className="rounded-full px-4 py-2 text-sm text-stone-600">
+            Cancelar
+          </button>
+        )}
+      </div>
+
+      {phase === "generating" && (
+        <div className="grid grid-cols-3 gap-2" aria-hidden>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="aspect-[3/4] animate-pulse rounded-xl bg-stone-200" />
+          ))}
+        </div>
+      )}
+      {drafts.length > 0 && phase !== "generating" && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Opções geradas">
+            {drafts.map((d, i) => (
+              <button
+                key={d.id}
+                type="button"
+                role="radio"
+                aria-checked={chosen === d.id}
+                aria-label={`Opção ${i + 1}`}
+                disabled={busy}
+                onClick={() => setChosen(d.id)}
+                className={`overflow-hidden rounded-xl ring-2 ${chosen === d.id ? "ring-brand-2" : "ring-transparent hover:ring-black/10"}`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- imagem gerada (data URL) */}
+                <img src={d.dataUrl} alt="" className="aspect-[3/4] w-full object-cover" />
+              </button>
+            ))}
+          </div>
+          <input
+            value={name}
+            disabled={busy}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={40}
+            placeholder="Nome do visual"
+            className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => void create()}
+            disabled={busy || !chosen}
+            className="rounded-full bg-brand-2 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {phase === "sending" ? "Conferindo o rosto e criando o avatar (até 1 minuto)…" : "Usar esta opção"}
+          </button>
+        </div>
+      )}
+      {error && <p className="text-xs text-red-700">{error}</p>}
     </div>
   );
 }
@@ -193,8 +392,7 @@ function OutfitCapture(props: { creatorId: string; onCancel: () => void; onCreat
   };
 
   return (
-    <div className="space-y-3 rounded-2xl bg-stone-50 p-3 ring-1 ring-black/5">
-      <p className="text-sm font-semibold">Novo visual</p>
+    <div className="space-y-3">
       <p className="text-xs text-stone-600">
         Vista a roupa, fique de frente, com boa luz e só você no quadro. Gravamos 5 segundos e usamos uma imagem do meio.
         Conferimos que o rosto é o mesmo do seu vídeo de consentimento.

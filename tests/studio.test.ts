@@ -72,3 +72,14 @@ describe("linha do tempo", () => {
     expect(editedDuration(segs)).toBe(10);
   });
 });
+
+describe("outfitRefusal", () => {
+  it("aceita roupas comuns e recusa as impróprias", async () => {
+    const { outfitRefusal } = await import("@/lib/outfit-presets");
+    expect(outfitRefusal("camisa polo verde")).toBeNull();
+    expect(outfitRefusal("nunca uso gravata")).toBeNull();
+    expect(outfitRefusal("sutiã preto")).not.toBeNull();
+    expect(outfitRefusal("Biquíni azul")).not.toBeNull();
+    expect(outfitRefusal("ab")).not.toBeNull();
+  });
+});

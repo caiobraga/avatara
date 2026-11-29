@@ -1,11 +1,15 @@
 /**
- * Visuais (roupas) do avatar. A pessoa grava alguns segundos de frente, já com a
- * roupa; um quadro desse vídeo vira outro avatar realista da Anam. Antes, o
- * Claude confere que o rosto é o mesmo do vídeo de consentimento: o visual novo
- * nunca põe o rosto de outra pessoa na licença. Só no servidor.
+ * Visuais (roupas) do avatar. Dois caminhos para a imagem do visual novo:
+ * - IA: o FLUX.2 (Workers AI) troca só a roupa no quadro do vídeo de
+ *   consentimento, e a pessoa escolhe uma de 3 opções;
+ * - câmera: a pessoa grava alguns segundos já com a roupa.
+ * A imagem vira outro avatar realista da Anam. Antes, o Claude confere que o
+ * rosto é o mesmo do vídeo de consentimento: o visual novo nunca põe o rosto de
+ * outra pessoa na licença (nem um rosto que a IA mudou). Só no servidor.
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { creatorConsents, creatorOutfits, type Creator, type CreatorOutfit } from "@/db/schema";
@@ -13,7 +17,8 @@ import { AnamError, anamConfigured, createAvatarFromPhoto, deleteAvatar } from "
 import { CLAUDE_MODEL, claudeConfigured } from "./claude";
 import { QuotaError, takeQuota } from "./guard";
 import { newId } from "./ids";
-import { copyToBlob, deleteBlobs, getBlob, keyFromPublicUrl, putBlob } from "./media";
+import { copyToBlob, deleteBlobs, deletePrefix, getBlob, keyFromPublicUrl, putBlob } from "./media";
+import { OUTFIT_PRESETS, outfitRefusal } from "./outfit-presets";
 
 /** Visuais por criador, além do principal (cada um é um avatar pago na Anam). */
 export const MAX_OUTFITS = 6;
@@ -181,7 +186,98 @@ export async function deleteOutfit(creatorId: string, outfitId: string): Promise
   return true;
 }
 
-/** Revogação: apaga todos os visuais (Anam, R2 e banco). */
+/** Revogação: apaga todos os visuais (Anam, R2 e banco) e as opções geradas. */
 export async function deleteAllOutfits(creatorId: string): Promise<void> {
   for (const o of await listOutfits(creatorId)) await eraseOutfit(o);
+  await deletePrefix(draftPrefix(creatorId));
+}
+
+// ---------------------------------------------------------------- Roupas geradas por IA
+
+const IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
+const DRAFTS = 3;
+
+function draftPrefix(creatorId: string) {
+  return `outfit-drafts/${creatorId}/`;
+}
+
+/** Instrução para o FLUX.2: a mesma pessoa e o mesmo enquadramento, só a roupa muda. */
+function outfitPrompt(clothing: string): string {
+  return (
+    "Keep the exact same person: same face, facial features, skin tone, hairstyle, expression, head position and framing. " +
+    `Change only the clothing to: ${clothing}. Fully clothed, appropriate for a professional video. ` +
+    "Photorealistic front-facing head-and-shoulders portrait, soft even lighting, plain light gray background."
+  );
+}
+
+async function runFlux(reference: Blob, prompt: string, seed: number): Promise<Blob> {
+  const form = new FormData();
+  form.append("prompt", prompt);
+  form.append("input_image_0", reference, "referencia.jpg");
+  form.append("width", "768");
+  form.append("height", "1024");
+  form.append("seed", String(seed));
+  const req = new Response(form);
+  const out = (await getCloudflareContext().env.AI.run(IMAGE_MODEL as never, {
+    multipart: { body: req.body, contentType: req.headers.get("content-type") ?? "" },
+  } as never)) as { image?: string };
+  if (!out?.image) throw new Error("O modelo não devolveu a imagem.");
+  return new Blob([Buffer.from(out.image, "base64")], { type: "image/jpeg" });
+}
+
+export interface OutfitDraft {
+  id: string;
+  /** A imagem para a tela escolher (data: URL; o arquivo fica no R2 até criar o visual). */
+  dataUrl: string;
+}
+
+/**
+ * Gera 3 opções de roupa a partir de um botão pronto (presetId) ou de uma
+ * descrição. As opções anteriores deste criador são apagadas.
+ */
+export async function generateOutfitDrafts(creator: Creator, input: { presetId?: string; description?: string }): Promise<OutfitDraft[]> {
+  if (creator.demo) throw new OutfitError("Avatares de demonstração não ganham visuais novos.", 403);
+  if (creator.consentStatus !== "accepted" || !creator.licenseActive) {
+    throw new OutfitError("O avatar precisa da licença ativa para ganhar um visual novo.", 409);
+  }
+  const preset = OUTFIT_PRESETS.find((p) => p.id === input.presetId);
+  const description = (input.description ?? "").trim();
+  if (!preset) {
+    const refused = outfitRefusal(description);
+    if (refused) throw new OutfitError(refused);
+  }
+  const reference = await consentFrame(creator.id);
+  if (!reference) throw new OutfitError("Não achamos o vídeo de consentimento para usar de referência.", 409);
+  try {
+    await takeQuota("image");
+  } catch (err) {
+    if (err instanceof QuotaError) throw new OutfitError(err.message, 429);
+    throw err;
+  }
+  await deletePrefix(draftPrefix(creator.id));
+  const prompt = outfitPrompt(preset ? preset.prompt : description);
+  const base = Math.floor(Math.random() * 1_000_000);
+  const results = await Promise.allSettled(Array.from({ length: DRAFTS }, (_, i) => runFlux(reference, prompt, base + i * 7919)));
+  const drafts: OutfitDraft[] = [];
+  for (const r of results) {
+    if (r.status !== "fulfilled") {
+      console.error(JSON.stringify({ event: "outfit.draft_failed", creatorId: creator.id, error: String(r.reason) }));
+      continue;
+    }
+    const id = newId();
+    await putBlob(`${draftPrefix(creator.id)}${id}.jpg`, r.value, "image/jpeg");
+    drafts.push({ id, dataUrl: `data:image/jpeg;base64,${await toBase64(r.value)}` });
+  }
+  if (!drafts.length) throw new OutfitError("A IA não conseguiu gerar a roupa agora. Tente de novo.", 502);
+  return drafts;
+}
+
+/** Cria o visual com a opção que a pessoa escolheu (o rosto ainda passa pela conferência). */
+export async function createOutfitFromDraft(creator: Creator, input: { draftId: string; name: string }): Promise<CreatorOutfit> {
+  if (!/^[\w-]{6,40}$/.test(input.draftId)) throw new OutfitError("Opção inválida.");
+  const frame = await getBlob(`${draftPrefix(creator.id)}${input.draftId}.jpg`);
+  if (!frame) throw new OutfitError("Esta opção expirou. Gere as roupas de novo.", 410);
+  const outfit = await createOutfit(creator, { name: input.name, frame: new Blob([await frame.arrayBuffer()], { type: "image/jpeg" }) });
+  await deletePrefix(draftPrefix(creator.id));
+  return outfit;
 }
