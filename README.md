@@ -18,9 +18,15 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   - a IA escreve o roteiro no jeito do criador e barra produtos proibidos e promessas enganosas;
   - o pagamento é por Pix (AbacatePay, Modo Teste);
   - o criador aprova (ou pré-aprova os roteiros que passam na revisão), e a HeyGen gera o vídeo vertical.
-- **Ser criador** (`/criador`): mandar uma foto de frente, que vira o seu avatar
-  realista ao vivo, licenciar o avatar com três consentimentos explícitos, aprovar ou
-  recusar roteiros, ver os ganhos (80% de cada vídeo) e pausar a licença.
+- **Ser criador** (`/criador`): licenciar o avatar com um **vídeo de consentimento**,
+  aprovar ou recusar roteiros, ver os ganhos (80% de cada vídeo), pausar e revogar a licença:
+  - a própria pessoa grava no navegador, de 20 a 75 s: lê o nome, a autorização e um código aleatório, e depois fala um texto de produto do seu jeito;
+  - o link vale uma vez e por 24 h, e abre no celular por QR code;
+  - o Whisper (Workers AI) confere a fala, e uma imagem do vídeo vira o avatar ao vivo (Anam): o rosto é o de quem consentiu;
+  - o mesmo vídeo treina o gêmeo digital da HeyGen, com a voz clonada, para os vídeos de produto; a pessoa confirma no link da HeyGen pelo painel;
+  - revogar apaga o rosto (Anam, HeyGen e R2), a voz clonada e recusa os pedidos pendentes.
+- **Usar o próprio avatar** (plano reduzido): no painel, o criador pede vídeos do avatar dele
+  por R$ 19,90 cada (ou o preço dele, se for menor), sem repasse e sem aprovação: o vídeo sai logo após o Pix.
 - **Preço na moeda local:** o país vem da Cloudflare e o câmbio é o do dia. A cobrança é em reais.
 
 Oito influenciadores de demonstração (personas fictícias) são criados sozinhos na
@@ -47,7 +53,7 @@ pnpm preview                 # o mesmo app no runtime da Cloudflare (workerd), p
 ```
 
 ```bash
-pnpm test        # dinheiro, câmbio, região, tetos de uso, Pix (cliente, webhook e pagamento), HeyGen, Anam, roteiro e conversa
+pnpm test        # dinheiro, câmbio, região, tetos de uso, Pix (cliente, webhook e pagamento), HeyGen, Anam, roteiro, conversa, consentimento, gêmeo digital e "Não divulgo"
 pnpm typecheck
 pnpm lint
 ```
@@ -72,6 +78,7 @@ requisição é curto demais para o Next.js.
    pnpm exec wrangler r2 bucket dev-url enable avatara-media
    ```
    Copie a URL `pub-….r2.dev` para `MEDIA_PUBLIC_URL` no `wrangler.jsonc`.
+   O binding `AI` (Workers AI, para conferir o vídeo de consentimento) não precisa de criação: já está no `wrangler.jsonc`.
 3. Cadastre os segredos:
    ```bash
    pnpm exec wrangler secret put ANTHROPIC_API_KEY
@@ -110,7 +117,9 @@ callback da HeyGen e o sal do IP) e o país detectado.
 - As personas são fictícias. Os rostos são avatares de banco licenciados pela
   Anam, e cada um pode ser trocado por um rosto sintético (`ANAM_AVATAR_<SLUG>`).
   Sempre com o selo "Avatar de IA" e #publi.
-- Cada criador cadastrado usa o próprio rosto (a foto vira o avatar); a voz clonada é o próximo passo.
+- Cada criador novo só entra na vitrine depois do vídeo de consentimento. A
+  checagem confere a fala, mas ainda não compara rostos nem detecta deepfake ou
+  gravação de tela (próximos passos em `docs/ARQUITETURA.md`).
 - A demo não tem login: quem cadastra um avatar recebe um cookie httpOnly assinado (HMAC) e só esse navegador aprova, recusa e muda a licença dele. Nos avatares de demonstração, qualquer visitante pode aprovar ou recusar pedidos, para testar o fluxo inteiro; a licença deles não muda.
 - Tetos diários (globais e por IP) de roteiros, vídeos, conversas, sessões ao vivo e avatares novos,
   um freio de rajada por visitante e sessões de vídeo de no máximo 5 minutos limitam o custo.

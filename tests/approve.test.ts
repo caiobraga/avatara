@@ -70,7 +70,14 @@ describe("approveOrder", () => {
       productName: "Sérum",
       heygenVideoId: null,
       videoAttempts: 0,
-      creator: { id: "c1", handle: "@luna", licenseActive: true, heygenAvatarId: "look_1", heygenVoiceId: null },
+      creator: {
+        id: "c1",
+        handle: "@luna",
+        licenseActive: true,
+        consentStatus: "accepted",
+        heygenAvatarId: "look_1",
+        heygenVoiceId: null,
+      },
     };
     guard.takeQuota.mockResolvedValue(undefined);
     guard.refundQuota.mockResolvedValue(undefined);
@@ -149,6 +156,13 @@ describe("approveOrder", () => {
 
   it("com a licença pausada, não pede vídeo nenhum", async () => {
     (state.order!.creator as { licenseActive: boolean }).licenseActive = false;
+    await expect(approveOrder("p1", "ip1")).resolves.toBe("unchanged");
+    expect(heygen.createVideo).not.toHaveBeenCalled();
+    expect(state.order?.status).toBe("awaiting_creator");
+  });
+
+  it("sem o consentimento em vídeo aceito, não pede vídeo nenhum", async () => {
+    (state.order!.creator as { consentStatus: string }).consentStatus = "pending";
     await expect(approveOrder("p1", "ip1")).resolves.toBe("unchanged");
     expect(heygen.createVideo).not.toHaveBeenCalled();
     expect(state.order?.status).toBe("awaiting_creator");

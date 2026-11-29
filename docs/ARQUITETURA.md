@@ -47,7 +47,10 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 | 10 | Conversa | `POST /api/chat` em SSE, com Claude Opus 5.5, esforço baixo e ferramenta `mostrar_produto`; `ctx.waitUntil` para gravar o turno mesmo se o visitante sair | No Workers, trabalho pendente é cancelado na desconexão. |
 | 11 | Abuso | Tetos diários globais e por IP (`cf-connecting-ip`, guardado só como HMAC com sal secreto; IPv6 conta pelo /64), mais o binding de Rate Limiting `CHAT_LIMITER` no `/api/chat` e na abertura da sessão ao vivo (12 por minuto por visitante, antes do teto diário). Avatares novos por foto têm teto próprio (`AVATAR_*`), e a cota da sessão ao vivo volta quando a Anam recusa. O teto por IP tem mensagem própria ("Limite desta rede atingido hoje nesta demo..."), porque quem testa na mesma rede divide o limite | O `x-forwarded-for` pode ser forjado atrás da Cloudflare, e um IPv6 sozinho troca de endereço à vontade. |
 | 12 | Seed | `ensureSeeded`, conferido na primeira visita à home de cada instância do Worker (uma consulta por requisição, com `cache()` do React). Faz o seed só se faltar uma persona ou um rosto realista, e de novo quando a Anam é configurada | O site abre pronto, sem passo manual. |
-| 13 | Avatar do criador | Foto + três consentimentos → `POST /v1/avatars` da Anam, voz pt-BR pelo gênero, retrato e vídeo parado copiados para o R2 | O criador entra na vitrine com o próprio rosto em tempo real. |
+| 13 | Consentimento | **Vídeo de consentimento**, no modelo do digital twin da HeyGen (`lib/consent.ts`): o cadastro fica `pending` e fora da vitrine; link de uso único (24 h, só o hash do token no banco) com QR code; de 20 a 75 s lendo nome completo, "autorizo" e um código de 6 dígitos, e depois um texto livre de produto; o Whisper (`@cf/openai/whisper-large-v3-turbo`) confere a fala; um quadro do vídeo vira a foto do avatar (Anam ou HeyGen) | A HeyGen não pede consentimento para avatar de foto. Tirar a foto do próprio vídeo garante que o rosto do avatar é o de quem consentiu, sem comparar rostos. O código impede reaproveitar um vídeo antigo. Fala que não bate: nada é guardado e abre um link novo. Sem Workers AI: o vídeo fica em `review`, para conferir à mão. |
+| 14 | Revogação | **Revogar ≠ pausar.** Revogar apaga o gêmeo e a voz clonada na HeyGen (`DELETE /v3/avatars/{group_id}`, `DELETE /v3/models/audio/voices/{id}`), o avatar na Anam (`DELETE /v1/avatars/{id}`), a foto, o vídeo parado e os vídeos de consentimento no R2, e recusa os pedidos esperando aprovação. Fica o registro com as datas | A HeyGen não tem endpoint de revogação, só de apagar. LGPD art. 8, § 5º (revogação a qualquer momento) e art. 11 (dado biométrico). Os vídeos já entregues ficam com os vendedores, e a tela diz isso. |
+| 15 | Avatar dos vídeos | **Gêmeo digital da HeyGen** (`lib/twin.ts`) treinado com o mesmo vídeo: `POST /v3/avatars` (`digital_twin`, base64 até 16 MB, senão a URL do R2), que clona a voz; `POST /v3/avatars/{group_id}/consent` devolve o link (24 h) que a pessoa abre no painel; o painel relê a look e o `consent_status` (não há webhook de consentimento). Só quando a look fica `completed` e o consentimento `accepted`, `heygenAvatarId` e `heygenVoiceId` passam a ser os do gêmeo | Um vídeo só para a pessoa gravar. A HeyGen pede pelo menos 15 s de fala para treinar, daí os 20 s mínimos. O consentimento enviado por nós (nível 2) é só para Enterprise; o nível 1, pela webcam na página da HeyGen, vale para todos. Até o gêmeo ficar pronto, os vídeos animam a foto. |
+| 16 | Plano reduzido | O próprio criador pede vídeos do avatar dele por `SELF_USE_PRICE_CENTS` (R$ 19,90, nunca acima do preço dele), com `orders.self_use`: tudo fica com a plataforma, sem repasse, e o vídeo sai logo após o Pix. Só o navegador que cadastrou o avatar (cookie assinado, `app/criador/access.ts`) vê e usa | O mesmo fluxo de pedido (roteiro, revisão, Pix, HeyGen), sem um sistema de assinatura. Os pedidos de uso próprio não contam como ganho nem como pedido a aprovar. |
 
 ## Variáveis e bindings
 
@@ -60,6 +63,7 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 | `ANTHROPIC_API_KEY` | secret | sim |
 | `ANAM_API_KEY` | secret | sim (avatar realista) |
 | `ANAM_VOICE_FEMALE`, `ANAM_VOICE_MALE`, `ANAM_AVATAR_<SLUG>` | vars | opcional (senão: primeira voz pt-BR e rostos padrão) |
+| `AI` | binding Workers AI | sim (conferir o vídeo de consentimento; sem ele, o vídeo fica para conferir à mão) |
 | `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` | secrets | sim (pedidos) |
 | `HEYGEN_API_KEY`, `HEYGEN_CALLBACK_SECRET` | secrets | para vídeos |
 | `IP_HASH_SALT` | secret | sim (obrigatório em produção: sal do IP e cookie de dono do criador; sem ele, nenhum criador cadastrado aprova) |
@@ -72,9 +76,9 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 ## Confiança e regras (o que aparece na tela)
 
 - Selo "Avatar de IA" e "#publi" o tempo todo na sala e nos vídeos (CDC art. 36 e guia de influenciadores do CONAR, edição de maio de 2026).
-- Consentimento específico e revogável para rosto e voz (LGPD art. 11, dado biométrico), com data e versão dos termos.
+- Consentimento específico e revogável para rosto e voz (LGPD art. 11, dado biométrico), com data e versão dos termos, gravado em vídeo pela própria pessoa (decisão 13).
 - A demo não tem login: quem cadastra um avatar recebe um cookie httpOnly assinado (HMAC) e só esse navegador aprova, recusa e muda a licença dele. Nos avatares de demonstração, qualquer visitante pode aprovar ou recusar pedidos, para testar o fluxo inteiro; a licença deles não muda.
-- O criador aprova cada roteiro ou escolhe pré-aprovar os que passam na revisão automática; o roteiro barrado nunca vira vídeo. Também pode pausar a licença, e o avatar some da vitrine e da sala.
+- O criador aprova cada roteiro ou escolhe pré-aprovar os que passam na revisão automática; o roteiro barrado nunca vira vídeo. Também pode pausar a licença, e o avatar some da vitrine e da sala, ou revogá-la, e o rosto é apagado (decisão 14).
 - O avatar só fala os fatos cadastrados do produto. Não promete saúde nem renda, e diz que é IA se perguntarem.
 - Todo o histórico da conversa fica gravado (`chat_messages`) para auditoria do criador, inclusive a parte já falada de uma resposta que falhou no meio. O turno tem prazo próprio (`AbortSignal.timeout`, 25 s) dentro do `waitUntil`, e não segue `request.signal` (decisão 10).
 - Limite conhecido: no modo Anam (`llmId: CUSTOMER_CLIENT_V1`), o texto que o avatar fala sai do navegador. Por isso o token da sessão é curto (1 min, uma sessão) e contado por IP. O próximo passo é a persona com o LLM no servidor da Anam.
@@ -82,10 +86,12 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 
 ## Próximos passos
 
-1. **Voz clonada do criador**, com consentimento gravado.
-2. **Gêmeo digital do criador real.** Vídeo de consentimento gravado (como na HeyGen e na Anam), checagem de vivacidade e detecção de sósias.
-3. **Repasse automático.** Subcontas e `splits` do Pix na AbacatePay, com extrato por uso (minutos e vendas).
-4. **Cobrança em outras moedas.** Hoje a cobrança é Pix em reais. Para quem é de fora: cartão (Stripe), com o mesmo preço convertido.
+1. **Voz do próprio criador ao vivo.** Os vídeos já usam a voz clonada pela HeyGen; a sala ao vivo (Anam) ainda usa uma voz pt-BR padrão.
+2. **Checagem mais forte do vídeo.** Comparar o rosto com um documento (ou o AWS Rekognition `CompareFaces`), prova de vivacidade contra gravação de tela e deepfake, detecção de sósias e famosos, e uma fila de revisão para os vídeos em `review`.
+3. **Bucket privado para os vídeos de consentimento.** Hoje ficam no mesmo R2, com chave aleatória e sem URL pública salva, mas o bucket tem a URL `r2.dev` ligada. Dado biométrico vai para um bucket só dele, sem acesso público.
+4. **Gêmeo digital mais rápido.** Avisar no painel quando o treino termina (webhook `instant_avatar.success`) e mostrar o link de confirmação da HeyGen também como QR.
+5. **Repasse automático.** Subcontas e `splits` do Pix na AbacatePay, com extrato por uso (minutos e vendas).
+6. **Cobrança em outras moedas.** Hoje a cobrança é Pix em reais. Para quem é de fora: cartão (Stripe), com o mesmo preço convertido.
 
 ## Fontes
 
@@ -96,6 +102,9 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 - Anam: https://anam.ai/docs/javascript-sdk/examples/custom-llm, https://anam.ai/pricing, https://anam.ai/tools/latency-benchmark
 - HeyGen LiveAvatar: https://docs.liveavatar.com/api-reference/full-mode/sessions/create-session-token
 - HeyGen v3 (vídeo): https://developers.heygen.com/reference/create-video
+- HeyGen, consentimento do digital twin: https://developers.heygen.com/docs/avatar-consent, https://developers.heygen.com/reference/create-avatar-consent, https://help.heygen.com/en/articles/12092609-recording-your-consent-video
+- Anam, apagar avatar: https://anam.ai/docs/api-reference/avatars/delete-avatar
+- Workers AI, Whisper: https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/
 - TikTok Shop e voz de IA em LIVE: https://www.socialmediatoday.com/news/tiktok-bans-ai-generated-voices-in-shopping-livestreams/822977/
 - Avatar do Luo Yonghao (CNBC): https://www.nbclosangeles.com/news/business/money-report/ai-humans-in-china-just-proved-they-are-better-influencers-it-only-took-a-duo-7-hours-to-rake-in-more-than-7-million/3727949/
 - TikTok Shop no Brasil, primeiro ano: https://newsroom.tiktok.com/tiktok-shop-cresce-102-vezes-em-seu-primeiro-ano-no-brasil?lang=pt-BR

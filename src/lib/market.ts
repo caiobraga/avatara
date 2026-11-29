@@ -20,7 +20,8 @@ import { callbackToken, createVideo, getVideo, HeyGenError, HeyGenUncertainError
 import { newId } from "./ids";
 import { copyToBlob, isStoredMedia } from "./media";
 import { splitAmount } from "./money";
-import { DEMO_CONSENT_VERSION } from "./personas";
+import { CONSENT_VERSION } from "./consent-check";
+import { selfUsePrice } from "./self-use";
 import { generateScript } from "./script";
 
 const PIX_EXPIRES_IN_SECONDS = 24 * 60 * 60;
@@ -35,7 +36,7 @@ const ROOM_PRODUCTS_MAX = 12;
 
 export type OrderView = Order & { creator: Creator };
 
-function appUrl(): string {
+export function appUrl(): string {
   if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
   return "http://localhost:3000";
 }
@@ -71,6 +72,16 @@ export async function getCreator(id: string): Promise<Creator | null> {
   return c ?? null;
 }
 
+/** O gêmeo digital nasce depois do vídeo (lib/twin.ts), nunca no cadastro. */
+type TwinField =
+  | "twinStatus"
+  | "twinGroupId"
+  | "twinLookId"
+  | "twinVoiceId"
+  | "twinError"
+  | "twinConsentUrl"
+  | "twinConsentExpiresAt";
+
 /** O @ já está em uso? O @ já chega em minúsculas (createCreatorAction), então o índice único cobre maiúsculas. */
 export async function isHandleTaken(handle: string): Promise<boolean> {
   const [c] = await db.select({ id: creators.id }).from(creators).where(eq(creators.handle, handle)).limit(1);
@@ -80,18 +91,20 @@ export async function isHandleTaken(handle: string): Promise<boolean> {
 export async function createCreator(
   input: Omit<
     Creator,
-    "id" | "createdAt" | "consentAt" | "consentVersion" | "licenseActive" | "demo"
+    "id" | "createdAt" | "consentAt" | "consentVersion" | "consentStatus" | "licenseActive" | "demo" | TwinField
   >,
 ): Promise<Creator> {
+  // Fica fora da vitrine até o vídeo de consentimento passar (lib/consent.ts).
   const [c] = await db
     .insert(creators)
     .values({
       ...input,
       id: newId(),
-      licenseActive: true,
+      licenseActive: false,
+      consentStatus: "pending",
       demo: false,
       consentAt: new Date().toISOString(),
-      consentVersion: DEMO_CONSENT_VERSION,
+      consentVersion: CONSENT_VERSION,
     })
     .returning();
   return c;
@@ -163,16 +176,26 @@ export async function createOrder(input: {
   productUrl: string | null;
   productPriceCents: number | null;
   productDetails: string;
+  /** O próprio criador pede (plano reduzido): sem repasse, e o vídeo sai logo após o pagamento. */
+  selfUse?: boolean;
 }): Promise<string> {
   const creator = await getCreator(input.creatorId);
   if (!creator || !creator.licenseActive) throw new UnavailableError("Este avatar não está disponível.");
+  const selfUse = input.selfUse === true;
+  if (selfUse && creator.consentStatus !== "accepted") {
+    throw new UnavailableError("Este avatar ainda não tem o consentimento aceito.");
+  }
   // Antes do roteiro (pago no Claude): sem fonte de vídeo, nenhum pedido daria certo.
   if (!hasVideoSource(creator)) {
     throw new UnavailableError("Este avatar ainda não pode gerar vídeos. Tente de novo mais tarde.");
   }
 
   const script = await generateScript({ creator, ...input }, () => takeQuota("script"));
-  const { platformFeeCents, creatorShareCents } = splitAmount(creator.priceCents);
+  const amountCents = selfUse ? selfUsePrice(creator.priceCents) : creator.priceCents;
+  // No uso próprio, tudo fica com a plataforma: o criador não paga um repasse a si mesmo.
+  const { platformFeeCents, creatorShareCents } = selfUse
+    ? { platformFeeCents: amountCents, creatorShareCents: 0 }
+    : splitAmount(amountCents);
 
   const id = newId();
   await db.insert(orders).values({
@@ -181,7 +204,8 @@ export async function createOrder(input: {
     script,
     status: script.bloqueado ? "blocked" : "awaiting_payment",
     statusReason: script.bloqueado ? script.motivo_bloqueio : null,
-    amountCents: creator.priceCents,
+    selfUse,
+    amountCents,
     platformFeeCents,
     creatorShareCents,
   });
@@ -331,7 +355,8 @@ export async function markOrderPaid(orderId: string, paidAmountCents?: number): 
     console.error(JSON.stringify({ event: "pix.paid_license_paused", orderId }));
     return true;
   }
-  if (order?.creator.autoApprove) {
+  // O criador já aprovou o que ele mesmo pediu.
+  if (order?.selfUse || order?.creator.autoApprove) {
     const work = approveOrder(orderId).catch((err) =>
       console.error(JSON.stringify({ event: "order.auto_approve_failed", orderId, error: String(err) })),
     );
@@ -436,6 +461,8 @@ export async function approveOrder(
   if (!order || !order.script) return "unchanged";
   // Licença pausada: nem a autoaprovação nem o "Tentar de novo" usam o rosto do criador.
   if (!order.creator.licenseActive) return "unchanged";
+  // Sem consentimento válido, nenhum vídeo novo é gerado.
+  if (order.creator.consentStatus !== "accepted") return "unchanged";
   if (order.status !== "awaiting_creator" && order.status !== "failed") return "unchanged";
 
   // "failed" por demora (STUCK_RUNNING_MS) mantém o heygenVideoId sem a HeyGen ter
@@ -596,7 +623,9 @@ export async function playableVideoUrl(order: Order): Promise<string | null> {
 }
 
 /** Ganhos e pendências do criador, calculados da lista de pedidos dele (sem ir ao banco). */
-export function creatorStats(list: OrderView[]) {
+export function creatorStats(all: OrderView[]) {
+  // Os vídeos que o criador pediu para si não são ganho nem pedido a aprovar.
+  const list = all.filter((o) => !o.selfUse);
   const sum = (xs: OrderView[]) => xs.reduce((s, o) => s + o.creatorShareCents, 0);
   const earned = list.filter((o) => o.status === "ready");
   const pending = list.filter((o) => o.status === "awaiting_creator" || o.status === "generating");

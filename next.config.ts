@@ -11,8 +11,8 @@ const nextConfig: NextConfig = {
   // 10 MB no corpo; a action recusa foto acima de 4,5 MB (limite da Anam) com mensagem no formulário.
   experimental: { serverActions: { bodySizeLimit: "10mb" } },
   // Cabeçalhos de segurança em todas as páginas (o public/_headers só vale para os assets).
-  // Microfone em `self`: a sala ao vivo usa SpeechRecognition. Sem CSP completa (script-src)
-  // por enquanto, para não quebrar o SDK da Anam.
+  // Câmera e microfone em `self`: o vídeo do avatar é gravado no navegador e a sala ao vivo
+  // usa SpeechRecognition. Sem CSP completa (script-src) por enquanto, para não quebrar o SDK da Anam.
   async headers() {
     return [
       {
@@ -22,7 +22,7 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=()" },
         ],
       },
     ];

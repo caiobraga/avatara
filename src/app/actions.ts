@@ -6,11 +6,11 @@ import { redirect } from "next/navigation";
 import { canManageCreator, rememberCreator } from "@/app/criador/access";
 import { MARKETPLACES, type Marketplace } from "@/db/schema";
 import { AbacatePayError } from "@/lib/abacatepay";
-import { AnamError, anamConfigured, createAvatarFromPhoto, defaultVoice } from "@/lib/anam";
 import { normalizeBlocked } from "@/lib/blocked";
+import { ConsentError, consentPath, restartConsent, revokeConsent, startConsent } from "@/lib/consent";
 import { isCurrency, type Currency } from "@/lib/currency";
-import { callerKey, QuotaError, refundQuota, takeQuota } from "@/lib/guard";
-import { defaultHeygenVoice, HeyGenError } from "@/lib/heygen";
+import { callerKey, QuotaError } from "@/lib/guard";
+import { HeyGenError } from "@/lib/heygen";
 import { DEFAULT_LOOK, PLACEHOLDER_PORTRAIT } from "@/lib/looks";
 import {
   approveOrder,
@@ -28,11 +28,11 @@ import {
   UnavailableError,
   updateCreatorSettings,
 } from "@/lib/market";
-import { copyAvatarMedia } from "@/lib/media";
 import { parseBRLToCents } from "@/lib/money";
 import { isNiche } from "@/lib/personas";
 import { CURRENCY_COOKIE } from "@/lib/region";
 import { ScriptConfigError, ScriptRetryError } from "@/lib/script";
+import { TwinError, renewTwinConsent, retryTwin } from "@/lib/twin";
 import { myOrderIds, rememberOrder } from "@/lib/visitor";
 
 export type FormState = { error?: string; ok?: string } | null;
@@ -40,7 +40,6 @@ export type FormState = { error?: string; ok?: string } | null;
 const MIN_PRICE_CENTS = 1000;
 /** Teto de preço (R$ 100.000,00): acima disso é erro de digitação, não preço. */
 const MAX_PRICE_CENTS = 100_000_00;
-const MAX_PHOTO_BYTES = 4_500_000; // limite da Anam
 const ORDER_CHANGED = "Este pedido já mudou de etapa. Recarregue a página.";
 /** "Já paguei" consulta a AbacatePay no máximo a cada 3 s por pedido: menos que o intervalo da página. */
 const SYNC_PAYMENT_INTERVAL_MS = 3_000;
@@ -71,8 +70,6 @@ function errorMessage(err: unknown, fallback: string): string {
 /** "Não divulgo": o formulário manda uma categoria por campo `blocked`. */
 const parseBlocked = (formData: FormData) => normalizeBlocked(formData.getAll("blocked"));
 
-const isHttps = (url: string) => /^https:\/\//.test(url);
-
 /** O vendedor contrata um vídeo: a IA escreve o roteiro e o pedido vai para o Pix. */
 export async function createOrderAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const get = (k: string) => String(formData.get(k) ?? "").trim();
@@ -102,9 +99,18 @@ export async function createOrderAction(_prev: FormState, formData: FormData): P
     productUrl = parsed.href.slice(0, 500);
   }
 
+  const selfUse = get("selfUse") === "1";
+  if (selfUse) {
+    const creator = await getCreator(get("creatorId"));
+    if (!creator || !(await canManageCreator(creator))) {
+      return { error: "Só o criador do avatar, no navegador em que se cadastrou, usa o preço reduzido." };
+    }
+  }
+
   let id: string;
   try {
     id = await createOrder({
+      selfUse,
       creatorId: get("creatorId"),
       sellerName: get("sellerName").slice(0, 80),
       marketplace,
@@ -233,8 +239,9 @@ export async function rejectOrderAction(orderId: string, reason: string): Promis
 }
 
 /**
- * Cadastro de criador, com os três consentimentos explícitos. Com a Anam
- * configurada, a foto do próprio criador vira um avatar realista em tempo real.
+ * Cadastro de criador, com os três termos marcados. O avatar ainda não existe:
+ * o cadastro fica "pending" e fora da vitrine, e a pessoa segue para gravar o
+ * vídeo de consentimento (lib/consent.ts). A foto do avatar sai desse vídeo.
  */
 export async function createCreatorAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const get = (k: string) => String(formData.get(k) ?? "").trim();
@@ -242,39 +249,25 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
   const price = parseBRLToCents(get("price"));
   const consents = ["consentImage", "consentApproval", "consentLabel"].every((k) => formData.get(k) === "on");
   const gender: "F" | "M" = get("gender") === "M" ? "M" : "F";
-  const photo = formData.get("photo");
-  const hasPhoto = photo instanceof Blob && photo.size > 0;
-  const realistic = anamConfigured();
-  // No modo realista o rosto é só a foto que passou pelo consentimento: o que vier
-  // do cliente para os looks da HeyGen é ignorado.
-  const lookId = realistic ? "" : get("heygenAvatarId");
-  const lookImage = get("lookImageUrl");
-  const photoUrl = realistic ? "" : get("imageUrl");
+  const fullName = get("fullName").replace(/\s+/g, " ");
 
   if (get("name").length < 2) return { error: "Qual é o seu nome de criador?" };
   // O nome entra no prompt da sala ao vivo: só letras, números e pontuação simples.
   if (!/^[\p{L}\p{M}\p{N} .'&-]{2,60}$/u.test(get("name"))) {
     return { error: "Use só letras, números e pontuação simples no nome." };
   }
+  if (fullName.split(" ").length < 2 || fullName.length > 120) {
+    return { error: "Escreva o seu nome completo, como vai dizer no vídeo." };
+  }
   if (!/^@?[\w.]{2,30}$/.test(get("handle"))) return { error: "Use um @ válido, sem espaços." };
   if (niches.length === 0) return { error: "Escolha pelo menos um nicho." };
   if (!price || price < MIN_PRICE_CENTS) return { error: "O preço mínimo por vídeo é R$ 10,00." };
   if (price > MAX_PRICE_CENTS) return { error: "O preço máximo por vídeo é R$ 100.000,00." };
   if (get("voiceStyle").length < 10) return { error: "Descreva o seu jeito de falar." };
-  if (realistic) {
-    if (!hasPhoto) return { error: "Envie uma foto sua, de frente, para criar o seu avatar." };
-    if (photo.size > MAX_PHOTO_BYTES) return { error: "A foto precisa ter até 4,5 MB." };
-    if (!/^image\/(jpeg|png|webp)$/.test(photo.type)) return { error: "Envie a foto em JPG, PNG ou WebP." };
-  } else if (!lookId && !isHttps(photoUrl)) {
-    return { error: "Escolha um avatar ou informe o link https da sua foto." };
-  }
-  if (!consents) return { error: "Para entrar na vitrine, aceite os três termos." };
+  if (!consents) return { error: "Para licenciar o seu avatar, aceite os três termos." };
 
   // Em minúsculas: o índice único do @ não diferencia "@Lu" de "@lu" sozinho.
   const handle = `@${get("handle").replace(/^@/, "").toLowerCase()}`;
-  const name = get("name").slice(0, 60);
-
-  // Antes da Anam: cada avatar criado lá é pago, e um @ repetido faria o cadastro falhar depois.
   try {
     if (await isHandleTaken(handle)) return { error: "Esse @ já está no Avatara." };
   } catch (err) {
@@ -282,70 +275,29 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
     return { error: "Não deu para cadastrar agora. Tente de novo." };
   }
 
-  // A foto do próprio criador vira o avatar realista dele (com o consentimento acima).
-  let anamAvatarId: string | null = null;
-  let anamVoiceId: string | null = null;
-  let portrait: string | null = null;
-  let idleVideo: string | null = null;
-  if (realistic && hasPhoto) {
-    // A voz vem antes da cota: sem ela não há avatar, e nada é pago na Anam.
-    anamVoiceId = await defaultVoice(gender);
-    if (!anamVoiceId) return { error: "Não deu para criar o avatar agora. Tente de novo em alguns minutos." };
-    // Cada avatar novo é pago na Anam: há um teto por dia e por IP.
-    try {
-      await takeQuota("avatar");
-    } catch (err) {
-      if (err instanceof QuotaError) return { error: err.message };
-      console.error(JSON.stringify({ event: "creator.quota_failed", error: String(err) }));
-      return { error: "Não deu para cadastrar agora. Tente de novo." };
-    }
-    try {
-      const avatar = await createAvatarFromPhoto({ displayName: name, photo });
-      anamAvatarId = avatar.id;
-      ({ imageUrl: portrait, idleUrl: idleVideo } = await copyAvatarMedia(handle.slice(1).toLowerCase(), avatar));
-    } catch (err) {
-      console.error(JSON.stringify({ event: "creator.avatar_failed", error: String(err) }));
-      const status = err instanceof AnamError ? err.status : undefined;
-      // A Anam recusou (4xx): nenhum avatar foi criado, a cota volta. Num 504 ele pode existir.
-      if (status && status >= 400 && status < 500) await refundQuota("avatar").catch(() => undefined);
-      const photoProblem = status === 400 || status === 413 || status === 415 || status === 422;
-      return {
-        error: photoProblem
-          ? "Não deu para criar o avatar com essa foto. Use uma foto de frente, com um só rosto e boa luz."
-          : status === 429
-            ? "Muitos avatares estão sendo criados agora. Tente de novo em alguns minutos."
-            : "Não deu para criar o avatar agora. Tente de novo mais tarde.",
-      };
-    }
-  }
-
-  let id: string;
+  let token: string;
   try {
     const c = await createCreator({
-      name,
+      name: get("name").slice(0, 60),
       handle,
       bio: (get("bio") || "Criador no Avatara.").slice(0, 160),
       niches,
       voiceStyle: get("voiceStyle").slice(0, 300),
       greeting: null,
-      // A URL da Anam expira (ver media.ts): sem cópia no R2, fica o retrato padrão.
-      imageUrl:
-        portrait ||
-        (lookId && isHttps(lookImage) ? lookImage : "") ||
-        (isHttps(photoUrl) ? photoUrl : "") ||
-        PLACEHOLDER_PORTRAIT,
-      previewVideoUrl: idleVideo,
+      imageUrl: PLACEHOLDER_PORTRAIT,
+      previewVideoUrl: null,
       liveAvatar: { gender, look: DEFAULT_LOOK },
-      heygenAvatarId: lookId || null,
-      // No modo realista, a voz do vídeo HeyGen vem do gênero (sem ela, o vídeo do retrato não sai).
-      heygenVoiceId: realistic ? await defaultHeygenVoice(gender) : get("voiceId") || null,
-      anamAvatarId,
-      anamVoiceId,
+      // O rosto e a voz dos vídeos vêm do gêmeo digital treinado com o vídeo do criador.
+      heygenAvatarId: null,
+      heygenVoiceId: null,
+      anamAvatarId: null,
+      anamVoiceId: null,
       priceCents: price,
       blockedCategories: parseBlocked(formData),
       autoApprove: false,
     });
-    id = c.id;
+    token = await startConsent(c.id, fullName);
+    await rememberCreator(c.id);
   } catch (err) {
     console.error(JSON.stringify({ event: "creator.create_failed", error: String(err) }));
     // O Drizzle embrulha o erro do D1: o "UNIQUE constraint failed" fica em cause.
@@ -354,8 +306,47 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
     const dup = cause.includes("UNIQUE");
     return { error: dup ? "Esse @ já está no Avatara." : "Não deu para cadastrar agora. Tente de novo." };
   }
-  await rememberCreator(id);
-  redirect(`/criador?id=${id}`);
+  redirect(consentPath(token));
+}
+
+/** Só o navegador que cadastrou o avatar mexe no consentimento dele. */
+async function requireOwnCreator(creatorId: string): Promise<void> {
+  const creator = await getCreator(creatorId);
+  if (!creator || !(await canManageCreator(creator))) {
+    throw new ActionError("Só quem cadastrou este avatar pode fazer isso.");
+  }
+}
+
+/** Link novo de consentimento, para quem ainda não gravou ou não passou. */
+export async function restartConsentAction(creatorId: string): Promise<FormState> {
+  let token: string;
+  try {
+    await requireOwnCreator(creatorId);
+    token = await restartConsent(creatorId);
+  } catch (err) {
+    return {
+      error: err instanceof ConsentError || err instanceof ActionError ? err.message : "Não deu para abrir um link novo.",
+    };
+  }
+  redirect(consentPath(token));
+}
+
+/** Revoga a licença de vez: o rosto é apagado e o avatar não volta. */
+export async function revokeConsentAction(creatorId: string): Promise<FormState> {
+  try {
+    await requireOwnCreator(creatorId);
+    await revokeConsent(creatorId);
+  } catch (err) {
+    console.error(JSON.stringify({ event: "consent.revoke_failed", creatorId, error: String(err) }));
+    return {
+      error:
+        err instanceof ConsentError || err instanceof ActionError
+          ? err.message
+          : "Não deu para revogar agora. Tente de novo.",
+    };
+  }
+  refresh();
+  return { ok: "Licença revogada. O seu rosto foi apagado." };
 }
 
 /** O criador muda a própria licença: preço, o que não divulga, pré-aprovar e pausar. */
@@ -377,13 +368,38 @@ export async function updateCreatorAction(_prev: FormState, formData: FormData):
       await updateCreatorSettings(id, {
         priceCents: price,
         autoApprove: formData.get("autoApprove") === "on",
-        licenseActive: formData.get("licenseActive") === "on",
+        // Só volta a ficar ativa com o consentimento em vídeo aceito.
+        licenseActive: creator.consentStatus === "accepted" && formData.get("licenseActive") === "on",
         blockedCategories: parseBlocked(formData),
       });
     },
     "Salvo.",
     "Não deu para salvar agora.",
   );
+}
+
+/** Ações do gêmeo digital: só o navegador que cadastrou o avatar (ou um avatar de demonstração). */
+async function twinAction(creatorId: string, fn: () => Promise<void>, ok: string): Promise<FormState> {
+  const creator = await getCreator(creatorId);
+  if (!creator || !(await canManageCreator(creator))) return { error: "Só o criador deste avatar pode fazer isso." };
+  try {
+    await fn();
+  } catch (err) {
+    console.error(JSON.stringify({ event: "twin.action_failed", creatorId, error: String(err) }));
+    return { error: err instanceof TwinError ? err.message : "Não deu agora. Tente de novo." };
+  }
+  refresh();
+  return { ok };
+}
+
+/** Link novo para confirmar o avatar na HeyGen (o anterior vale 24 h). */
+export async function renewTwinConsentAction(creatorId: string): Promise<FormState> {
+  return twinAction(creatorId, () => renewTwinConsent(creatorId), "Link novo pronto.");
+}
+
+/** Manda de novo o vídeo para a HeyGen depois de uma falha. */
+export async function retryTwinAction(creatorId: string): Promise<FormState> {
+  return twinAction(creatorId, () => retryTwin(creatorId), "Vídeo enviado de novo para a HeyGen.");
 }
 
 /** A pessoa escolheu outra moeda para ver os preços. */
