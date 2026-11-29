@@ -12,15 +12,15 @@
     {
       "idx": 1,
       "version": "6",
-      "when": 1795897397544,
-      "tag": "0001_consentimento_em_video",
+      "when": 1795898482683,
+      "tag": "0001_drop_seller_email",
       "breakpoints": true
     },
     {
       "idx": 2,
       "version": "6",
-      "when": 1795898270397,
-      "tag": "0002_gemeo_digital_e_uso_proprio",
+      "when": 1795918630768,
+      "tag": "0002_consentimento_gemeo_digital_e_uso_proprio",
       "breakpoints": true
     }
   ]

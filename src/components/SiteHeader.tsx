@@ -27,7 +27,7 @@ export function SiteHeader({ currencyPicker }: { currencyPicker: ReactNode }) {
         overHero ? "bg-transparent" : "bg-white/70 shadow-[0_1px_0_rgba(0,0,0,0.06)] backdrop-blur-xl"
       }`}
     >
-      <nav className="mx-auto flex h-16 w-full max-w-6xl items-center gap-1 px-4 text-sm">
+      <nav aria-label="Principal" className="mx-auto flex h-16 w-full max-w-6xl items-center gap-1 px-4 text-sm">
         <Link href="/" className="mr-auto" aria-label="Avatara, início">
           <Logo tone={overHero ? "light" : "dark"} />
         </Link>

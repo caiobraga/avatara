@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shortName } from "../src/components/live/LiveRoom";
+import { shortName } from "../src/lib/names";
 
 describe("shortName (sugestões da sala ao vivo)", () => {
   it.each([

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -8,13 +9,17 @@ import {
   simulatePaymentAction,
   syncPaymentAction,
 } from "@/app/actions";
+import { canManageCreator } from "@/app/criador/access";
 import { ActionButton, CopyButton, LiveStatus } from "@/components/client";
 import { AiBadge, Card, StatusPill } from "@/components/ui";
 import type { OrderStatus } from "@/db/schema";
-import { heygenConfigured } from "@/lib/heygen";
 import { ensureOrderPix, getOrder, playableVideoUrl, type OrderView } from "@/lib/market";
+import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
-import { MARKETPLACE_LABEL } from "@/lib/script";
+import { MARKETPLACE_LABEL } from "@/lib/script-schema";
+import { myOrderIds } from "@/lib/visitor";
+
+export const metadata: Metadata = { title: "Pedido", robots: { index: false } };
 
 export default function OrderPage({ params }: PageProps<"/pedidos/[id]">) {
   return (
@@ -36,16 +41,25 @@ const STEPS: { label: string; done: OrderStatus[]; current: OrderStatus[] }[] = 
 async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["params"] }) {
   await connection();
   const { id } = await params;
-  let pixError = false;
-  await ensureOrderPix(id).catch(() => {
-    pixError = true;
-  });
-  const [order, money] = await Promise.all([getOrder(id), moneyFormatter()]);
+  const pixError = await ensureOrderPix(id).then(
+    () => false,
+    (err) => {
+      console.error(JSON.stringify({ event: "pix.ensure_failed", orderId: id, error: String(err) }));
+      return true;
+    },
+  );
+  const [order, money, mine] = await Promise.all([
+    getOrder(id),
+    moneyFormatter(),
+    myOrderIds().then((ids) => ids.includes(id)),
+  ]);
   if (!order) notFound();
+  // A mesma regra de approveOrderAction: quem fez o pedido ou o criador tentam de novo.
+  const canRetry = order.status === "failed" && (mine || (await canManageCreator(order.creator)));
   const s = order.script;
-  // A cobrança é em reais (Pix). Para quem é de fora, mostramos também o valor local.
-  const formatBRL = money.brl;
-  const first = order.creator.name.split(" ")[0];
+  // A cobrança é em reais (Pix): money.brl. Para quem é de fora, money.fmt mostra também o valor local.
+  const first = firstName(order.creator.name);
+  const words = s ? s.fala.split(/\s+/).length : 0;
 
   return (
     <div className="space-y-6">
@@ -70,7 +84,7 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
             <li
               key={step.label}
               className={`rounded-2xl px-3 py-2 text-sm ring-1 ${
-                done ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : current ? "bg-white font-semibold ring-black/20" : "bg-white/50 text-stone-400 ring-black/5"
+                done ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : current ? "bg-white font-semibold ring-black/20" : "bg-white/50 text-stone-500 ring-black/5"
               }`}
             >
               {done ? "✓" : `${i + 1}.`} {step.label}
@@ -100,8 +114,8 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">Fala do avatar</p>
                 <p className="mt-1 whitespace-pre-wrap leading-relaxed">{s.fala}</p>
-                <p className="mt-1 text-xs text-stone-400">
-                  {s.fala.split(/\s+/).length} palavras · cerca de {Math.round(s.fala.split(/\s+/).length / 2.5)} s
+                <p className="mt-1 text-xs text-stone-500">
+                  {words} palavras · cerca de {Math.round(words / 2.5)} s
                 </p>
               </div>
               <div className="rounded-2xl bg-stone-50 p-4">
@@ -127,23 +141,23 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
         </Card>
 
         <div className="space-y-4">
-          <StatePanel order={order} first={first} pixError={pixError} />
+          <StatePanel order={order} first={first} pixError={pixError} mine={mine} canRetry={canRetry} />
           <Card className="text-sm">
             <div className="flex justify-between">
               <span className="text-stone-500">Vídeo</span>
-              <span className="font-semibold">{formatBRL(order.amountCents)}</span>
+              <span className="font-semibold">{money.brl(order.amountCents)}</span>
             </div>
             <div className="mt-1 flex justify-between text-stone-500">
               <span>Para {first} (criador)</span>
-              <span>{formatBRL(order.creatorShareCents)}</span>
+              <span>{money.brl(order.creatorShareCents)}</span>
             </div>
             <div className="mt-1 flex justify-between text-stone-500">
               <span>Taxa Avatara</span>
-              <span>{formatBRL(order.platformFeeCents)}</span>
+              <span>{money.brl(order.platformFeeCents)}</span>
             </div>
             {money.converted && (
               <p className="mt-3 border-t border-black/5 pt-3 text-xs text-muted">
-                Na sua moeda: {money.fmt(order.amountCents)} (câmbio do dia, {money.ratesSource}). A cobrança é em reais.
+                Na sua moeda: {money.fmt(order.amountCents)} ({money.ratesLabel}). A cobrança é em reais.
               </p>
             )}
           </Card>
@@ -153,22 +167,43 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
   );
 }
 
-async function StatePanel({ order, first, pixError }: { order: OrderView; first: string; pixError: boolean }) {
+/**
+ * O que fazer agora, por etapa. `mine`: o pedido foi feito neste navegador (só ele
+ * paga e refaz o roteiro). `canRetry`: este navegador pode tentar de novo um vídeo que falhou.
+ */
+async function StatePanel({
+  order,
+  first,
+  pixError,
+  mine,
+  canRetry,
+}: {
+  order: OrderView;
+  first: string;
+  pixError: boolean;
+  mine: boolean;
+  canRetry: boolean;
+}) {
   switch (order.status) {
     case "awaiting_payment":
       return (
         <Card className="space-y-4">
           <h2 className="text-lg font-semibold">Pague por Pix</h2>
-          {order.pixQrImage && order.pixBrCode && !pixError ? (
+          {!order.creator.licenseActive ? (
+            // ensureOrderPix não renova o Pix de um avatar pausado: ninguém faria este vídeo.
+            <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
+              Este avatar foi pausado pelo criador. Não pague este Pix.
+            </p>
+          ) : order.pixQrImage && order.pixBrCode && !pixError ? (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element -- QR Code em data URI da AbacatePay */}
               <img src={order.pixQrImage} alt="QR Code do Pix" className="mx-auto size-52 rounded-xl ring-1 ring-black/5" />
               <p className="break-all rounded-xl bg-stone-50 p-3 font-mono text-xs text-stone-600">{order.pixBrCode}</p>
               <div className="flex flex-wrap gap-2">
                 <CopyButton text={order.pixBrCode} label="Copiar Pix" />
-                <ActionButton action={syncPaymentAction.bind(null, order.id)} label="Já paguei" />
+                {mine && <ActionButton action={syncPaymentAction.bind(null, order.id)} label="Já paguei" />}
               </div>
-              {order.devMode !== false && (
+              {mine && order.devMode !== false && (
                 <div className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
                   <p>Modo Teste: nenhum dinheiro de verdade.</p>
                   <div className="mt-2">
@@ -179,12 +214,14 @@ async function StatePanel({ order, first, pixError }: { order: OrderView; first:
             </>
           ) : (
             <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
-              Não deu para gerar o Pix agora (confira a ABACATEPAY_API_KEY). Recarregue a página para tentar de novo.
+              Não deu para gerar o Pix agora. Recarregue a página em alguns instantes.
             </p>
           )}
-          <div className="border-t border-black/5 pt-3">
-            <ActionButton action={regenerateScriptAction.bind(null, order.id)} label="Gerar outro roteiro" />
-          </div>
+          {mine && order.creator.licenseActive && (
+            <div className="border-t border-black/5 pt-3">
+              <ActionButton action={regenerateScriptAction.bind(null, order.id)} label="Gerar outro roteiro" />
+            </div>
+          )}
         </Card>
       );
     case "awaiting_creator":
@@ -192,7 +229,7 @@ async function StatePanel({ order, first, pixError }: { order: OrderView; first:
         <Card className="space-y-3">
           <h2 className="text-lg font-semibold">Pago! Agora {first} aprova</h2>
           <p className="text-sm text-stone-600">
-            Nenhum vídeo sai sem o criador ver o roteiro. Se {first} recusar, o pagamento volta para você.
+            Nenhum vídeo sai sem o criador ver o roteiro. Se {first} recusar, o vídeo não é feito.
           </p>
           <Link href={`/criador?id=${order.creatorId}`} className="inline-block rounded-full bg-ink px-4 py-2 text-sm font-medium text-white">
             Demo: abrir o painel de {first} ↗
@@ -238,7 +275,10 @@ async function StatePanel({ order, first, pixError }: { order: OrderView; first:
         <Card className="space-y-2">
           <h2 className="text-lg font-semibold">{first} recusou</h2>
           <p className="text-sm text-stone-600">Motivo: {order.statusReason}</p>
-          <p className="text-sm text-stone-600">O pagamento é devolvido (no Modo Teste, a devolução é simulada). Escolha outro avatar na vitrine.</p>
+          <p className="text-sm text-stone-600">
+            A devolução do Pix ainda não é automática nesta demo; no Modo Teste nada foi cobrado de verdade. Escolha
+            outro avatar na vitrine.
+          </p>
         </Card>
       );
     case "failed":
@@ -246,8 +286,11 @@ async function StatePanel({ order, first, pixError }: { order: OrderView; first:
         <Card className="space-y-3">
           <h2 className="text-lg font-semibold">O vídeo não saiu</h2>
           <p className="text-sm text-stone-600">{order.statusReason}</p>
-          {!heygenConfigured() && <p className="text-xs text-stone-500">Falta configurar a HEYGEN_API_KEY.</p>}
-          <ActionButton action={approveOrderAction.bind(null, order.id)} label="Tentar de novo" variant="primary" />
+          {canRetry ? (
+            <ActionButton action={approveOrderAction.bind(null, order.id)} label="Tentar de novo" variant="primary" />
+          ) : (
+            <p className="text-sm text-stone-500">Quem fez o pedido pode tentar de novo.</p>
+          )}
         </Card>
       );
     case "blocked":

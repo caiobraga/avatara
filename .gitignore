@@ -1,4 +1,4 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# Arquivos fora do git (https://git-scm.com/docs/gitignore).
 
 # dependencies
 /node_modules
@@ -30,19 +30,13 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# Ambiente e segredos (só o exemplo vai para o git)
 .env*
-
-# vercel
-.vercel
+!.env.example
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-
-# banco local
-local.db*
-!.env.example
 
 # Cloudflare
 .open-next

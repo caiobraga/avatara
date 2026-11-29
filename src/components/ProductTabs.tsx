@@ -1,6 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { backdropStyle } from "@/components/ui";
 
 export interface TabPanel {
   key: string;
@@ -13,23 +14,47 @@ export interface TabPanel {
   overlay: "live" | "video" | "license";
 }
 
-/** Abas em pílula com indicador que desliza, e o painel trocando com fade. */
+/**
+ * Abas em pílula com indicador que desliza, e o painel trocando com fade.
+ * Segue o padrão de abas do WAI-ARIA: setas esquerda e direita trocam de aba.
+ */
 export function ProductTabs({ tabs }: { tabs: TabPanel[] }) {
   const [active, setActive] = useState(0);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const [indicator, setIndicator] = useState({ left: 0, width: 0 });
 
+  // Mede a aba ativa antes da pintura e de novo quando a lista muda de tamanho (a fonte carregou, por exemplo).
   useLayoutEffect(() => {
-    const el = refs.current[active];
-    if (el) setIndicator({ left: el.offsetLeft, width: el.offsetWidth });
+    const measure = () => {
+      const el = refs.current[active];
+      if (el) setIndicator({ left: el.offsetLeft, width: el.offsetWidth });
+    };
+    measure();
+    const list = refs.current[active]?.parentElement;
+    if (!list) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(list);
+    return () => ro.disconnect();
   }, [active]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next = (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    setActive(next);
+    refs.current[next]?.focus();
+  };
 
   return (
     <div>
-      <div className="relative mx-auto flex w-fit gap-1 rounded-full bg-white p-1 shadow-sm ring-1 ring-black/5">
+      <div
+        role="tablist"
+        aria-label="Jeitos de o avatar trabalhar"
+        className="relative mx-auto flex w-fit gap-1 rounded-full bg-white p-1 shadow-sm ring-1 ring-black/5"
+      >
         <span
           aria-hidden
-          className="bg-brand absolute inset-y-1 rounded-full shadow-md transition-all duration-300 ease-[cubic-bezier(0.2,0.72,0.2,1)]"
+          className="bg-brand absolute inset-y-1 rounded-full shadow-md transition-all duration-300 ease-soft"
           style={{ left: indicator.left, width: indicator.width }}
         />
         {tabs.map((t, i) => (
@@ -39,9 +64,16 @@ export function ProductTabs({ tabs }: { tabs: TabPanel[] }) {
               refs.current[i] = el;
             }}
             type="button"
+            role="tab"
+            id={`aba-${t.key}`}
+            aria-selected={i === active}
+            aria-controls={`painel-${t.key}`}
+            tabIndex={i === active ? 0 : -1}
             onClick={() => setActive(i)}
+            onKeyDown={(e) => onKeyDown(e, i)}
             className={`relative z-10 rounded-full px-5 py-2 text-sm font-semibold transition-colors duration-300 ${
-              i === active ? "text-white" : "text-ink/70 hover:text-ink"
+              // Até o indicador ser medido (HTML do servidor), a própria aba ativa leva o fundo.
+              i === active ? `text-white ${indicator.width === 0 ? "bg-brand" : ""}` : "text-ink/70 hover:text-ink"
             }`}
           >
             {t.label}
@@ -53,8 +85,11 @@ export function ProductTabs({ tabs }: { tabs: TabPanel[] }) {
         {tabs.map((t, i) => (
           <div
             key={t.key}
-            aria-hidden={i !== active}
-            className="col-start-1 row-start-1 grid items-center gap-10 transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] md:grid-cols-2"
+            role="tabpanel"
+            id={`painel-${t.key}`}
+            aria-labelledby={`aba-${t.key}`}
+            inert={i !== active}
+            className="col-start-1 row-start-1 grid items-center gap-10 transition-all duration-700 ease-out-expo md:grid-cols-2"
             style={{
               opacity: i === active ? 1 : 0,
               transform: i === active ? "none" : `translateY(${i < active ? -20 : 20}px)`,
@@ -87,14 +122,20 @@ function PhoneMock({ panel, active }: { panel: TabPanel; active: boolean }) {
       <div className="relative h-[500px] w-[250px] rounded-[44px] bg-ink p-2.5 shadow-[0_40px_90px_-30px_rgba(46,52,120,0.6)]">
         <div
           className="relative h-full overflow-hidden rounded-[36px]"
-          style={{ background: `linear-gradient(170deg, ${panel.backdrop[0]}, ${panel.backdrop[1]})` }}
+          style={backdropStyle(panel.backdrop)}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar */}
-          <img src={panel.image} alt="" className={`absolute inset-0 size-full object-cover object-top ${active ? "animate-breathe" : ""}`} />
+          <img
+            src={panel.image}
+            alt=""
+            loading={active ? "eager" : "lazy"}
+            decoding="async"
+            className={`absolute inset-0 size-full object-cover object-top ${active ? "animate-breathe" : ""}`}
+          />
           <div className="absolute left-1/2 top-2 h-5 w-20 -translate-x-1/2 rounded-full bg-ink" />
           {panel.overlay === "live" && (
             <>
-              <span className="absolute left-3 top-10 rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold text-white">AO VIVO</span>
+              <span className="absolute left-3 top-10 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">AO VIVO</span>
               <div className="absolute inset-x-3 bottom-24 space-y-1.5 text-[11px]">
                 <p className="w-fit rounded-xl bg-black/45 px-2 py-1 text-white backdrop-blur">Esse sérum serve pra pele oleosa?</p>
                 <p className="w-fit rounded-xl bg-white/90 px-2 py-1">Serve sim! A textura é bem leve.</p>

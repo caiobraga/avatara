@@ -12,6 +12,7 @@ import {
   requestTwinConsent,
   type TwinFootage,
 } from "./heygen";
+import { QuotaError, takeQuota } from "./guard";
 import { appUrl } from "./market";
 import { getBlob, publicUrl } from "./media";
 import { TWIN_CONSENT_TTL_MS, twinFailureMessage, twinPhase } from "./twin-state";
@@ -135,6 +136,12 @@ export async function retryTwin(creatorId: string): Promise<void> {
   if (!c || c.consentStatus !== "accepted") throw new TwinError("O avatar precisa do consentimento aceito antes.");
   if (c.twinStatus && c.twinStatus !== "failed") throw new TwinError("O avatar de vídeo já está a caminho.");
   if (!heygenConfigured()) throw new TwinError("A HeyGen não está configurada.");
+  // Cada gêmeo novo é pago na HeyGen: o mesmo teto diário dos avatares novos.
+  try {
+    await takeQuota("avatar");
+  } catch (err) {
+    throw new TwinError(err instanceof QuotaError ? err.message : "Não deu agora. Tente de novo.");
+  }
   const [last] = await db
     .select()
     .from(creatorConsents)

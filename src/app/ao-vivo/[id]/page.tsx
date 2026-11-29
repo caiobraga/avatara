@@ -2,15 +2,21 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { LiveRoom } from "@/components/live/LiveRoom";
 import { DEFAULT_LOOK } from "@/lib/looks";
-import { anamConfigured } from "@/lib/anam";
-import { getCreator, listProducts } from "@/lib/market";
+import { getCreator, hasLiveVideo, listProducts } from "@/lib/market";
+import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
-import { MARKETPLACE_LABEL } from "@/lib/script";
+import { MARKETPLACE_LABEL } from "@/lib/script-schema";
 
-export const metadata: Metadata = { title: "Sala ao vivo · Avatara" };
+/** Os metadados e a página leem o mesmo criador: uma consulta só por requisição. */
+const loadCreator = cache(getCreator);
+
+export async function generateMetadata({ params }: PageProps<"/ao-vivo/[id]">): Promise<Metadata> {
+  const c = await loadCreator((await params).id);
+  return c?.licenseActive ? { title: `Ao vivo com ${c.name}`, description: c.bio } : { title: "Sala ao vivo" };
+}
 
 export default function LivePage({ params }: PageProps<"/ao-vivo/[id]">) {
   return (
@@ -25,11 +31,11 @@ export default function LivePage({ params }: PageProps<"/ao-vivo/[id]">) {
 async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }) {
   await connection();
   const { id } = await params;
-  const creator = await getCreator(id);
+  const creator = await loadCreator(id);
   if (!creator || !creator.licenseActive) notFound();
   const [products, money] = await Promise.all([listProducts(creator.id), moneyFormatter()]);
   const live = creator.liveAvatar;
-  const first = creator.name.split(" ")[0];
+  const first = firstName(creator.name);
 
   return (
     <div className="space-y-5">
@@ -63,7 +69,7 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
           backdrop: (live?.look ?? DEFAULT_LOOK).backdrop,
           pitch: live?.pitch ?? 1,
           rate: live?.rate ?? 1,
-          realtime: Boolean(anamConfigured() && creator.anamAvatarId && creator.anamVoiceId),
+          realtime: hasLiveVideo(creator),
         }}
         products={products.map((p) => ({
           id: p.id,

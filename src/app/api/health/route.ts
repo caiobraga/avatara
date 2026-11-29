@@ -2,13 +2,22 @@ import { sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { db } from "@/db";
+import { claudeConfigured } from "@/lib/claude";
+import journal from "../../../../drizzle/meta/_journal.json";
+
+/** A última migração que este build conhece (o wrangler grava o nome do arquivo em d1_migrations). */
+const LAST_MIGRATION = journal.entries.at(-1)?.tag ?? "";
 
 /** Saúde do app: banco acessível e quais integrações estão configuradas (sem expor valores). */
 export async function GET() {
   await connection(); // sempre na hora da requisição, nunca no build
   let database = "ok";
   try {
-    await db.run(sql`select 1`);
+    // Banco no ar e com as migrações deste build aplicadas (sem tabela, a consulta falha).
+    const last = await db.get<{ name: string } | undefined>(
+      sql`select name from d1_migrations order by id desc limit 1`,
+    );
+    if (LAST_MIGRATION && !last?.name.startsWith(LAST_MIGRATION)) database = "migração pendente";
   } catch {
     database = "erro";
   }
@@ -16,12 +25,15 @@ export async function GET() {
   const body = {
     database,
     integrations: {
-      anthropic: has("ANTHROPIC_API_KEY") || has("ANTHROPIC_AUTH_TOKEN"),
+      anthropic: claudeConfigured(),
       heygen: has("HEYGEN_API_KEY"),
       abacatepay: has("ABACATEPAY_API_KEY"),
       abacatepayWebhook: has("ABACATEPAY_WEBHOOK_SECRET"),
       anam: has("ANAM_API_KEY"),
       media: has("MEDIA_PUBLIC_URL"),
+      // Sem IP_HASH_SALT, o sal do IP é público e nenhum criador cadastrado consegue aprovar; sem o callback, o vídeo só sai de "gerando" com a página aberta.
+      ipHashSalt: has("IP_HASH_SALT"),
+      heygenCallback: has("HEYGEN_CALLBACK_SECRET"),
     },
     country: getCloudflareContext().cf?.country ?? null,
   };

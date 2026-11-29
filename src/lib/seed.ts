@@ -1,13 +1,11 @@
 import { eq, inArray, and, not } from "drizzle-orm";
 import { db } from "@/db";
 import { creators, products, type LiveAvatarConfig } from "@/db/schema";
-import { anamConfigured, getAvatar, listVoices } from "./anam";
-import { heygenConfigured, listPortugueseVoices } from "./heygen";
+import { anamConfigured, defaultVoice, getAvatar } from "./anam";
+import { defaultHeygenVoice } from "./heygen";
 import { PLACEHOLDER_PORTRAIT } from "./looks";
-import { copyToBlob } from "./media";
+import { copyAvatarMedia } from "./media";
 import { DEMO_CONSENT_VERSION, PERSONAS, type Persona } from "./personas";
-
-export { NICHES } from "./personas";
 
 /**
  * Influenciadores de demonstração. Personas fictícias com rosto e voz realistas
@@ -24,26 +22,10 @@ function avatarIdFor(p: Persona): string {
   return process.env[envKey(p.slug)] || p.anamAvatarId;
 }
 
-async function pickVoices(): Promise<{ F: string | null; M: string | null }> {
-  const fromEnv = { F: process.env.ANAM_VOICE_FEMALE || null, M: process.env.ANAM_VOICE_MALE || null };
-  if (fromEnv.F && fromEnv.M) return fromEnv;
-  const [f, m] = await Promise.all([
-    fromEnv.F ? Promise.resolve([]) : listVoices("female").catch(() => []),
-    fromEnv.M ? Promise.resolve([]) : listVoices("male").catch(() => []),
-  ]);
-  return { F: fromEnv.F ?? f[0]?.id ?? null, M: fromEnv.M ?? m[0]?.id ?? null };
-}
-
 /** Retrato e vídeo parado realistas, copiados para o R2. */
 async function realisticMedia(slug: string, avatarId: string) {
   try {
-    const a = await getAvatar(avatarId);
-    const image = a.portraitImageUrl ?? a.imageUrl;
-    const [imageUrl, idleUrl] = await Promise.all([
-      image ? copyToBlob(`avatars/${slug}-${avatarId}.jpg`, image) : null,
-      a.idleVideoUrl ? copyToBlob(`avatars/${slug}-${avatarId}-idle.mp4`, a.idleVideoUrl) : null,
-    ]);
-    return { imageUrl, idleUrl };
+    return await copyAvatarMedia(slug, await getAvatar(avatarId));
   } catch (err) {
     console.error(JSON.stringify({ event: "seed.anam_media_failed", slug, error: String(err) }));
     return { imageUrl: null, idleUrl: null };
@@ -53,30 +35,39 @@ async function realisticMedia(slug: string, avatarId: string) {
 /** Cria ou atualiza os avatares de demonstração e seus produtos. Seguro rodar várias vezes. */
 export async function seedDemoData(): Promise<void> {
   const anam = anamConfigured();
-  const voices = anam ? await pickVoices() : { F: null, M: null };
-  let heygenVoice: string | null = null;
-  if (heygenConfigured()) {
-    const vs = await listPortugueseVoices().catch(() => []);
-    heygenVoice = vs.find((v) => v.gender?.toLowerCase() === "female")?.id ?? vs[0]?.id ?? null;
-  }
+  const [F, M] = anam ? await Promise.all([defaultVoice("F"), defaultVoice("M")]) : [null, null];
+  const voices = { F, M };
+  // Voz do vídeo HeyGen pelo gênero da persona (o Rafa não pode sair com voz de mulher).
+  const [hF, hM] = await Promise.all([defaultHeygenVoice("F"), defaultHeygenVoice("M")]);
+  const heygenVoices = { F: hF, M: hM };
   const existing = new Map(
     (await db.select().from(creators).where(eq(creators.demo, true))).map((c) => [c.id, c]),
   );
   const now = new Date().toISOString();
 
-  for (const p of PERSONAS) {
+  // A mídia de todas as personas em paralelo, antes do laço. Só baixa de novo se o
+  // rosto mudou ou ainda não foi copiada; realisticMedia já engole o erro, e o
+  // Workers enfileira as conexões acima de 6.
+  const medias = await Promise.all(
+    PERSONAS.map((p) => {
+      const before = existing.get(`demo-${p.slug}`);
+      const avatarId = avatarIdFor(p);
+      const needsMedia =
+        anam && (!before || before.anamAvatarId !== avatarId || before.imageUrl === PLACEHOLDER_PORTRAIT);
+      return needsMedia ? realisticMedia(p.slug, avatarId) : null;
+    }),
+  );
+
+  for (const [idx, p] of PERSONAS.entries()) {
     const id = `demo-${p.slug}`;
     const avatarId = avatarIdFor(p);
     const before = existing.get(id);
-    // Só baixa a mídia de novo se o rosto mudou ou ainda não foi copiada.
-    const needsMedia =
-      anam && (!before || before.anamAvatarId !== avatarId || before.imageUrl === PLACEHOLDER_PORTRAIT);
-    const media = needsMedia ? await realisticMedia(p.slug, avatarId) : null;
-    const voiceId = voices[p.gender];
+    const media = medias[idx];
+    // Uma lista de vozes que falhou agora não apaga a voz que já funcionava.
+    const voiceId = voices[p.gender] ?? before?.anamVoiceId ?? null;
     const realtime = Boolean(anam && voiceId);
 
     const liveAvatar: LiveAvatarConfig = {
-      kind: realtime ? "anam" : "voice",
       gender: p.gender,
       look: p.look,
       pitch: p.pitch,
@@ -93,7 +84,9 @@ export async function seedDemoData(): Promise<void> {
       previewVideoUrl: media?.idleUrl ?? before?.previewVideoUrl ?? null,
       liveAvatar,
       heygenAvatarId: null,
-      heygenVoiceId: heygenVoice,
+      heygenVoiceId: heygenVoices[p.gender] ?? before?.heygenVoiceId ?? null,
+      // O avatar fica gravado mesmo sem voz: assim needsMedia não baixa a mídia de novo a
+      // cada conserto. Quem abre o vídeo ao vivo confere também a voz.
       anamAvatarId: anam ? avatarId : null,
       anamVoiceId: realtime ? voiceId : null,
       priceCents: p.priceCents,
@@ -120,22 +113,48 @@ export async function seedDemoData(): Promise<void> {
     .where(and(eq(creators.demo, true), not(inArray(creators.id, current))));
 }
 
+/** Já conferido neste isolate: as visitas seguintes não consultam o banco. */
+let seededInIsolate = false;
+/** Última tentativa de consertar a mídia ou a voz da Anam (ms). */
+let lastRepair = 0;
+const REPAIR_INTERVAL_MS = 10 * 60_000;
+
 /**
- * Na primeira visita (banco vazio) ou quando a Anam acabou de ser configurada,
- * cria os influenciadores sozinho: o site abre pronto.
+ * Na primeira visita (banco vazio), quando a lista de personas mudou ou quando
+ * falta o vídeo ao vivo da Anam (configurada agora, ou com falha na voz ou na
+ * mídia), cria ou conserta os influenciadores sozinho: o site abre pronto.
+ * A home chama esta função só por homeCreators, que já tem o próprio cache().
+ * Não guardamos uma Promise entre requisições: no Workers, esperar I/O de outra
+ * requisição pode falhar.
  */
 export async function ensureSeeded(): Promise<void> {
+  if (seededInIsolate) return;
   const demos = await db
-    .select({ id: creators.id, anamAvatarId: creators.anamAvatarId, licenseActive: creators.licenseActive })
+    .select({
+      id: creators.id,
+      anamAvatarId: creators.anamAvatarId,
+      anamVoiceId: creators.anamVoiceId,
+      imageUrl: creators.imageUrl,
+      licenseActive: creators.licenseActive,
+    })
     .from(creators)
     .where(eq(creators.demo, true));
   const active = demos.filter((d) => d.licenseActive);
-  const missing = active.length < PERSONAS.length;
-  const needsRealtime = anamConfigured() && active.some((d) => !d.anamAvatarId);
-  if (missing || needsRealtime) await seedDemoData();
-}
+  const want = new Set(PERSONAS.map((p) => `demo-${p.slug}`));
+  const activeIds = new Set(active.map((d) => d.id));
+  const missing = [...want].some((id) => !activeIds.has(id)) || active.some((d) => !want.has(d.id));
+  // Como na rota da sessão, sem avatar ou voz não há vídeo ao vivo; sem retrato real, a vitrine fica genérica.
+  const needsRealtime =
+    anamConfigured() &&
+    active.some((d) => !d.anamAvatarId || !d.anamVoiceId || d.imageUrl === PLACEHOLDER_PORTRAIT);
 
-export async function isEmpty(): Promise<boolean> {
-  const rows = await db.select({ id: creators.id }).from(creators).limit(1);
-  return rows.length === 0;
+  if (!missing && !needsRealtime) {
+    seededInIsolate = true;
+    return;
+  }
+  // Com a Anam fora do ar, o conserto não se repete a cada visita.
+  if (!missing && Date.now() - lastRepair <= REPAIR_INTERVAL_MS) return;
+  lastRepair = Date.now();
+  // A próxima visita confere o banco de novo e só então marca o isolate.
+  await seedDemoData();
 }

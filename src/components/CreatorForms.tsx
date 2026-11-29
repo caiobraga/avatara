@@ -8,7 +8,7 @@ import {
   updateCreatorAction,
   type FormState,
 } from "@/app/actions";
-import { ActionButton } from "@/components/client";
+import { ActionButton, FormError, submitWith } from "@/components/client";
 import type { Creator } from "@/db/schema";
 import { MAX_BLOCKED, MAX_BLOCKED_LENGTH, SUGGESTED_BLOCKED, normalizeBlocked, sameCategory } from "@/lib/blocked";
 
@@ -18,7 +18,7 @@ const field =
 export function CreatorSettings({ creator, price }: { creator: Creator; price: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(updateCreatorAction, null);
   return (
-    <form action={action} className="grid gap-3">
+    <form action={action} onSubmit={submitWith(action)} className="grid gap-3">
       <input type="hidden" name="id" value={creator.id} />
       <label className="grid gap-1 text-sm">
         Preço por vídeo
@@ -47,8 +47,12 @@ export function CreatorSettings({ creator, price }: { creator: Creator; price: s
         <button disabled={pending} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-white disabled:opacity-50">
           {pending ? "Salvando…" : "Salvar"}
         </button>
-        {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
-        {state?.ok && <span className="text-sm text-emerald-700">{state.ok}</span>}
+        <FormError message={state?.error} />
+        {state?.ok && (
+          <span role="status" className="text-sm text-emerald-700">
+            {state.ok}
+          </span>
+        )}
       </div>
       {!creator.demo && <ConsentControls creator={creator} />}
     </form>
@@ -167,11 +171,11 @@ export function CreatorSignup({
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createCreatorAction, null);
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} onSubmit={submitWith(action)} className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">
           Nome de criador
-          <input name="name" required className={field} placeholder="Ex.: Lu Beleza" />
+          <input name="name" required maxLength={60} className={field} placeholder="Ex.: Lu Beleza" />
         </label>
         <label className="grid gap-1 text-sm">
           Nome completo (você vai dizer no vídeo)
@@ -246,7 +250,7 @@ export function CreatorSignup({
         <button disabled={pending} className="rounded-full bg-brand px-6 py-3 font-semibold text-white disabled:opacity-50">
           {pending ? "Criando…" : "Continuar para o vídeo"}
         </button>
-        {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
+        <FormError message={state?.error} />
       </div>
     </form>
   );

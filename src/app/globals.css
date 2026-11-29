@@ -10,8 +10,9 @@
   --background: #f5f8f9;
   --foreground: #16161a;
   --muted: #6b6f7b;
-  --brand-1: #2e8bf5;
-  --brand-2: #5a6cf2;
+  /* As três paradas (#1f6fd6, #4c5ce8, #8257f0) passam de 4,5:1 com texto branco (antes, #2e8bf5 dava 3,4:1 e #5a6cf2 dava 4,3:1). */
+  --brand-1: #1f6fd6;
+  --brand-2: #4c5ce8;
   --brand-3: #8257f0;
   --pearl-1: #f5dffc;
   --pearl-2: #d5c9f4;
@@ -31,10 +32,15 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* Curvas de movimento: viram as classes ease-soft e ease-out-expo e as variáveis de mesmo nome. */
+@theme {
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.2, 0.72, 0.2, 1);
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-inter), "Inter", system-ui, sans-serif;
 }
 
 @utility text-pearl {
@@ -77,10 +83,6 @@ body {
   animation: float-slow 9s ease-in-out infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-float { animation: none; }
-}
-
 @keyframes slide-up {
   from { transform: translateY(16px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
@@ -91,10 +93,6 @@ body {
 }
 
 /* ---------- Movimento (inspirado em plataformas de humanos digitais) ---------- */
-:root {
-  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-soft: cubic-bezier(0.2, 0.72, 0.2, 1);
-}
 
 /* O hero "respira": zoom lento e contínuo. */
 @keyframes breathe {
@@ -161,6 +159,15 @@ body {
   opacity: 1;
   transform: none;
   filter: none;
+}
+/* Sem JavaScript, o IntersectionObserver não roda: o conteúdo aparece direto. */
+@media (scripting: none) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    transition: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

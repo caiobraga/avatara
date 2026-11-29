@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2c28d0ff-1889-4c08-ae82-03f702af9094",
-  "prevId": "6c026981-8193-42de-bb04-fa745ec0cd75",
+  "id": "14df7f49-e3fb-43bc-95fe-bafdccb2adb2",
+  "prevId": "57775729-b7cf-4343-bdbf-51387c7a705b",
   "tables": {
     "chat_conversations": {
       "name": "chat_conversations",
@@ -576,13 +576,6 @@
         },
         "seller_name": {
           "name": "seller_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "seller_email": {
-          "name": "seller_email",
           "type": "text",
           "primaryKey": false,
           "notNull": true,

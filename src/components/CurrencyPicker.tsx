@@ -1,8 +1,8 @@
 "use client";
 
-import { useTransition } from "react";
+import { useOptimistic, useTransition } from "react";
 import { setCurrencyAction } from "@/app/actions";
-import type { Currency } from "@/lib/currency";
+import { isCurrency, type Currency } from "@/lib/currency";
 
 const LABEL: Record<Currency, string> = {
   BRL: "R$ BRL",
@@ -20,17 +20,34 @@ const LABEL: Record<Currency, string> = {
   CNY: "¥ CNY",
 };
 
-/** Moeda detectada pelo país; a pessoa pode trocar. */
-export function CurrencyPicker({ current, options }: { current: Currency; options: Currency[] }) {
+/**
+ * Moeda detectada pelo país; a pessoa pode trocar. A escolha aparece na hora
+ * (useOptimistic) e o select nunca fica disabled, para não perder o foco do teclado,
+ * nem bloqueia uma nova escolha com outra pendente: o Next.js roda as Server Actions
+ * uma após a outra, então a última escolha é a que fica no cookie.
+ */
+export function CurrencyPicker({ current, options }: { current: Currency; options: readonly Currency[] }) {
   const [pending, start] = useTransition();
+  const [shown, setShown] = useOptimistic(current);
   return (
     <label className="relative inline-flex items-center">
       <span className="sr-only">Moeda</span>
       <select
-        value={current}
-        disabled={pending}
-        onChange={(e) => start(() => setCurrencyAction(e.target.value as Currency))}
-        className="cursor-pointer appearance-none rounded-full bg-transparent py-1.5 pl-3 pr-7 text-sm font-medium outline-none ring-1 ring-current/20 hover:ring-current/40"
+        value={shown}
+        aria-busy={pending}
+        onChange={(e) => {
+          const next = e.target.value;
+          if (!isCurrency(next) || !options.includes(next)) return;
+          start(async () => {
+            setShown(next);
+            try {
+              await setCurrencyAction(next);
+            } catch {
+              // Mantém a moeda atual; o useOptimistic volta sozinho ao fim da transição.
+            }
+          });
+        }}
+        className="cursor-pointer appearance-none rounded-full bg-transparent py-1.5 pl-3 pr-7 text-sm font-medium outline-none ring-1 ring-current/20 hover:ring-current/40 focus-visible:ring-2 focus-visible:ring-current aria-busy:opacity-60"
       >
         {options.map((c) => (
           <option key={c} value={c} className="text-ink">

@@ -2,6 +2,18 @@
 
 import { useActionState } from "react";
 import { createOrderAction, type FormState } from "@/app/actions";
+import { FormError, submitWith } from "@/components/client";
+import type { Marketplace } from "@/db/schema";
+import { firstName } from "@/lib/names";
+
+/** O Record tipado obriga a dar um rótulo a cada marketplace novo do schema. */
+const MARKETPLACE_OPTIONS: Record<Marketplace, string> = {
+  tiktok_shop: "TikTok Shop",
+  shopee: "Shopee",
+  mercado_livre: "Mercado Livre",
+  amazon: "Amazon",
+  outro: "Outra loja",
+};
 
 const field =
   "w-full rounded-xl border border-black/10 bg-stone-50 px-3 py-2.5 outline-none focus:border-brand-2 focus:bg-white";
@@ -17,9 +29,14 @@ export function OrderForm({
   selfUsePrice?: string;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createOrderAction, null);
-  const first = creatorName.split(" ")[0];
+  const first = firstName(creatorName);
   return (
-    <form action={action} className="grid gap-3 sm:grid-cols-2">
+    <form
+      // O onSubmit evita o reset; o action é só para o envio antes da hidratação (ver submitWith).
+      action={action}
+      onSubmit={submitWith(action)}
+      className="grid gap-3 sm:grid-cols-2"
+    >
       <input type="hidden" name="creatorId" value={creatorId} />
       {selfUsePrice ? (
         <>
@@ -33,17 +50,13 @@ export function OrderForm({
         </label>
       )}
       <label className="grid gap-1 text-sm">
-        E-mail
-        <input name="sellerEmail" type="email" required className={field} placeholder="voce@loja.com" />
-      </label>
-      <label className="grid gap-1 text-sm">
         Onde o produto é vendido
         <select name="marketplace" className={field} defaultValue="tiktok_shop">
-          <option value="tiktok_shop">TikTok Shop</option>
-          <option value="shopee">Shopee</option>
-          <option value="mercado_livre">Mercado Livre</option>
-          <option value="amazon">Amazon</option>
-          <option value="outro">Outra loja</option>
+          {Object.entries(MARKETPLACE_OPTIONS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </select>
       </label>
       <label className="grid gap-1 text-sm">
@@ -64,6 +77,7 @@ export function OrderForm({
           name="productDetails"
           required
           rows={4}
+          minLength={20}
           maxLength={3000}
           className={field}
           placeholder="Para quem é, o que tem de bom, como usa, diferenciais, frete. A IA só usa o que você escrever aqui."
@@ -81,7 +95,7 @@ export function OrderForm({
               ? `Gerar roteiro e pagar ${selfUsePrice}`
               : "Gerar roteiro e ir para o pagamento"}
         </button>
-        {state?.error && <span className="text-sm text-red-700">{state.error}</span>}
+        <FormError message={state?.error} />
       </div>
     </form>
   );

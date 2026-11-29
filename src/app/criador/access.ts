@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import type { Creator } from "@/db/schema";
+import { safeEqual } from "@/lib/crypto";
+import { serverSecret } from "@/lib/guard";
 
 /**
  * Quem pode mexer num avatar, sem login: ao cadastrar, o navegador recebe um
@@ -11,9 +13,14 @@ import type { Creator } from "@/db/schema";
 const CREATOR_COOKIE = "avatara_criador";
 const MAX_CREATORS = 10;
 
-function creatorToken(id: string): string {
-  const salt = process.env.IP_HASH_SALT || "avatara-dev-salt";
-  return crypto.createHmac("sha256", salt).update(`creator:${id}`).digest("base64url");
+/**
+ * Prova de dono: HMAC do id com o segredo do servidor (o rótulo `creator:`
+ * separa este uso do hash de IP). Sem segredo em produção, null: ninguém prova
+ * ser dono de um avatar real, em vez de aceitar um segredo público.
+ */
+function creatorToken(id: string): string | null {
+  const secret = serverSecret();
+  return secret ? crypto.createHmac("sha256", secret).update(`creator:${id}`).digest("base64url") : null;
 }
 
 /** Pares "id.token" guardados neste navegador. */
@@ -26,9 +33,11 @@ async function storedCreators(): Promise<string[]> {
 
 /** Só pode ser chamado de uma Server Action ou de um Route Handler. */
 export async function rememberCreator(id: string): Promise<void> {
+  const token = creatorToken(id);
+  if (!token) return;
   const jar = await cookies();
   const others = (await storedCreators()).filter((entry) => !entry.startsWith(`${id}.`));
-  jar.set(CREATOR_COOKIE, [`${id}.${creatorToken(id)}`, ...others].slice(0, MAX_CREATORS).join(","), {
+  jar.set(CREATOR_COOKIE, [`${id}.${token}`, ...others].slice(0, MAX_CREATORS).join(","), {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -42,7 +51,6 @@ export async function canManageCreator(creator: Pick<Creator, "id" | "demo">): P
   if (creator.demo) return true;
   const entry = (await storedCreators()).find((e) => e.startsWith(`${creator.id}.`));
   if (!entry) return false;
-  const given = Buffer.from(entry.slice(creator.id.length + 1));
-  const expected = Buffer.from(creatorToken(creator.id));
-  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+  const expected = creatorToken(creator.id);
+  return expected !== null && safeEqual(entry.slice(creator.id.length + 1), expected);
 }

@@ -1,4 +1,6 @@
+import type { CSSProperties } from "react";
 import type { OrderStatus } from "@/db/schema";
+import { DEFAULT_LOOK } from "@/lib/looks";
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   blocked: "Bloqueado pela revisão",
@@ -38,6 +40,22 @@ export function AiBadge({ className = "" }: { className?: string }) {
   );
 }
 
+/** Pílula "ao vivo" sobre o retrato (vitrine e carrossel). */
+export function LiveBadge({ className = "" }: { className?: string }) {
+  return (
+    <span
+      className={`flex w-fit items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white ${className}`}
+    >
+      <span className="size-1.5 animate-pulse rounded-full bg-white" /> ao vivo
+    </span>
+  );
+}
+
+/** Fundo em gradiente da sala de um avatar (cartões, retratos e telefone de exemplo). */
+export function backdropStyle(b: [string, string]): CSSProperties {
+  return { background: `linear-gradient(170deg, ${b[0]}, ${b[1]})` };
+}
+
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
     <section className={`card-sheen rounded-3xl p-5 shadow-[0_10px_40px_-20px_rgba(46,52,120,0.25)] ring-1 ring-black/5 ${className}`}>
@@ -52,20 +70,19 @@ export function Portrait({
   alt,
   backdrop,
   className = "",
+  loading = "lazy",
 }: {
   src: string;
   alt: string;
   backdrop?: [string, string];
   className?: string;
+  /** "eager" só para o retrato que aparece logo no topo da página. */
+  loading?: "lazy" | "eager";
 }) {
-  const bg = backdrop ?? ["#dbe4ff", "#f3d9fa"];
   return (
-    <div
-      className={`relative overflow-hidden ${className}`}
-      style={{ background: `linear-gradient(170deg, ${bg[0]}, ${bg[1]})` }}
-    >
+    <div className={`relative overflow-hidden ${className}`} style={backdropStyle(backdrop ?? DEFAULT_LOOK.backdrop)}>
       {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar (PNG local ou imagem externa) */}
-      <img src={src} alt={alt} className="absolute inset-0 size-full object-cover object-top" />
+      <img src={src} alt={alt} loading={loading} decoding="async" className="absolute inset-0 size-full object-cover object-top" />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { creatorConsents, creators, orders, type Creator, type CreatorConsent } 
 import { AnamError, anamConfigured, createAvatarFromPhoto, defaultVoice, deleteAvatar } from "./anam";
 import {
   CONSENT_LINK_TTL_MS,
+  CONSENT_VERSION,
   checkConsentTranscript,
   hashConsentToken,
   missingMessage,
@@ -12,7 +13,9 @@ import {
   newConsentToken,
 } from "./consent-check";
 import { PLACEHOLDER_PORTRAIT } from "./looks";
-import { CONSENT_VERSION, newId } from "./market";
+import { QuotaError, takeQuota } from "./guard";
+import { heygenConfigured } from "./heygen";
+import { newId } from "./ids";
 import { copyToBlob, deleteBlobs, keyFromPublicUrl, publicUrl, putBlob } from "./media";
 import { removeTwin, startTwinInBackground } from "./twin";
 
@@ -217,9 +220,11 @@ async function checkAndStore(
     .update(creatorConsents)
     .set({ ...keys, status: "accepted", statusReason: null, transcript: transcript.slice(0, 2000) })
     .where(eq(creatorConsents.id, consent.id));
-  const notice = await activateAvatar(creator, frame);
+  // Cada rosto realista (Anam) e cada gêmeo (HeyGen) é pago: o teto diário de avatares novos vale aqui.
+  const paid = anamConfigured() || heygenConfigured() ? await takeAvatarQuota(creator.id) : false;
+  const notice = await activateAvatar(creator, frame, paid);
   // O mesmo vídeo treina o gêmeo da HeyGen (rosto e voz para os vídeos de produto).
-  startTwinInBackground(creator, video, keys.videoKey);
+  if (paid) startTwinInBackground(creator, video, keys.videoKey);
   return { status: "accepted", creatorId: creator.id, notice };
 }
 
@@ -227,7 +232,20 @@ async function checkAndStore(
  * Consentimento aceito: o quadro do vídeo vira a foto do avatar (e, com a Anam,
  * o rosto realista em tempo real), e o avatar entra na vitrine.
  */
-async function activateAvatar(creator: Creator, frame: Blob): Promise<string | undefined> {
+/** Uma unidade do teto diário de avatares novos (por dia e por IP). Sem cota, só a foto. */
+async function takeAvatarQuota(creatorId: string): Promise<boolean> {
+  try {
+    await takeQuota("avatar");
+    return true;
+  } catch (err) {
+    if (!(err instanceof QuotaError)) {
+      console.error(JSON.stringify({ event: "consent.quota_failed", creatorId, error: String(err) }));
+    }
+    return false;
+  }
+}
+
+async function activateAvatar(creator: Creator, frame: Blob, paid: boolean): Promise<string | undefined> {
   const slug = creator.handle.replace(/^@/, "").toLowerCase();
   const photoKey = await putBlob(`avatars/${slug}-${creator.id}-foto.jpg`, frame, "image/jpeg");
   const photoUrl = photoKey ? publicUrl(photoKey) : null;
@@ -242,7 +260,11 @@ async function activateAvatar(creator: Creator, frame: Blob): Promise<string | u
   };
   let notice: string | undefined;
 
-  if (anamConfigured()) {
+  if (anamConfigured() && !paid) {
+    notice =
+      "O consentimento valeu, mas o limite de avatares realistas de hoje acabou. O avatar usa a foto com voz; " +
+      "no painel dá para fazer o avatar dos vídeos amanhã.";
+  } else if (anamConfigured()) {
     try {
       const avatar = await createAvatarFromPhoto({ displayName: creator.name, photo: frame });
       const voice = await defaultVoice(gender);
@@ -256,7 +278,7 @@ async function activateAvatar(creator: Creator, frame: Blob): Promise<string | u
         anamVoiceId: voice,
         imageUrl: portrait ?? patch.imageUrl,
         previewVideoUrl: idle,
-        liveAvatar: { ...creator.liveAvatar, gender, kind: avatar.id && voice ? "anam" : "voice" },
+        liveAvatar: { ...creator.liveAvatar, gender },
       });
     } catch (err) {
       console.error(JSON.stringify({ event: "consent.avatar_failed", creatorId: creator.id, error: String(err) }));
@@ -323,7 +345,7 @@ export async function revokeConsent(creatorId: string): Promise<void> {
       anamVoiceId: null,
       imageUrl: PLACEHOLDER_PORTRAIT,
       previewVideoUrl: null,
-      liveAvatar: { ...creator.liveAvatar, gender: creator.liveAvatar?.gender ?? "F", kind: "voice" },
+      liveAvatar: { ...creator.liveAvatar, gender: creator.liveAvatar?.gender ?? "F" },
     })
     .where(eq(creators.id, creatorId));
   await db

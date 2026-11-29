@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { CreatorSignup } from "@/components/CreatorForms";
 import { Card } from "@/components/ui";
 import { anamConfigured } from "@/lib/anam";
-import { NICHES } from "@/lib/seed";
+import { NICHES } from "@/lib/personas";
+
+export const metadata: Metadata = { title: "Licencie o seu avatar" };
 
 export default function NewCreatorPage() {
   return (

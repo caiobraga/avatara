@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AiBadge, backdropStyle, LiveBadge } from "@/components/ui";
 
 export interface CoverItem {
   id: string;
@@ -16,36 +17,57 @@ export interface CoverItem {
 
 /**
  * Carrossel em perspectiva: o cartão do centro em destaque, os vizinhos
- * menores, girados e desfocados. Avança sozinho; pausa no mouse ou no toque.
+ * menores, girados e desfocados. Avança sozinho; pausa no mouse, no foco do
+ * teclado ou no toque, e volta a girar 6 s depois do último toque. O botão
+ * de parar (WCAG 2.2.2) segura a rotação até a pessoa mandar continuar.
  */
 export function Coverflow({ items }: { items: CoverItem[] }) {
   const [active, setActive] = useState(0);
-  const [paused, setPaused] = useState(false);
+  // Cada fonte de pausa tem o próprio estado: sair com o mouse não retoma a rotação com o foco ainda dentro.
+  const [hovered, setHovered] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
+  const [touchHold, setTouchHold] = useState(false);
+  const paused = hovered || focusWithin || touchHold;
+  // Parada pelo botão: vence mouse, foco e toque, que só mexem em `paused`.
+  const [stopped, setStopped] = useState(false);
   const touchX = useRef<number | null>(null);
+  const resume = useRef<ReturnType<typeof setTimeout>>(undefined);
   const n = items.length;
 
   const go = useCallback((delta: number) => setActive((a) => (a + delta + n) % n), [n]);
 
   useEffect(() => {
-    if (paused || n < 2) return;
+    if (paused || stopped || n < 2) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) return;
     const t = setInterval(() => go(1), 4200);
     return () => clearInterval(t);
-  }, [paused, go, n]);
+  }, [paused, stopped, go, n]);
+
+  useEffect(() => () => clearTimeout(resume.current), []);
 
   if (n === 0) return null;
 
   return (
     <div
       className="relative"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      role="region"
+      aria-roledescription="carrossel"
+      aria-label="Avatares ao vivo"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocusWithin(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithin(false);
+      }}
       onTouchStart={(e) => {
         touchX.current = e.touches[0].clientX;
-        setPaused(true);
+        clearTimeout(resume.current);
+        setTouchHold(true);
       }}
       onTouchEnd={(e) => {
+        clearTimeout(resume.current);
+        resume.current = setTimeout(() => setTouchHold(false), 6000);
         const start = touchX.current;
         touchX.current = null;
         if (start === null) return;
@@ -53,7 +75,10 @@ export function Coverflow({ items }: { items: CoverItem[] }) {
         if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);
       }}
     >
-      <div className="relative mx-auto h-[460px] w-full max-w-5xl [perspective:1400px] sm:h-[520px]">
+      <div
+        className="relative mx-auto h-[460px] w-full max-w-5xl [perspective:1400px] sm:h-[520px]"
+        aria-live={stopped || paused ? "polite" : "off"}
+      >
         {items.map((item, i) => {
           let offset = i - active;
           if (offset > n / 2) offset -= n;
@@ -71,28 +96,25 @@ export function Coverflow({ items }: { items: CoverItem[] }) {
                 filter: abs ? `blur(${abs * 1.5}px) saturate(${1 - abs * 0.2})` : "none",
                 zIndex: 10 - abs,
                 pointerEvents: hidden ? "none" : "auto",
-                transition:
-                  "transform 0.62s cubic-bezier(0.2,0.72,0.2,1), opacity 0.62s cubic-bezier(0.2,0.72,0.2,1), filter 0.45s ease",
+                transition: "transform 0.62s var(--ease-soft), opacity 0.62s var(--ease-soft), filter 0.45s ease",
               }}
             >
               <div
                 className="relative h-full overflow-hidden rounded-[30px] shadow-[0_30px_80px_-30px_rgba(46,52,120,0.55)] ring-1 ring-black/5"
-                style={{ background: `linear-gradient(170deg, ${item.backdrop[0]}, ${item.backdrop[1]})` }}
+                style={backdropStyle(item.backdrop)}
                 onClick={() => offset !== 0 && setActive(i)}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar */}
                 <img
                   src={item.imageUrl}
                   alt={`Avatar de ${item.name}`}
+                  loading={abs <= 1 ? "eager" : "lazy"}
+                  decoding="async"
                   className={`absolute inset-0 size-full object-cover object-top ${offset === 0 ? "animate-breathe" : ""}`}
                 />
                 <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3">
-                  <span className="flex items-center gap-1 rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                    <span className="size-1.5 animate-pulse rounded-full bg-white" /> ao vivo
-                  </span>
-                  <span className="rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur">
-                    ✦ Avatar de IA
-                  </span>
+                  <LiveBadge />
+                  <AiBadge />
                 </div>
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-4 pt-16 text-white">
                   <p className="text-xl font-bold">{item.name}</p>
@@ -133,21 +155,34 @@ export function Coverflow({ items }: { items: CoverItem[] }) {
       <div className="mt-6 flex items-center justify-center gap-4">
         <button
           type="button"
+          onClick={() => setStopped((s) => !s)}
+          aria-label={stopped ? "Continuar a rotação" : "Parar a rotação"}
+          className="grid size-10 place-items-center rounded-full bg-white shadow ring-1 ring-black/5"
+        >
+          {stopped ? "▶" : "❚❚"}
+        </button>
+        <button
+          type="button"
           onClick={() => go(-1)}
           aria-label="Avatar anterior"
           className="grid size-10 place-items-center rounded-full bg-white shadow ring-1 ring-black/5 transition hover:-translate-x-0.5"
         >
           ‹
         </button>
-        <div className="flex gap-1.5">
+        <div className="flex">
           {items.map((item, i) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setActive(i)}
               aria-label={`Ver ${item.name}`}
-              className={`h-1.5 rounded-full transition-all duration-300 ${i === active ? "bg-brand w-7" : "w-1.5 bg-black/20"}`}
-            />
+              aria-current={i === active ? "true" : undefined}
+              className="grid h-6 min-w-6 place-items-center"
+            >
+              <span
+                className={`h-1.5 rounded-full transition-all duration-300 ${i === active ? "bg-brand w-7" : "w-1.5 bg-black/20"}`}
+              />
+            </button>
           ))}
         </div>
         <button

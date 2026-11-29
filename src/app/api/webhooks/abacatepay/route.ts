@@ -1,8 +1,5 @@
 import { verifyWebhook } from "@/lib/abacatepay";
-import { markOrderPaid } from "@/lib/market";
-import { db } from "@/db";
-import { orders } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { markPixPaid } from "@/lib/market";
 
 /**
  * Webhook da AbacatePay. Confere o segredo e a assinatura HMAC do corpo cru
@@ -38,15 +35,12 @@ export async function POST(request: Request) {
 
   const t = event.data?.transparent;
   if (event.event === "transparent.completed" && t?.id) {
-    let orderId = t.metadata?.chargeId;
-    if (!orderId) {
-      const [o] = await db.select({ id: orders.id }).from(orders).where(eq(orders.pixId, t.id));
-      orderId = o?.id;
-    }
-    const changed = orderId
-      ? await markOrderPaid(orderId, typeof t.amount === "number" ? t.amount : undefined)
-      : false;
-    return Response.json({ received: true, matched: Boolean(orderId), changed });
+    const { matched, changed } = await markPixPaid({
+      pixId: t.id,
+      chargeId: t.metadata?.chargeId,
+      amountCents: typeof t.amount === "number" ? t.amount : undefined,
+    });
+    return Response.json({ received: true, matched, changed });
   }
   return Response.json({ received: true, ignored: event.event ?? null });
 }

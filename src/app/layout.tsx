@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Inter } from "next/font/google";
+import Link from "next/link";
 import { Suspense } from "react";
 import { CurrencyPicker } from "@/components/CurrencyPicker";
 import { LogoMark } from "@/components/Logo";
@@ -9,10 +10,26 @@ import { getRegion } from "@/lib/region";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+// font-mono só aparece no código Pix do pedido: não vale pré-carregar em toda página.
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], preload: false });
+
+const PUBLIC_URL = "https://avatara.caiotagb.workers.dev";
+
+/** Base das URLs absolutas do Open Graph; um APP_URL inválido não derruba o site. */
+function siteUrl(): URL {
+  try {
+    return new URL(process.env.APP_URL || PUBLIC_URL);
+  } catch {
+    return new URL(PUBLIC_URL);
+  }
+}
 
 export const metadata: Metadata = {
-  title: "Avatara · avatares de criadores para live commerce",
+  // Base das URLs absolutas da imagem de prévia (opengraph-image.png).
+  metadataBase: siteUrl(),
+  title: { default: "Avatara · avatares de criadores para live commerce", template: "%s · Avatara" },
+  openGraph: { type: "website", locale: "pt_BR", siteName: "Avatara" },
+  twitter: { card: "summary_large_image" },
   description:
     "Marketplace onde criadores licenciam o próprio avatar de IA. O avatar conversa ao vivo, apresenta produtos do TikTok Shop, da Shopee e do Mercado Livre, e o criador recebe por cada uso.",
 };
@@ -47,6 +64,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 Brasil 2026.
               </p>
             </div>
+            <nav aria-label="Rodapé" className="flex gap-4 font-medium text-white/80">
+              <Link href="/#vitrine" className="hover:text-white">
+                Ao vivo
+              </Link>
+              <Link href="/pedidos" className="hover:text-white">
+                Meus pedidos
+              </Link>
+              <Link href="/criador" className="hover:text-white">
+                Sou criador
+              </Link>
+            </nav>
             <div className="space-y-1 text-xs">
               <p>Cobrança em reais por Pix (AbacatePay, Modo Teste). Outras moedas: valor aproximado pelo câmbio do dia.</p>
               <p>Câmbio: ExchangeRate-API (exchangerate-api.com), com reserva no Banco Central Europeu.</p>

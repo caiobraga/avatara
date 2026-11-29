@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
 
 /** Revela o conteúdo quando ele entra na tela (uma vez), com atraso opcional. */
 export function Reveal({
@@ -43,7 +43,11 @@ export function Reveal({
   );
 }
 
-/** Conta de 0 até o valor quando aparece na tela. */
+/**
+ * Conta de 0 até o valor quando aparece na tela. O HTML do servidor já traz o
+ * valor final, que fica visível sem JavaScript e com menos movimento; o leitor
+ * de tela lê o sr-only.
+ */
 export function CountUp({
   to,
   prefix = "",
@@ -63,7 +67,17 @@ export function CountUp({
   locale?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [value, setValue] = useState(0);
+  // Guarda o progresso (0 a 1), não o valor: o número visível sempre vem do `to` e do `fmt` atuais,
+  // então uma troca de moeda nunca mostra o número velho com o símbolo novo.
+  const [progress, setProgress] = useState(1);
+  // Um formatador só, e não um por quadro da animação.
+  const fmt = useMemo(
+    () =>
+      currency
+        ? new Intl.NumberFormat(locale, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 })
+        : new Intl.NumberFormat(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
+    [currency, locale, decimals],
+  );
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -72,12 +86,13 @@ export function CountUp({
       if (!entry.isIntersecting) return;
       io.disconnect();
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (reduce) return setValue(to);
+      if (reduce) return;
+      setProgress(0);
       const start = performance.now();
       const tick = (now: number) => {
         const t = Math.min(1, (now - start) / duration);
         const eased = 1 - Math.pow(1 - t, 4);
-        setValue(to * eased);
+        setProgress(eased);
         if (t < 1) raf = requestAnimationFrame(tick);
       };
       raf = requestAnimationFrame(tick);
@@ -90,16 +105,16 @@ export function CountUp({
   }, [to, duration]);
   return (
     <span ref={ref} className="tabular-nums">
-      {prefix}
-      {currency
-        ? new Intl.NumberFormat(locale, {
-            style: "currency",
-            currency,
-            notation: "compact",
-            maximumFractionDigits: 1,
-          }).format(value)
-        : value.toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}
-      {suffix}
+      <span className="sr-only">
+        {prefix}
+        {fmt.format(to)}
+        {suffix}
+      </span>
+      <span aria-hidden>
+        {prefix}
+        {fmt.format(to * progress)}
+        {suffix}
+      </span>
     </span>
   );
 }

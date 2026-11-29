@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -14,8 +15,11 @@ import { selfUsePrice } from "@/lib/self-use";
 import { syncTwin } from "@/lib/twin";
 import { consentLinkExpired } from "@/lib/twin-state";
 import { creatorStats, listAllCreators, listOrders } from "@/lib/market";
+import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
-import { MARKETPLACE_LABEL } from "@/lib/script";
+import { MARKETPLACE_LABEL } from "@/lib/script-schema";
+
+export const metadata: Metadata = { title: "Painel do criador", robots: { index: false } };
 
 export default function CreatorDashboard({ searchParams }: PageProps<"/criador">) {
   return (
@@ -31,7 +35,12 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
   await connection();
   const params = await searchParams;
   const all = await listAllCreators();
-  const found = all.find((c) => c.id === params.id) ?? all[0];
+  // Sem login: só o navegador que cadastrou o avatar aprova e muda a licença (os de demo ficam abertos).
+  const manageable = await Promise.all(all.map((c) => canManageCreator(c)));
+  // A lista mostra só os demos e os avatares deste navegador: criadores reais não aparecem para outros visitantes.
+  const listed = all.filter((c, i) => c.demo || manageable[i]);
+  const index = all.findIndex((c) => c.id === params.id);
+  const found = index >= 0 ? all[index] : listed[0];
 
   if (!found) {
     return (
@@ -44,16 +53,51 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
     );
   }
 
-  // Relê a HeyGen enquanto o gêmeo treina ou espera a confirmação.
-  const creator = await syncTwin(found);
-  const [stats, orders, money, consent, canManage] = await Promise.all([
-    creatorStats(creator.id),
+  const canManage = manageable[all.indexOf(found)];
+  // Relê a HeyGen enquanto o gêmeo treina ou espera a confirmação (só para quem é dono).
+  const creator = canManage ? await syncTwin(found) : found;
+  const nav = (
+    <nav className="flex flex-wrap gap-1 text-sm">
+      {listed.map((c) => (
+        <Link
+          key={c.id}
+          href={`/criador?id=${c.id}`}
+          className={`rounded-full px-3 py-1 ring-1 ring-black/10 ${c.id === creator.id ? "bg-ink text-white" : "bg-white"}`}
+        >
+          {firstName(c.name)}
+        </Link>
+      ))}
+      <Link href="/criador/novo" className="rounded-full px-3 py-1 text-brand-2 ring-1 ring-brand-2/30">
+        + Novo
+      </Link>
+    </nav>
+  );
+
+  // Avatar real de outro navegador (ativo ou pausado): nada de ganhos, pedidos nem retrato.
+  if (!canManage) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="mr-auto">
+            <p className="text-sm text-stone-500">Painel do criador · demo sem login</p>
+            <h1 className="text-2xl font-semibold tracking-tight">{creator.name}</h1>
+          </div>
+          {nav}
+        </div>
+        <Card>
+          <p className="text-stone-600">Este painel é de quem cadastrou o avatar.</p>
+        </Card>
+      </div>
+    );
+  }
+
+  const [orders, money, consent] = await Promise.all([
     listOrders({ creatorId: creator.id }),
     moneyFormatter(),
     latestConsent(creator.id),
-    canManageCreator(creator),
   ]);
-  const canUseOwn = canManage && creator.consentStatus === "accepted" && creator.licenseActive;
+  const stats = creatorStats(orders);
+  const canUseOwn = creator.consentStatus === "accepted" && creator.licenseActive;
   const day = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
   const license =
     creator.consentStatus === "pending"
@@ -76,7 +120,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
             tone: creator.licenseActive ? "" : "text-red-700",
             detail: `consentimento em vídeo em ${day(creator.consentAt)} (termos v${creator.consentVersion})`,
           };
-  // O repasse ao criador é em reais (Pix): mostramos em reais.
+  // O repasse ao criador é em reais (Pix): os valores saem em reais (money.brl).
   const formatBRL = money.brl;
   const toApprove = orders.filter((o) => o.status === "awaiting_creator" && !o.selfUse);
   const history = orders.filter((o) => o.status !== "awaiting_creator" || o.selfUse);
@@ -90,32 +134,19 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
           <p className="text-sm text-stone-500">Painel do criador · demo sem login</p>
           <h1 className="text-2xl font-semibold tracking-tight">{creator.name}</h1>
         </div>
-        <nav className="flex flex-wrap gap-1 text-sm">
-          {all.map((c) => (
-            <Link
-              key={c.id}
-              href={`/criador?id=${c.id}`}
-              className={`rounded-full px-3 py-1 ring-1 ring-black/10 ${c.id === creator.id ? "bg-ink text-white" : "bg-white"}`}
-            >
-              {c.name.split(" ")[0]}
-            </Link>
-          ))}
-          <Link href="/criador/novo" className="rounded-full px-3 py-1 text-brand-2 ring-1 ring-brand-2/30">
-            + Novo
-          </Link>
-        </nav>
+        {nav}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Card>
           <p className="text-sm text-stone-500">Ganho com vídeos entregues</p>
-          <p className="text-2xl font-semibold text-emerald-700">{formatBRL(stats.earnedCents)}</p>
-          <p className="text-xs text-stone-400">{stats.earnedCount} vídeo(s)</p>
+          <p className="text-2xl font-semibold text-emerald-700">{money.brl(stats.earnedCents)}</p>
+          <p className="text-xs text-stone-500">{stats.earnedCount} vídeo(s)</p>
         </Card>
         <Card>
           <p className="text-sm text-stone-500">A receber (pago, em andamento)</p>
-          <p className="text-2xl font-semibold">{formatBRL(stats.pendingCents)}</p>
-          <p className="text-xs text-stone-400">{stats.pendingCount} pedido(s)</p>
+          <p className="text-2xl font-semibold">{money.brl(stats.pendingCents)}</p>
+          <p className="text-xs text-stone-500">{stats.pendingCount} pedido(s)</p>
         </Card>
         <Card>
           <p className="text-sm text-stone-500">Licença</p>
@@ -158,9 +189,11 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
                   <p className="font-semibold">
                     {o.productName} <span className="font-normal text-stone-500">· {MARKETPLACE_LABEL[o.marketplace]}</span>
                   </p>
-                  <span className="text-sm font-semibold text-emerald-700">+{formatBRL(o.creatorShareCents)}</span>
+                  <span className="text-sm font-semibold text-emerald-700">+{money.brl(o.creatorShareCents)}</span>
                 </div>
-                <p className="text-sm text-stone-500">De {o.sellerName} · categoria: {o.script?.categoria}</p>
+                <p className="text-sm text-stone-500">
+                  De {o.sellerName} · categoria: {o.script?.categoria}
+                </p>
                 <blockquote className="border-l-4 border-brand-2/40 pl-3 text-[15px] leading-relaxed">
                   {o.script?.fala}
                 </blockquote>

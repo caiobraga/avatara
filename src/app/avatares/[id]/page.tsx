@@ -1,12 +1,23 @@
+import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { OrderForm } from "@/components/OrderForm";
-import Link from "next/link";
 import { AiBadge, Card, Portrait } from "@/components/ui";
-import { getCreator, splitAmount } from "@/lib/market";
+import { getCreator, hasVideoSource } from "@/lib/market";
+import { platformFeeBps, splitAmount } from "@/lib/money";
+import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
-import { FORBIDDEN_CATEGORIES } from "@/lib/script";
+import { FORBIDDEN_CATEGORIES } from "@/lib/script-schema";
+
+/** Os metadados e a página leem o mesmo criador: uma consulta só por requisição. */
+const loadCreator = cache(getCreator);
+
+export async function generateMetadata({ params }: PageProps<"/avatares/[id]">): Promise<Metadata> {
+  const c = await loadCreator((await params).id);
+  return c?.licenseActive ? { title: `${c.name} (${c.handle})`, description: c.bio } : {};
+}
 
 export default function CreatorPage({ params }: PageProps<"/avatares/[id]">) {
   return (
@@ -21,9 +32,9 @@ export default function CreatorPage({ params }: PageProps<"/avatares/[id]">) {
 async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params"] }) {
   await connection();
   const { id } = await params;
-  const c = await getCreator(id);
+  const c = await loadCreator(id);
   if (!c || !c.licenseActive) notFound();
-  const { creatorShareCents } = splitAmount(c.priceCents);
+  const { creatorShareCents } = splitAmount(c.priceCents, platformFeeBps());
   const money = await moneyFormatter();
 
   return (
@@ -33,12 +44,12 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
           {c.previewVideoUrl ? (
             <video src={c.previewVideoUrl} poster={c.imageUrl} autoPlay muted loop playsInline className="aspect-[3/4] w-full object-cover" />
           ) : (
-            <Portrait src={c.imageUrl} alt={`Avatar de ${c.name}`} backdrop={c.liveAvatar?.look?.backdrop} className="aspect-[3/4] w-full" />
+            <Portrait src={c.imageUrl} alt={`Avatar de ${c.name}`} backdrop={c.liveAvatar?.look?.backdrop} loading="eager" className="aspect-[3/4] w-full" />
           )}
           <AiBadge className="absolute left-3 top-3" />
         </div>
         <Link href={`/ao-vivo/${c.id}`} className="bg-brand block rounded-full py-3 text-center font-semibold text-white">
-          Conversar ao vivo com {c.name.split(" ")[0]}
+          Conversar ao vivo com {firstName(c.name)}
         </Link>
         <Card className="space-y-2 text-sm">
           <p className="font-semibold">Licença do avatar</p>
@@ -81,7 +92,7 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
             {money.converted && (
               <p className="text-xs text-muted">Cobrado em reais: {money.brl(c.priceCents)} por Pix</p>
             )}
-            <p className="text-xs text-stone-500">{money.fmt(creatorShareCents)} vão para {c.name.split(" ")[0]}</p>
+            <p className="text-xs text-stone-500">{money.fmt(creatorShareCents)} vão para {firstName(c.name)}</p>
           </Card>
           <Card className="text-sm">
             <p className="font-semibold">Não divulga</p>
@@ -101,10 +112,17 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
 
         <Card>
           <h2 className="mb-1 text-xl font-semibold">Contratar um vídeo</h2>
-          <p className="mb-4 text-sm text-stone-500">
-            A IA escreve o roteiro agora. Você vê o roteiro antes de pagar.
-          </p>
-          <OrderForm creatorId={c.id} creatorName={c.name} />
+          {hasVideoSource(c) ? (
+            <>
+              <p className="mb-4 text-sm text-stone-500">
+                A IA escreve o roteiro agora. Você vê o roteiro antes de pagar.
+              </p>
+              <OrderForm creatorId={c.id} creatorName={c.name} />
+            </>
+          ) : (
+            // Sem fonte de vídeo, createOrder recusaria o pedido: não pedimos os dados à toa.
+            <p className="text-sm text-stone-500">Este avatar ainda não pode gerar vídeos. Tente de novo mais tarde.</p>
+          )}
         </Card>
       </div>
     </div>

@@ -7,6 +7,9 @@
 
 import crypto from "node:crypto";
 
+/** Versão dos termos que a pessoa aceita no cadastro e lê no vídeo. */
+export const CONSENT_VERSION = "2026-11-28";
+
 /** Validade do link de consentimento (a da HeyGen também é 24 h). */
 export const CONSENT_LINK_TTL_MS = 24 * 60 * 60 * 1000;
 /** Tempo máximo do vídeo, em segundos (a 1,2 Mbit/s, cabe nos 16 MB que a HeyGen aceita direto). */

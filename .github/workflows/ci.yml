@@ -1,0 +1,32 @@
+# Checagens de cada push e pull request: tipos, lint, testes, build e migrações.
+# Sem segredos e sem deploy (o deploy é feito pelo dono do Worker).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Gera os tipos das rotas (PageProps) que o tsc lê de .next/types.
+      - run: pnpm exec next typegen
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      # O build do Next roda sem segredos: nenhuma página fala com as APIs no build.
+      - run: pnpm build
+      # O schema e as migrações não podem divergir: gerar de novo não muda nada em drizzle/.
+      - run: pnpm db:generate && test -z "$(git status --porcelain drizzle/)"
