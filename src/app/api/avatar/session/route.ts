@@ -6,7 +6,7 @@ import { getCreator, hasLiveVideo } from "@/lib/market";
 const Body = z.object({ creatorId: z.string().min(1).max(60) });
 
 /**
- * Abre a sessão do avatar realista: devolve um token de uso único (1 min) para
+ * Abre a sessão do avatar realista: devolve um token de curta duração (2 min) para
  * o navegador. Cada sessão custa minutos da Anam, então há teto por IP e por dia.
  */
 export async function POST(request: Request) {

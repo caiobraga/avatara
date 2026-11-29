@@ -81,8 +81,10 @@ export async function createSessionToken(input: {
       },
       // Vídeo em pé (9:16 aproximado), como numa live de celular.
       sessionOptions: { videoWidth: 768, videoHeight: 1152 },
-      maxSessions: 1,
-      expiresInSeconds: 60,
+      // O SDK tenta abrir a sessão até 3 vezes com o mesmo token.
+      maxSessions: 3,
+      // A Anam aceita de 120 a 3600 s; usamos o mínimo.
+      expiresInSeconds: 120,
     }),
   });
   if (!data.sessionToken) throw new AnamError("A Anam não devolveu o token.");

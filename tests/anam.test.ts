@@ -16,18 +16,29 @@ describe("Anam", () => {
     vi.unstubAllEnvs();
   });
 
-  it("cria o token de sessão curto, de uso único e com o Claude como cérebro", async () => {
+  it("cria o token de sessão curto e com o Claude como cérebro", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ sessionToken: "tok" })));
     await expect(createSessionToken(session)).resolves.toBe("tok");
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe("https://api.anam.ai/v1/auth/session-token");
     expect(init?.method).toBe("POST");
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer test-key");
-    expect(JSON.parse(String(init?.body))).toMatchObject({
+    const body = JSON.parse(String(init?.body));
+    expect(body).toMatchObject({
       personaConfig: { llmId: "CUSTOMER_CLIENT_V1", maxSessionLengthSeconds: 300, avatarId: "av_1", voiceId: "vo_1" },
-      maxSessions: 1,
-      expiresInSeconds: 60,
     });
+  });
+
+  it("respeita os limites documentados da Anam para o token", async () => {
+    // https://anam.ai/docs/api-reference/sessions/create-session-token
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ sessionToken: "tok" })));
+    await createSessionToken(session);
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.expiresInSeconds).toBeGreaterThanOrEqual(120);
+    expect(body.expiresInSeconds).toBeLessThanOrEqual(3600);
+    // O SDK tenta abrir a sessão até 3 vezes com o mesmo token.
+    expect(body.maxSessions).toBeGreaterThanOrEqual(3);
+    expect(body.maxSessions).toBeLessThanOrEqual(100);
   });
 
   it("resposta 429 vira AnamError com o status", async () => {
