@@ -1,7 +1,15 @@
 "use client";
 
 import type { BubbleShape, BubbleSize, Corner } from "@/lib/presentation";
-import { BACKGROUND_COLORS, BACKGROUND_GRADIENTS, isHexColor, type AvatarBackground, type StudioLayout } from "@/lib/studio";
+import {
+  BACKGROUND_COLORS,
+  BACKGROUND_GRADIENTS,
+  BACKGROUND_IMAGES,
+  backgroundImageUrl,
+  isHexColor,
+  type AvatarBackground,
+  type StudioLayout,
+} from "@/lib/studio";
 
 /** Controles de layout do avatar, iguais na gravação e na edição. */
 
@@ -90,6 +98,28 @@ export function BackgroundPicker({ value, onChange }: { value: AvatarBackground;
   return (
     <div className="space-y-1.5">
       <span className="text-sm font-semibold">Fundo do avatar</span>
+      <div className="grid grid-cols-4 gap-1.5">
+        {BACKGROUND_IMAGES.map((b) => {
+          const url = backgroundImageUrl(b.id);
+          const on = value.kind === "image" && value.url === url;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => onChange({ kind: "image", url })}
+              aria-pressed={on}
+              title={b.label}
+              className={`group relative aspect-[4/3] overflow-hidden rounded-xl ring-1 ring-black/10 ${selected(on)}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- miniatura estática */}
+              <img src={backgroundImageUrl(b.id, true)} alt="" loading="lazy" className="size-full object-cover" />
+              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-1 pb-0.5 pt-3 text-left text-[10px] font-medium text-white">
+                {b.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => onChange({ kind: "original" })} className={`${pill(value.kind === "original")}`}>
           Original
@@ -127,8 +157,8 @@ export function BackgroundPicker({ value, onChange }: { value: AvatarBackground;
             onChange={(e) => onChange({ kind: "color", color: e.target.value })}
           />
         </label>
-        <label className={`${pill(value.kind === "image")} cursor-pointer`}>
-          Imagem…
+        <label className={`${pill(value.kind === "image" && value.url.startsWith("blob:"))} cursor-pointer`}>
+          Minha imagem…
           <input type="file" accept="image/*" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
         </label>
       </div>

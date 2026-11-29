@@ -167,6 +167,27 @@ export const BACKGROUND_GRADIENTS: { id: string; label: string; stops: [string, 
   { id: "noite", label: "Noite", stops: ["#0f172a", "#334155"] },
 ];
 
+/** Fundos em foto, como os de uma chamada de vídeo (gerados por IA, em public/studio/fundos). */
+export const BACKGROUND_IMAGES: { id: string; label: string }[] = [
+  { id: "escritorio", label: "Escritório" },
+  { id: "sala", label: "Sala" },
+  { id: "estante", label: "Estante" },
+  { id: "cafe", label: "Café" },
+  { id: "plantas", label: "Plantas" },
+  { id: "podcast", label: "Estúdio" },
+  { id: "cozinha", label: "Cozinha" },
+  { id: "loja", label: "Loja" },
+];
+
+export function backgroundImageUrl(id: string, mini = false): string {
+  return `/studio/fundos/${id}${mini ? "-mini" : ""}.jpg`;
+}
+
+/** Um fundo que pode ser guardado para a próxima visita (uma imagem enviada é local da aba e não volta). */
+export function isPersistentBackground(bg: AvatarBackground): boolean {
+  return bg.kind !== "image" || bg.url.startsWith("/studio/fundos/");
+}
+
 export interface StudioLayout extends BubbleOptions {
   background: AvatarBackground;
   /** Mostra o avatar no vídeo (desligado: só a tela e a voz). */

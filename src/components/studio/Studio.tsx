@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_BUBBLE, formatClock } from "@/lib/presentation";
-import type { StudioLayout } from "@/lib/studio";
+import { isPersistentBackground, type StudioLayout } from "@/lib/studio";
 import { AvatarRenderer } from "./avatar-renderer";
 import { canvasImageUrl, composeFrame, frameOf } from "./compose";
 import { LayoutControls } from "./controls";
@@ -54,8 +54,8 @@ function loadLayout(): StudioLayout {
   try {
     const raw = localStorage.getItem(LAYOUT_KEY);
     const saved = raw ? (JSON.parse(raw) as Partial<StudioLayout>) : {};
-    // Uma imagem de fundo é uma URL local desta aba: não sobrevive a um recarregamento.
-    const background = saved.background?.kind === "image" ? DEFAULT_LAYOUT.background : (saved.background ?? DEFAULT_LAYOUT.background);
+    // Uma imagem enviada é uma URL local desta aba: não sobrevive a um recarregamento (os fundos prontos, sim).
+    const background = saved.background && isPersistentBackground(saved.background) ? saved.background : DEFAULT_LAYOUT.background;
     return { ...DEFAULT_LAYOUT, ...saved, background };
   } catch {
     return DEFAULT_LAYOUT;
