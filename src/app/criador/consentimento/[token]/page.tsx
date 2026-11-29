@@ -73,7 +73,7 @@ async function Consent({ params }: { params: PageProps<"/criador/consentimento/[
         <p className="mt-1 max-w-2xl text-stone-600">
           Só você pode licenciar o seu rosto. Olhando para a câmera, leia a frase de autorização e depois o texto
           abaixo, do seu jeito, entre {CONSENT_MIN_SECONDS} e {CONSENT_MAX_SECONDS} segundos. Com esse vídeo nós fazemos
-          o seu avatar ao vivo e o seu avatar dos vídeos, com a sua voz.
+          o seu avatar ao vivo e o seu avatar dos vídeos, com o seu rosto. A voz é uma voz padrão em português, não a sua.
         </p>
       </div>
       <div className="grid gap-4 md:grid-cols-[1fr_240px]">

@@ -50,7 +50,7 @@ export async function listAllCreators(): Promise<Creator[]> {
 }
 
 /**
- * O avatar realista está pronto: a Anam configurada e o rosto e a voz do criador.
+ * O avatar realista está pronto: a Anam configurada, o rosto do criador e a voz pt-BR padrão escolhida no cadastro.
  * A sala ao vivo abre o vídeo com ele, e os vídeos de produto são gravados com ele
  * (lib/recording.ts). O Claude é só para as perguntas.
  */

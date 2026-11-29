@@ -217,7 +217,7 @@ export function CreatorSignup({
         <p className="max-w-lg text-xs text-muted">
           Na próxima tela, você grava um vídeo curto, de 20 a 75 segundos: lê uma frase com o seu nome e um código, e depois fala
           um pouco, do seu jeito. Com ele nós fazemos o seu avatar ao vivo e o seu avatar dos vídeos de produto, com o
-          seu rosto e a sua voz. Dá para gravar no celular pelo QR code.
+          seu rosto. A voz do avatar é uma voz padrão em português (feminina ou masculina), não a sua. Dá para gravar no celular pelo QR code.
         </p>
         {realistic && (
           <label className="grid max-w-xs gap-1 text-sm">
