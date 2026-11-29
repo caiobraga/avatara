@@ -40,4 +40,7 @@ const nextConfig: NextConfig = {
 export default nextConfig;
 
 // No `next dev`, dá acesso aos bindings locais (D1 e R2 em .wrangler/state).
-initOpenNextCloudflareForDev();
+// O binding AI (Workers AI) é sempre remoto e pede login na Cloudflare. Fora do
+// `next dev` (o `next build` do CI, sem CLOUDFLARE_API_TOKEN), os bindings remotos
+// ficam desligados: nenhuma página fala com a Workers AI no build.
+initOpenNextCloudflareForDev({ remoteBindings: process.env.NODE_ENV === "development" });
