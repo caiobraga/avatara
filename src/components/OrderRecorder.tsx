@@ -21,6 +21,11 @@ const LONG_SILENCE_MS = 2500;
 /** Nível (RMS) abaixo do qual o áudio conta como silêncio. */
 const SILENCE_RMS = 0.01;
 const CONNECT_TIMEOUT_MS = 25_000;
+/**
+ * Menos quadros que isso por segundo: o navegador está segurando o desenho (aba
+ * coberta ou em segundo plano) e o vídeo sairia travado. A gravação para.
+ */
+const MIN_FPS = 8;
 /** Ordem de preferência: MP4 primeiro (TikTok Shop e Shopee preferem), WebM se o navegador só grava WebM. */
 const MIME_TYPES = [
   "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
@@ -114,6 +119,7 @@ export function OrderRecorder({
     let recordingToken: string | null = null;
     let uploaded = false;
     let frame = 0;
+    let fpsCheck: ReturnType<typeof setInterval> | undefined;
     let fail: (err: Error) => void = () => {};
     const failed = new Promise<never>((_, reject) => {
       fail = reject;
@@ -122,6 +128,7 @@ export function OrderRecorder({
 
     const release = () => {
       cancelAnimationFrame(frame);
+      clearInterval(fpsCheck);
       document.removeEventListener("visibilitychange", onHidden);
       window.removeEventListener("pagehide", release);
       if (recorder && recorder.state !== "inactive") recorder.stop();
@@ -205,11 +212,20 @@ export function OrderRecorder({
 
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new RecorderError("Este navegador não grava vídeo.");
+      let drawn = 0;
       const draw = () => {
         drawFrame(ctx, video);
+        drawn++;
         frame = requestAnimationFrame(draw);
       };
       draw();
+      // Confere a fluidez a cada 2 s enquanto grava.
+      let lastDrawn = 0;
+      fpsCheck = setInterval(() => {
+        const fps = (drawn - lastDrawn) / 2;
+        lastDrawn = drawn;
+        if (fps < MIN_FPS) fail(new RecorderError("O vídeo travou. Deixe esta aba aberta e na frente, e tente de novo."));
+      }, 2000);
 
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 2048;
@@ -281,6 +297,7 @@ export function OrderRecorder({
       ]);
 
       finished = true;
+      clearInterval(fpsCheck);
       recorder.stop();
       await stopped;
       cancelAnimationFrame(frame);
