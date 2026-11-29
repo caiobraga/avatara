@@ -106,6 +106,29 @@ export const creatorConsents = sqliteTable(
   (t) => [uniqueIndex("creator_consents_token_unique").on(t.tokenHash), index("creator_consents_creator_idx").on(t.creatorId)],
 );
 
+/**
+ * Visual (roupa) extra do avatar: a pessoa grava alguns segundos de frente, já
+ * com a roupa, e o quadro vira outro avatar realista da Anam com o mesmo rosto.
+ * Apagado junto com a licença.
+ */
+export const creatorOutfits = sqliteTable(
+  "creator_outfits",
+  {
+    id: text("id").primaryKey(),
+    creatorId: text("creator_id")
+      .notNull()
+      .references(() => creators.id),
+    name: text("name").notNull(),
+    anamAvatarId: text("anam_avatar_id").notNull(),
+    imageUrl: text("image_url").notNull(),
+    previewVideoUrl: text("preview_video_url"),
+    /** Chave no R2 do quadro gravado (a foto de origem). */
+    frameKey: text("frame_key"),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [index("creator_outfits_creator_idx").on(t.creatorId)],
+);
+
 export const MARKETPLACES = ["tiktok_shop", "shopee", "mercado_livre", "amazon", "outro"] as const;
 export type Marketplace = (typeof MARKETPLACES)[number];
 
@@ -240,6 +263,7 @@ export const usage = sqliteTable("usage", {
 });
 
 export type Creator = typeof creators.$inferSelect;
+export type CreatorOutfit = typeof creatorOutfits.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;

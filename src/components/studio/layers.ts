@@ -1,0 +1,154 @@
+"use client";
+
+/**
+ * Grava cada camada num arquivo separado (a tela, o avatar, a voz, o som da tela
+ * e a voz que volta da Anam), para a edição poder cortar e refazer o layout
+ * depois. Cada arquivo guarda quando começou, em relação à tela.
+ */
+
+export type LayerName = "screen" | "avatar" | "voice" | "screenAudio" | "avatarAudio";
+
+export interface Layer {
+  blob: Blob;
+  /** Segundos entre o começo da tela e o começo deste arquivo. */
+  offset: number;
+}
+
+export type Take = Partial<Record<LayerName, Layer>> & {
+  /** Duração da gravação, em segundos (pelo relógio da página). */
+  duration: number;
+  screenSize: { width: number; height: number };
+};
+
+const VIDEO_TYPES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
+const AUDIO_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+
+/**
+ * WebM primeiro: a edição pula de um ponto a outro do vídeo, e o WebM do
+ * MediaRecorder aceita isso depois do truque da duração (ver prepareVideo).
+ */
+export function pickLayerType(kind: "video" | "audio"): string | null {
+  return (kind === "video" ? VIDEO_TYPES : AUDIO_TYPES).find((t) => MediaRecorder.isTypeSupported(t)) ?? null;
+}
+
+interface Running {
+  recorder: MediaRecorder;
+  chunks: Blob[];
+  startedAt: number;
+  type: string;
+}
+
+export class LayerRecorder {
+  private running = new Map<LayerName, Running>();
+  private t0 = 0;
+  private stoppedAt = 0;
+
+  /** Começa a gravar uma camada (pode ser chamada depois do start, para a camada que chega atrasada). */
+  add(name: LayerName, tracks: MediaStreamTrack[], kind: "video" | "audio") {
+    if (this.running.has(name) || !tracks.length) return;
+    const type = pickLayerType(kind);
+    if (!type) return;
+    const recorder = new MediaRecorder(new MediaStream(tracks), {
+      mimeType: type,
+      ...(kind === "video" ? { videoBitsPerSecond: name === "screen" ? 5_000_000 : 2_500_000 } : { audioBitsPerSecond: 160_000 }),
+    });
+    const run: Running = { recorder, chunks: [], startedAt: performance.now(), type: type.split(";")[0] };
+    recorder.onstart = () => {
+      run.startedAt = performance.now();
+    };
+    recorder.ondataavailable = (e) => {
+      if (e.data.size) run.chunks.push(e.data);
+    };
+    recorder.start(1000);
+    this.running.set(name, run);
+    if (name === "screen") this.t0 = run.startedAt;
+  }
+
+  has(name: LayerName) {
+    return this.running.has(name);
+  }
+
+  async stop(screenSize: Take["screenSize"]): Promise<Take> {
+    this.stoppedAt = performance.now();
+    const t0 = this.running.get("screen")?.startedAt ?? this.t0;
+    const entries = await Promise.all(
+      [...this.running.entries()].map(
+        ([name, run]) =>
+          new Promise<[LayerName, Layer] | null>((resolve) => {
+            const done = () => {
+              const blob = new Blob(run.chunks, { type: run.type });
+              resolve(blob.size ? [name, { blob, offset: (run.startedAt - t0) / 1000 }] : null);
+            };
+            if (run.recorder.state === "inactive") return done();
+            run.recorder.onstop = done;
+            run.recorder.stop();
+          }),
+      ),
+    );
+    this.running.clear();
+    const take: Take = { duration: Math.max(0, (this.stoppedAt - t0) / 1000), screenSize };
+    for (const e of entries) if (e) take[e[0]] = e[1];
+    return take;
+  }
+
+  cancel() {
+    for (const run of this.running.values()) if (run.recorder.state !== "inactive") run.recorder.stop();
+    this.running.clear();
+  }
+}
+
+/**
+ * Deixa um vídeo do MediaRecorder pronto para pular de um ponto a outro: o WebM
+ * dele não traz a duração, e o Chrome só a calcula depois de um pulo para o fim.
+ */
+export async function prepareVideo(blob: Blob): Promise<HTMLVideoElement> {
+  const v = document.createElement("video");
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = "auto";
+  v.src = URL.createObjectURL(blob);
+  await new Promise<void>((resolve, reject) => {
+    v.onloadedmetadata = () => resolve();
+    v.onerror = () => reject(new Error("Não deu para abrir um pedaço da gravação."));
+  });
+  if (!Number.isFinite(v.duration)) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        v.removeEventListener("durationchange", check);
+        resolve();
+      };
+      const check = () => Number.isFinite(v.duration) && done();
+      v.addEventListener("durationchange", check);
+      v.currentTime = 1e101;
+      setTimeout(done, 4000);
+    });
+  }
+  await seekTo(v, 0);
+  return v;
+}
+
+/** Pula o vídeo para t (segundos) e espera o quadro ficar pronto. */
+export function seekTo(v: HTMLVideoElement, t: number): Promise<void> {
+  const target = Math.max(0, Number.isFinite(v.duration) ? Math.min(t, Math.max(0, v.duration - 0.05)) : t);
+  if (Math.abs(v.currentTime - target) < 0.01 && v.readyState >= 2) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      v.removeEventListener("seeked", done);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, 3000);
+    v.addEventListener("seeked", done);
+    v.currentTime = target;
+  });
+}
+
+/** Lê um arquivo de áudio gravado como AudioBuffer (para tocar no ponto exato e cortar). */
+export async function decodeLayer(ctx: BaseAudioContext, blob: Blob): Promise<AudioBuffer | null> {
+  try {
+    return await ctx.decodeAudioData(await blob.arrayBuffer());
+  } catch (err) {
+    console.warn("não deu para ler um áudio da gravação:", err);
+    return null;
+  }
+}

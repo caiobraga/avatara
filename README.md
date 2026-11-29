@@ -28,12 +28,14 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
 - **Usar o próprio avatar** (plano reduzido): no painel, o criador pede vídeos do avatar dele
   por R$ 19,90 cada (ou o preço dele, se for menor), sem repasse e sem aprovação: o vídeo é gravado logo após o Pix.
 - **Minha área** (`/conta`, no menu): sem login, mostra o que este navegador guardou: os avatares que ele cadastrou (licença, painel e "Gravar apresentação"), um atalho para testar a gravação com um avatar de demonstração e os últimos pedidos.
-- **Gravar uma apresentação com o próprio avatar** (`/criador/gravar?id=…`, pela Minha área ou pelo painel):
-  - a pessoa compartilha a tela (ou uma janela) e o avatar dela aparece no canto, falando o roteiro com a voz da Anam;
-  - tudo sai num único vídeo (MP4 no Chrome e no Edge; WebM onde não houver MP4), feito e baixado no navegador, sem envio ao servidor;
-  - posição, tamanho e formato do avatar, legenda, som da tela e microfone são escolhidos na página;
-  - o avatar fala os trechos sozinho, com pausa, ou um a um quando a pessoa manda (botão, espaço ou controles flutuantes);
-  - uma gravação vai até 5 minutos (o teto da sessão da Anam). Sem a Anam, o avatar entra com a foto e a legenda, sem voz.
+- **Estúdio** (`/criador/gravar?id=…`, pela Minha área ou pelo painel): gravar a tela com a própria voz e o avatar no canto.
+  - "Ligar o avatar e o microfone" abre uma sessão da Anam em *audio passthrough*: o microfone vai como PCM de 16 bits (24 kHz, mono) e o avatar mexe a boca com a voz da pessoa, uns 0,5 s depois. Sem roteiro e sem a voz da Anam;
+  - a tela, o vídeo do avatar, a voz, o som da tela e a voz que volta da Anam são gravados em arquivos separados (`components/studio/layers.ts`);
+  - a edição corta trechos (dividir, cortar, cortar o começo ou o fim), muda posição, tamanho, formato e fundo do avatar, acerta a sincronia da voz com a boca (medida sozinha pela voz que volta da Anam) e os volumes, e exporta um vídeo só (MP4 no Chrome e no Edge; WebM onde não houver MP4). Tudo no navegador, sem envio ao servidor;
+  - o fundo do avatar (cor, degradê, desfocado ou uma imagem) é trocado no navegador: o MediaPipe (selfie segmenter, modelo em `public/studio/`) recorta a pessoa a cada quadro;
+  - **visuais (roupas)**: a pessoa grava 5 s de frente com outra roupa; o Claude confere que o rosto é o mesmo do vídeo de consentimento, e o quadro vira outro avatar da Anam (`lib/outfits.ts`, tabela `creator_outfits`, até 6 por criador). Revogar a licença apaga os visuais também;
+  - uma sessão do avatar vai até 5 minutos (3 no plano gratuito da Anam). Sem a Anam, o avatar entra com a foto;
+  - o modo antigo, com roteiro lido pela voz padrão, continua em `/criador/gravar?id=…&modo=roteiro`.
 - **Preço na moeda local:** o país vem da Cloudflare e o câmbio é o do dia. A cobrança é em reais.
 
 Oito influenciadores de demonstração (personas fictícias) são criados sozinhos na

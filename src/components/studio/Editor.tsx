@@ -1,0 +1,672 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { formatClock, outputSize, pickFormat, recordingFileName } from "@/lib/presentation";
+import {
+  bestLag,
+  editedDuration,
+  editedToSource,
+  envelope,
+  initialSegments,
+  keptSegments,
+  sourceToEdited,
+  splitAt,
+  toggleRemoved,
+  type Segment,
+  type StudioLayout,
+} from "@/lib/studio";
+import { AvatarRenderer, type AvatarSource } from "./avatar-renderer";
+import { canvasImageUrl, composeFrame, frameOf } from "./compose";
+import { WorkerClock } from "@/components/recorder/compositor";
+import { LayoutControls } from "./controls";
+import { decodeLayer, prepareVideo, seekTo, type Take } from "./layers";
+
+/**
+ * Edição da gravação: corta trechos, muda o lugar, o tamanho e o fundo do avatar,
+ * acerta a sincronia da voz com a boca e exporta um vídeo só. As camadas (tela,
+ * avatar, voz, som da tela) continuam separadas até a exportação.
+ *
+ * Tempos: "fonte" é o relógio da gravação (0 = começo da tela); "editado" é a
+ * posição no vídeo depois dos cortes (lib/studio.ts converte um no outro).
+ */
+
+/** Atraso padrão da boca do avatar em relação à voz, quando não dá para medir. */
+const DEFAULT_LAG = 0.5;
+const PREVIEW_WIDTH = 960;
+
+interface Media {
+  screen: HTMLVideoElement;
+  avatar: HTMLVideoElement | null;
+  voice: AudioBuffer | null;
+  screenAudio: AudioBuffer | null;
+}
+
+interface Result {
+  url: string;
+  name: string;
+  size: number;
+}
+
+/** Mede o atraso da boca: compara a voz do microfone com a voz que voltou da Anam. */
+function measureLag(take: Take, voice: AudioBuffer, back: AudioBuffer): number {
+  const frameMs = 10;
+  const a = envelope(voice.getChannelData(0), voice.sampleRate, frameMs);
+  const b = envelope(back.getChannelData(0), back.sampleRate, frameMs);
+  // Alinha as duas no relógio da gravação antes de comparar.
+  const shift = Math.round((((take.avatarAudio?.offset ?? 0) - (take.voice?.offset ?? 0)) * 1000) / frameMs);
+  const early = shift >= 0 ? a.subarray(shift) : a;
+  const late = shift >= 0 ? b : b.subarray(-shift);
+  const limit = Math.min(early.length, late.length, 9000);
+  const lag = bestLag(early.subarray(0, limit), late.subarray(0, limit), 150);
+  return (lag * frameMs) / 1000;
+}
+
+export function Editor(props: {
+  take: Take;
+  posterUrl: string;
+  initialLayout: StudioLayout;
+  onLayout: (l: StudioLayout) => void;
+  onDiscard: () => void;
+}) {
+  const { take } = props;
+  const [media, setMedia] = useState<Media | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [duration, setDuration] = useState(take.duration);
+  const [segments, setSegments] = useState<Segment[]>(() => initialSegments(take.duration));
+  const [layout, setLayoutState] = useState(props.initialLayout);
+  const [lag, setLag] = useState(DEFAULT_LAG);
+  const [measuredLag, setMeasuredLag] = useState<number | null>(null);
+  const [voiceVol, setVoiceVol] = useState(1);
+  const [screenVol, setScreenVol] = useState(0.7);
+  const [t, setT] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [exporting, setExporting] = useState<number | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const audioRef = useRef<AudioContext | null>(null);
+  const rendererRef = useRef<AvatarRenderer | null>(null);
+  const posterRef = useRef<HTMLImageElement | null>(null);
+  const stateRef = useRef({ segments, layout, lag, voiceVol, screenVol, t });
+  const playRef = useRef<{ ctxStart: number; editedStart: number; sources: AudioBufferSourceNode[]; raf: number } | null>(null);
+  const cancelExportRef = useRef(false);
+
+  // Os laços de desenho (requestAnimationFrame, relógio do Worker) leem o estado mais recente daqui.
+  useLayoutEffect(() => {
+    stateRef.current = { segments, layout, lag, voiceVol, screenVol, t };
+  });
+  const total = editedDuration(segments);
+  const setLayout = (l: StudioLayout) => {
+    setLayoutState(l);
+    props.onLayout(l);
+  };
+
+  // Carrega as camadas: vídeos prontos para pular de ponto a ponto, áudios como AudioBuffer.
+  useEffect(() => {
+    let cancelled = false;
+    const ctx = new AudioContext();
+    audioRef.current = ctx;
+    rendererRef.current = new AvatarRenderer();
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      posterRef.current = img;
+    };
+    img.src = canvasImageUrl(props.posterUrl);
+    (async () => {
+      try {
+        const [screen, avatar, voice, screenAudio, back] = await Promise.all([
+          prepareVideo(take.screen!.blob),
+          take.avatar ? prepareVideo(take.avatar.blob).catch(() => null) : null,
+          take.voice ? decodeLayer(ctx, take.voice.blob) : null,
+          take.screenAudio ? decodeLayer(ctx, take.screenAudio.blob) : null,
+          take.avatarAudio ? decodeLayer(ctx, take.avatarAudio.blob) : null,
+        ]);
+        if (cancelled) return;
+        if (voice && back) {
+          const measured = measureLag(take, voice, back);
+          // Uma medida fora do esperado (voz muito baixa, silêncio) não vale: fica o padrão.
+          if (measured >= 0.15 && measured <= 1.4) {
+            setMeasuredLag(measured);
+            setLag(measured);
+          }
+        }
+        // O relógio da página conta um pouco a mais que o vídeo da tela (o gravador demora a soltar o 1º quadro).
+        const real = Number.isFinite(screen.duration) && screen.duration > 0 ? Math.min(take.duration, screen.duration) : take.duration;
+        setDuration(real);
+        setSegments(initialSegments(real));
+        setMedia({ screen, avatar, voice, screenAudio });
+      } catch (err) {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : "Não deu para abrir a gravação.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+      void ctx.close().catch(() => undefined);
+    };
+  }, [take, props.posterUrl]);
+
+  useEffect(
+    () => () => {
+      if (result) URL.revokeObjectURL(result.url);
+    },
+    [result],
+  );
+
+  /** Onde cada vídeo deve estar no tempo de fonte s. */
+  const positions = useCallback(
+    (s: number, currentLag: number) => ({
+      screen: s,
+      // A boca chega atrasada: o vídeo do avatar é adiantado pelo atraso, e a voz fica junto da tela.
+      avatar: s - (take.avatar?.offset ?? 0) + currentLag,
+    }),
+    [take.avatar?.offset],
+  );
+
+  const avatarFrame = useCallback(
+    (m: Media, s: number, currentLag: number): AvatarSource => {
+      const a = m.avatar;
+      const at = positions(s, currentLag).avatar;
+      if (a && a.videoWidth && at >= 0 && at <= (Number.isFinite(a.duration) ? a.duration : Infinity)) return frameOf(a);
+      return frameOf(posterRef.current);
+    },
+    [positions],
+  );
+
+  const draw = useCallback(
+    (ctx: CanvasRenderingContext2D, m: Media, s: number) => {
+      const st = stateRef.current;
+      composeFrame(ctx, frameOf(m.screen), avatarFrame(m, s, st.lag), st.layout, rendererRef.current!);
+    },
+    [avatarFrame],
+  );
+
+  const previewCtx = useCallback(() => {
+    const c = canvasRef.current;
+    if (!c) return null;
+    const size = outputSize(take.screenSize.width, take.screenSize.height, PREVIEW_WIDTH);
+    if (c.width !== size.width || c.height !== size.height) {
+      c.width = size.width;
+      c.height = size.height;
+    }
+    return c.getContext("2d");
+  }, [take.screenSize]);
+
+  /** Mostra o quadro do tempo editado e (parado) espera os vídeos pularem até lá. */
+  const showAt = useCallback(
+    async (edited: number) => {
+      if (!media) return;
+      const st = stateRef.current;
+      const s = editedToSource(st.segments, edited);
+      const pos = positions(s, st.lag);
+      await Promise.all([seekTo(media.screen, pos.screen), media.avatar ? seekTo(media.avatar, Math.max(0, pos.avatar)) : null]);
+      const ctx = previewCtx();
+      if (ctx) draw(ctx, media, s);
+    },
+    [media, positions, previewCtx, draw],
+  );
+
+  // Redesenha o quadro parado quando o layout muda (o recorte do fundo carrega aos poucos: tenta de novo).
+  useEffect(() => {
+    if (!media || playing) return;
+    void showAt(stateRef.current.t);
+    const again = setTimeout(() => void showAt(stateRef.current.t), 1200);
+    return () => clearTimeout(again);
+  }, [media, layout, lag, playing, showAt]);
+
+  /** Agenda os áudios de cada trecho mantido, a partir do tempo editado `from`, em `when` (relógio do AudioContext). */
+  const scheduleAudio = useCallback(
+    (ctx: BaseAudioContext, out: AudioNode, m: Media, from: number, when: number, segs: Segment[], vols: { voice: number; screen: number }) => {
+      const sources: AudioBufferSourceNode[] = [];
+      let edited = 0;
+      for (const k of keptSegments(segs)) {
+        const len = k.end - k.start;
+        const segFrom = Math.max(0, from - edited);
+        if (segFrom < len) {
+          const srcStart = k.start + segFrom;
+          const at = when + (edited + segFrom - from);
+          const dur = len - segFrom;
+          const layers: [AudioBuffer | null, number, number][] = [
+            [m.voice, take.voice?.offset ?? 0, vols.voice],
+            [m.screenAudio, take.screenAudio?.offset ?? 0, vols.screen],
+          ];
+          for (const [buf, offset, vol] of layers) {
+            if (!buf || vol <= 0) continue;
+            let pos = srcStart - offset;
+            let start = at;
+            let d = dur;
+            if (pos < 0) {
+              start -= pos;
+              d += pos;
+              pos = 0;
+            }
+            if (d <= 0 || pos >= buf.duration) continue;
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const g = ctx.createGain();
+            g.gain.value = vol;
+            src.connect(g).connect(out);
+            src.start(Math.max(ctx.currentTime, start), pos, Math.min(d, buf.duration - pos));
+            sources.push(src);
+          }
+        }
+        edited += len;
+      }
+      return sources;
+    },
+    [take.voice?.offset, take.screenAudio?.offset],
+  );
+
+  const pause = useCallback(() => {
+    const p = playRef.current;
+    if (!p) return;
+    cancelAnimationFrame(p.raf);
+    p.sources.forEach((s) => {
+      try {
+        s.stop();
+      } catch {
+        // já parou
+      }
+    });
+    playRef.current = null;
+    media?.screen.pause();
+    media?.avatar?.pause();
+    setPlaying(false);
+  }, [media]);
+
+  const play = useCallback(async () => {
+    const ctx = audioRef.current;
+    if (!media || !ctx || playRef.current) return;
+    await ctx.resume();
+    const st = stateRef.current;
+    const from = st.t >= total - 0.05 ? 0 : st.t;
+    await showAt(from);
+    const ctxStart = ctx.currentTime + 0.08;
+    const sources = scheduleAudio(ctx, ctx.destination, media, from, ctxStart, st.segments, { voice: st.voiceVol, screen: st.screenVol });
+    void media.screen.play().catch(() => undefined);
+    void media.avatar?.play().catch(() => undefined);
+    const p = { ctxStart, editedStart: from, sources, raf: 0 };
+    playRef.current = p;
+    setPlaying(true);
+    let lastUi = 0;
+    const loop = () => {
+      if (playRef.current !== p) return;
+      p.raf = requestAnimationFrame(loop);
+      const cur = stateRef.current;
+      const edited = p.editedStart + Math.max(0, ctx.currentTime - p.ctxStart);
+      if (edited >= editedDuration(cur.segments)) {
+        setT(editedDuration(cur.segments));
+        pause();
+        return;
+      }
+      const s = editedToSource(cur.segments, edited);
+      const pos = positions(s, cur.lag);
+      // Corrige o vídeo que escorregou (ou que precisa pular um corte).
+      if (Math.abs(media.screen.currentTime - pos.screen) > 0.25) media.screen.currentTime = pos.screen;
+      if (media.avatar && pos.avatar >= 0 && Math.abs(media.avatar.currentTime - pos.avatar) > 0.25) media.avatar.currentTime = pos.avatar;
+      const c = previewCtx();
+      if (c) draw(c, media, s);
+      if (performance.now() - lastUi > 120) {
+        lastUi = performance.now();
+        setT(edited);
+      }
+    };
+    p.raf = requestAnimationFrame(loop);
+  }, [media, total, showAt, scheduleAudio, positions, previewCtx, draw, pause]);
+
+  // Mudou corte, volume ou sincronia tocando: recomeça do ponto atual com o que mudou.
+  useEffect(() => {
+    if (!playRef.current) return;
+    pause();
+    void play();
+    // Só quando estes mudam; play/pause mudam junto com media.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [segments, voiceVol, screenVol, lag]);
+
+  const seekEdited = (edited: number) => {
+    const wasPlaying = Boolean(playRef.current);
+    pause();
+    const v = Math.max(0, Math.min(edited, total));
+    stateRef.current.t = v;
+    setT(v);
+    if (wasPlaying) void play();
+    else void showAt(v);
+  };
+
+  // Linha do tempo: em tempo de fonte (os trechos cortados aparecem riscados).
+  const sourceNow = editedToSource(segments, t);
+  const currentIndex = segments.findIndex((s) => sourceNow >= s.start && sourceNow < s.end);
+  const onTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const s = ((e.clientX - rect.left) / rect.width) * duration;
+    seekEdited(sourceToEdited(segments, s));
+  };
+  const split = () => setSegments((segs) => splitAt(segs, sourceNow));
+  const toggleCurrent = () => currentIndex >= 0 && setSegments((segs) => toggleRemoved(segs, currentIndex));
+  const cutBefore = () => {
+    let segs = splitAt(segments, sourceNow);
+    segs = segs.map((s) => (s.end <= sourceNow + 1e-6 ? { ...s, removed: true } : s));
+    setSegments(segs);
+    seekEdited(0);
+  };
+  const cutAfter = () => {
+    let segs = splitAt(segments, sourceNow);
+    segs = segs.map((s) => (s.start >= sourceNow - 1e-6 ? { ...s, removed: true } : s));
+    setSegments(segs);
+  };
+
+  const exportVideo = useCallback(async () => {
+    const ctx = audioRef.current;
+    if (!media || !ctx) return;
+    pause();
+    const format = pickFormat((m) => MediaRecorder.isTypeSupported(m));
+    if (!format) {
+      setExportError("Este navegador não grava em MP4 nem em WebM.");
+      return;
+    }
+    setExportError(null);
+    setResult((r) => {
+      if (r) URL.revokeObjectURL(r.url);
+      return null;
+    });
+    cancelExportRef.current = false;
+    setExporting(0);
+    await ctx.resume();
+
+    const st = { ...stateRef.current };
+    const size = outputSize(take.screenSize.width, take.screenSize.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const c2d = canvas.getContext("2d", { alpha: false })!;
+    const track = canvas.captureStream(0).getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+    const dest = ctx.createMediaStreamDestination();
+    // Silêncio contínuo: sem ele, o MP4 do Chrome espera o primeiro som para começar.
+    const silence = ctx.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(dest);
+    silence.start();
+    const recorder = new MediaRecorder(new MediaStream([track, ...dest.stream.getAudioTracks()]), {
+      mimeType: format.mimeType,
+      videoBitsPerSecond: 6_000_000,
+      audioBitsPerSecond: 160_000,
+    });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+    };
+    const clock = new WorkerClock(33);
+    const kept = keptSegments(st.segments);
+    const totalLen = editedDuration(st.segments);
+    let done = 0;
+    let sources: AudioBufferSourceNode[] = [];
+
+    const frame = (s: number) => {
+      composeFrame(c2d, frameOf(media.screen), avatarFrame(media, s, st.lag), st.layout, rendererRef.current!);
+      track.requestFrame();
+    };
+
+    try {
+      for (const [i, k] of kept.entries()) {
+        if (cancelExportRef.current) break;
+        const len = k.end - k.start;
+        const pos = positions(k.start, st.lag);
+        await Promise.all([seekTo(media.screen, pos.screen), media.avatar ? seekTo(media.avatar, Math.max(0, pos.avatar)) : null]);
+        frame(k.start);
+        const edStart = done;
+        // O vídeo leva alguns décimos para começar a tocar: espera ele andar antes de gravar,
+        // senão o começo de cada trecho sai congelado.
+        void media.screen.play().catch(() => undefined);
+        void media.avatar?.play().catch(() => undefined);
+        const startedFrom = media.screen.currentTime;
+        await new Promise<void>((resolve) => {
+          const t0 = performance.now();
+          const off = clock.onTick(() => {
+            if (media.screen.currentTime > startedFrom + 0.005 || performance.now() - t0 > 2000) {
+              off();
+              resolve();
+            }
+          });
+        });
+        const s0 = Math.max(k.start, media.screen.currentTime);
+        if (i === 0) recorder.start(1000);
+        else recorder.resume();
+        const when = ctx.currentTime;
+        sources = scheduleAudio(ctx, dest, media, 0, when, [{ start: s0, end: k.end, removed: false }], {
+          voice: st.voiceVol,
+          screen: st.screenVol,
+        });
+        await new Promise<void>((resolve) => {
+          const off = clock.onTick(() => {
+            const elapsed = ctx.currentTime - when;
+            // O vídeo da tela manda: o trecho acaba quando ele chega ao fim do trecho (ou ao fim do arquivo).
+            const s = Math.max(s0, media.screen.currentTime);
+            if (cancelExportRef.current || s >= k.end - 0.01 || media.screen.ended || elapsed > len + 1.5) {
+              off();
+              resolve();
+              return;
+            }
+            // Se o vídeo da tela atrasar em relação ao áudio, alcança.
+            if (s0 + elapsed - s > 0.3) media.screen.currentTime = s0 + elapsed;
+            const p = positions(s, st.lag);
+            if (media.avatar && p.avatar >= 0 && Math.abs(media.avatar.currentTime - p.avatar) > 0.2) media.avatar.currentTime = p.avatar;
+            frame(s);
+            setExporting(Math.min(1, (edStart + (s - k.start)) / totalLen));
+          });
+        });
+        media.screen.pause();
+        media.avatar?.pause();
+        if (recorder.state === "recording") recorder.pause();
+        done += len;
+      }
+      const blob = await new Promise<Blob>((resolve) => {
+        recorder.onstop = () => resolve(new Blob(chunks, { type: format.mimeType.split(";")[0] }));
+        if (recorder.state === "inactive") resolve(new Blob(chunks, { type: format.mimeType.split(";")[0] }));
+        else recorder.stop();
+      });
+      if (!cancelExportRef.current && blob.size > 0) {
+        const name = recordingFileName("estudio", new Date(), format.extension);
+        setResult({ url: URL.createObjectURL(blob), name, size: blob.size });
+      }
+    } catch (err) {
+      console.error(err);
+      setExportError("A exportação parou no meio. Tente de novo com esta aba aberta.");
+    } finally {
+      sources.forEach((s) => {
+        try {
+          s.stop();
+        } catch {
+          // já parou
+        }
+      });
+      clock.dispose();
+      silence.stop();
+      track.stop();
+      setExporting(null);
+      void showAt(stateRef.current.t);
+    }
+  }, [media, pause, take.screenSize, avatarFrame, positions, scheduleAudio, showAt]);
+
+  const discard = () => {
+    if (!result && !confirm("Descartar esta gravação? Ela não foi exportada e não volta.")) return;
+    pause();
+    props.onDiscard();
+  };
+
+  if (loadError) {
+    return (
+      <div className="space-y-3 rounded-3xl bg-white p-6 ring-1 ring-black/5">
+        <p className="text-red-800">{loadError}</p>
+        <button type="button" onClick={props.onDiscard} className="rounded-full bg-ink px-5 py-2.5 font-semibold text-white">
+          Gravar de novo
+        </button>
+      </div>
+    );
+  }
+
+  const busy = exporting !== null;
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="space-y-4">
+        <div className="overflow-hidden rounded-3xl bg-ink ring-1 ring-black/10">
+          {media ? (
+            <canvas ref={canvasRef} className="block h-auto w-full" />
+          ) : (
+            <div className="grid aspect-video place-items-center text-sm text-white/80">Abrindo a gravação…</div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => (playing ? pause() : void play())}
+            disabled={!media || busy}
+            className="rounded-full bg-ink px-5 py-2.5 font-semibold text-white disabled:opacity-50"
+          >
+            {playing ? "❚❚ Pausar" : "▶ Tocar"}
+          </button>
+          <span className="font-mono text-sm tabular-nums text-stone-600">
+            {formatClock(t * 1000)} / {formatClock(total * 1000)}
+          </span>
+          <span className="text-xs text-muted">(gravado: {formatClock(duration * 1000)})</span>
+        </div>
+
+        {/* Linha do tempo */}
+        <div className="space-y-2 rounded-3xl bg-white p-4 ring-1 ring-black/5">
+          <div
+            role="slider"
+            aria-label="Linha do tempo"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration)}
+            aria-valuenow={Math.round(sourceNow)}
+            tabIndex={0}
+            onClick={onTimelineClick}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight") seekEdited(t + 1);
+              if (e.key === "ArrowLeft") seekEdited(t - 1);
+            }}
+            className="relative h-12 cursor-pointer overflow-hidden rounded-xl bg-stone-100"
+          >
+            {segments.map((s, i) => (
+              <div
+                key={`${s.start}-${i}`}
+                className={`absolute inset-y-0 border-r-2 border-white ${
+                  s.removed
+                    ? "bg-[repeating-linear-gradient(45deg,#fecaca_0,#fecaca_6px,#fee2e2_6px,#fee2e2_12px)]"
+                    : i === currentIndex
+                      ? "bg-brand-2/35"
+                      : "bg-brand-2/20"
+                }`}
+                style={{ left: `${(s.start / duration) * 100}%`, width: `${((s.end - s.start) / duration) * 100}%` }}
+                title={s.removed ? "Trecho cortado" : "Trecho mantido"}
+              />
+            ))}
+            <div className="absolute inset-y-0 w-0.5 bg-rose-600" style={{ left: `${(sourceNow / duration) * 100}%` }} />
+          </div>
+          <div className="flex flex-wrap gap-2 text-sm">
+            <button type="button" onClick={split} disabled={busy} className="rounded-full bg-white px-3 py-1.5 ring-1 ring-black/10 disabled:opacity-50">
+              ✂ Dividir aqui
+            </button>
+            <button
+              type="button"
+              onClick={toggleCurrent}
+              disabled={busy || currentIndex < 0}
+              className="rounded-full bg-white px-3 py-1.5 ring-1 ring-black/10 disabled:opacity-50"
+            >
+              {segments[currentIndex]?.removed ? "↺ Manter este trecho" : "🗑 Cortar este trecho"}
+            </button>
+            <button type="button" onClick={cutBefore} disabled={busy} className="rounded-full bg-white px-3 py-1.5 ring-1 ring-black/10 disabled:opacity-50">
+              ⇤ Cortar o começo até aqui
+            </button>
+            <button type="button" onClick={cutAfter} disabled={busy} className="rounded-full bg-white px-3 py-1.5 ring-1 ring-black/10 disabled:opacity-50">
+              Cortar daqui até o fim ⇥
+            </button>
+            <button
+              type="button"
+              onClick={() => setSegments(initialSegments(duration))}
+              disabled={busy}
+              className="rounded-full px-3 py-1.5 text-stone-600 disabled:opacity-50"
+            >
+              Desfazer todos os cortes
+            </button>
+          </div>
+          <p className="text-xs text-muted">
+            Clique na linha para ir a um ponto. “Dividir aqui” separa o trecho em dois; depois corte o que não quer. Trechos
+            riscados não entram no vídeo.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void exportVideo()}
+            disabled={!media || busy || total <= 0}
+            className="bg-brand rounded-full px-6 py-3 font-semibold text-white shadow-lg disabled:opacity-50"
+          >
+            {busy ? `Exportando… ${Math.round((exporting ?? 0) * 100)}%` : "⬇ Exportar o vídeo"}
+          </button>
+          {busy && (
+            <button type="button" onClick={() => (cancelExportRef.current = true)} className="rounded-full bg-white px-4 py-2.5 text-sm ring-1 ring-black/10">
+              Cancelar
+            </button>
+          )}
+          {result && (
+            <a href={result.url} download={result.name} className="rounded-full bg-emerald-600 px-6 py-3 font-semibold text-white">
+              ⬇ Baixar ({(result.size / 1024 / 1024).toFixed(1)} MB, {result.name.endsWith("mp4") ? "MP4" : "WebM"})
+            </a>
+          )}
+          <button type="button" onClick={discard} disabled={busy} className="rounded-full px-4 py-2.5 text-sm text-stone-600 disabled:opacity-50">
+            Gravar outro
+          </button>
+        </div>
+        {busy && (
+          <p className="text-xs text-muted">
+            A exportação toca o vídeo editado do começo ao fim ({formatClock(total * 1000)}). Deixe esta aba aberta.
+          </p>
+        )}
+        {exportError && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{exportError}</p>}
+        {result && <video src={result.url} controls playsInline className="w-full rounded-3xl ring-1 ring-black/10" />}
+      </div>
+
+      <div className="space-y-4">
+        <fieldset disabled={busy} className="space-y-4 rounded-3xl bg-white p-4 ring-1 ring-black/5 disabled:opacity-60">
+          <LayoutControls layout={layout} onChange={setLayout} />
+        </fieldset>
+        <fieldset disabled={busy} className="space-y-4 rounded-3xl bg-white p-4 ring-1 ring-black/5 disabled:opacity-60">
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">Sincronia da voz com a boca</span>
+            <input
+              type="range"
+              min={0}
+              max={1.5}
+              step={0.02}
+              value={lag}
+              onChange={(e) => setLag(Number(e.target.value))}
+              className="w-full"
+              disabled={!take.avatar}
+            />
+            <span className="block text-xs text-muted">
+              {take.avatar
+                ? `${lag.toFixed(2).replace(".", ",")} s${measuredLag !== null ? ` (medido: ${measuredLag.toFixed(2).replace(".", ",")} s)` : ""}. Se a boca vier antes da voz, diminua; se vier depois, aumente.`
+                : "Sem vídeo ao vivo do avatar nesta gravação."}
+            </span>
+          </label>
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">Volume da sua voz</span>
+            <input type="range" min={0} max={2} step={0.05} value={voiceVol} onChange={(e) => setVoiceVol(Number(e.target.value))} className="w-full" />
+          </label>
+          {take.screenAudio && (
+            <label className="block space-y-1 text-sm">
+              <span className="font-semibold">Volume do som da tela</span>
+              <input type="range" min={0} max={1.5} step={0.05} value={screenVol} onChange={(e) => setScreenVol(Number(e.target.value))} className="w-full" />
+            </label>
+          )}
+        </fieldset>
+        <p className="rounded-3xl bg-stone-50 p-4 text-xs text-stone-600">
+          A gravação fica só nesta aba até você exportar. Se fechar ou recarregar a página, ela se perde.
+        </p>
+      </div>
+    </div>
+  );
+}

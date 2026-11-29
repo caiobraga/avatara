@@ -91,6 +91,30 @@ export async function createSessionToken(input: {
   return data.sessionToken;
 }
 
+/**
+ * Token de uma sessão em que o avatar mexe a boca com o áudio que o navegador
+ * manda (a voz da própria pessoa, no microfone). Sem LLM e sem voz da Anam.
+ * Docs: https://anam.ai/docs/javascript-sdk/examples/custom-tts
+ */
+export async function createPassthroughSessionToken(input: { avatarId: string }): Promise<string> {
+  const data = await call<{ sessionToken: string }>("/auth/session-token", {
+    method: "POST",
+    body: JSON.stringify({
+      personaConfig: {
+        avatarId: input.avatarId,
+        avatarModel: AVATAR_MODEL,
+        enableAudioPassthrough: true,
+        maxSessionLengthSeconds: MAX_SESSION_SECONDS,
+      },
+      sessionOptions: { videoWidth: 768, videoHeight: 1152 },
+      maxSessions: 3,
+      expiresInSeconds: 120,
+    }),
+  });
+  if (!data.sessionToken) throw new AnamError("A Anam não devolveu o token.");
+  return data.sessionToken;
+}
+
 export interface AnamAvatar {
   id: string;
   displayName: string;

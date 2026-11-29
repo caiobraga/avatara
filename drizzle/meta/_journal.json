@@ -29,6 +29,13 @@
       "when": 1795969370743,
       "tag": "0003_video_gravado_pela_anam",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795976374514,
+      "tag": "0004_visuais_do_avatar",
+      "breakpoints": true
     }
   ]
 }

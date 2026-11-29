@@ -177,9 +177,9 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
                 className="flex items-center justify-between gap-3 rounded-2xl bg-stone-50 p-4 hover:bg-stone-100"
               >
                 <span>
-                  <span className="block text-sm font-medium">Gravar uma apresentação com a minha tela</span>
+                  <span className="block text-sm font-medium">Abrir o estúdio: gravar a tela com a minha voz</span>
                   <span className="block text-xs text-stone-500">
-                    O avatar aparece no canto e fala o seu roteiro enquanto você mostra a tela. Grátis, no navegador.
+                    O avatar fala junto com a sua voz, no canto, enquanto você mostra a tela. Depois, corte e troque o fundo e a roupa. Grátis, no navegador.
                   </span>
                 </span>
                 <span aria-hidden>→</span>

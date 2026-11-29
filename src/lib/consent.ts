@@ -16,6 +16,7 @@ import { PLACEHOLDER_PORTRAIT } from "./looks";
 import { QuotaError, takeQuota } from "./guard";
 import { newId } from "./ids";
 import { copyToBlob, deleteBlobs, keyFromPublicUrl, publicUrl, putBlob } from "./media";
+import { deleteAllOutfits } from "./outfits";
 
 /**
  * Consentimento em vídeo para licenciar o avatar: o cadastro fica "pending" e fora da vitrine até a própria pessoa
@@ -311,6 +312,9 @@ export async function revokeConsent(creatorId: string): Promise<void> {
       );
     }
   }
+
+  // Os visuais extras são outros avatares com o mesmo rosto: saem junto.
+  await deleteAllOutfits(creatorId);
 
   const attempts = await db.select().from(creatorConsents).where(eq(creatorConsents.creatorId, creatorId));
   await deleteBlobs([

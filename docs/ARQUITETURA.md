@@ -85,7 +85,7 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 
 ## Próximos passos
 
-1. **Voz do próprio criador.** A sala ao vivo e os vídeos usam uma voz pt-BR padrão da Anam. A voz clonada (com consentimento gravado) viria do mesmo vídeo de consentimento.
+1. **Voz do próprio criador fora do estúdio.** No estúdio (`/criador/gravar`), o avatar já fala com a voz da própria pessoa, ao vivo, pelo *audio passthrough* da Anam. A sala ao vivo e os vídeos de pedido ainda usam uma voz pt-BR padrão; a voz clonada (com consentimento gravado) viria do mesmo vídeo de consentimento.
 2. **Checagem mais forte do vídeo.** Comparar o rosto com um documento (ou o AWS Rekognition `CompareFaces`), prova de vivacidade contra gravação de tela e deepfake, detecção de sósias e famosos, e uma fila de revisão para os vídeos em `review`.
 3. **Bucket privado para os vídeos de consentimento.** Hoje ficam no mesmo R2, com chave aleatória e sem URL pública salva, mas o bucket tem a URL `r2.dev` ligada. Dado biométrico vai para um bucket só dele, sem acesso público.
 4. **Gravação no servidor.** Hoje o vídeo é gravado na aba de quem abre o pedido. Um navegador sem tela no servidor (ex.: Cloudflare Browser Rendering) gravaria sozinho logo após a aprovação. Antes de vender os vídeos, confirmar nos termos da Anam que gravar a sessão para uso comercial é permitido.
