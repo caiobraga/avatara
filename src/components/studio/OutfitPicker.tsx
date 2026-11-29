@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useDialog } from "@/components/dialog";
 
 /**
  * Visuais do avatar: o principal (do vídeo de consentimento) e os que a pessoa
@@ -29,9 +30,16 @@ export function OutfitPicker(props: {
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const dialog = useDialog();
 
   const remove = async (o: OutfitView) => {
-    if (!confirm(`Apagar o visual "${o.name}"? O avatar dele é apagado e não volta.`)) return;
+    const ok = await dialog.confirm({
+      title: `Apagar o visual "${o.name}"?`,
+      message: "O avatar deste visual é apagado na Anam, com a foto. Não dá para desfazer.",
+      confirmLabel: "Apagar o visual",
+      tone: "danger",
+    });
+    if (!ok) return;
     setDeleting(o.id);
     setError(null);
     try {
@@ -88,6 +96,7 @@ export function OutfitPicker(props: {
         )}
       </div>
       {error && <p className="text-xs text-red-700">{error}</p>}
+      {dialog.element}
       {creating && (
         <OutfitCapture
           creatorId={props.creatorId}

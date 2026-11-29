@@ -19,6 +19,7 @@ import { AvatarRenderer, type AvatarSource } from "./avatar-renderer";
 import { canvasImageUrl, composeFrame, frameOf } from "./compose";
 import { WorkerClock } from "@/components/recorder/compositor";
 import { LayoutControls } from "./controls";
+import { useDialog } from "@/components/dialog";
 import { decodeLayer, prepareVideo, seekTo, type Take } from "./layers";
 
 /**
@@ -91,6 +92,7 @@ export function Editor(props: {
   const stateRef = useRef({ segments, layout, lag, voiceVol, screenVol, t });
   const playRef = useRef<{ ctxStart: number; editedStart: number; sources: AudioBufferSourceNode[]; raf: number } | null>(null);
   const cancelExportRef = useRef(false);
+  const dialog = useDialog();
 
   // Os laços de desenho (requestAnimationFrame, relógio do Worker) leem o estado mais recente daqui.
   useLayoutEffect(() => {
@@ -488,8 +490,19 @@ export function Editor(props: {
     }
   }, [media, pause, take.screenSize, avatarFrame, positions, scheduleAudio, showAt]);
 
-  const discard = () => {
-    if (!result && !confirm("Descartar esta gravação? Ela não foi exportada e não volta.")) return;
+  const discard = async () => {
+    if (
+      !result &&
+      !(await dialog.confirm({
+        title: "Descartar esta gravação?",
+        message: "Ela ainda não foi exportada e fica só nesta aba. Se descartar, não volta.",
+        confirmLabel: "Descartar",
+        cancelLabel: "Continuar editando",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     pause();
     props.onDiscard();
   };
@@ -616,7 +629,7 @@ export function Editor(props: {
               ⬇ Baixar ({(result.size / 1024 / 1024).toFixed(1)} MB, {result.name.endsWith("mp4") ? "MP4" : "WebM"})
             </a>
           )}
-          <button type="button" onClick={discard} disabled={busy} className="rounded-full px-4 py-2.5 text-sm text-stone-600 disabled:opacity-50">
+          <button type="button" onClick={() => void discard()} disabled={busy} className="rounded-full px-4 py-2.5 text-sm text-stone-600 disabled:opacity-50">
             Gravar outro
           </button>
         </div>
@@ -666,6 +679,7 @@ export function Editor(props: {
         <p className="rounded-3xl bg-stone-50 p-4 text-xs text-stone-600">
           A gravação fica só nesta aba até você exportar. Se fechar ou recarregar a página, ela se perde.
         </p>
+        {dialog.element}
       </div>
     </div>
   );

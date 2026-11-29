@@ -80,7 +80,12 @@ function ConsentControls({ creator }: { creator: Creator }) {
         action={revokeConsentAction.bind(null, creator.id)}
         label="Revogar a licença e apagar meu rosto"
         variant="danger"
-        confirmText="Revogar de vez? O seu rosto é apagado e o avatar não volta."
+        confirm={{
+          title: "Revogar a licença de vez?",
+          message: "Apagamos o seu rosto, a foto, o vídeo de consentimento e os visuais, e recusamos os pedidos esperando você. Não dá para desfazer.",
+          confirmLabel: "Revogar e apagar",
+          tone: "danger",
+        }}
       />
     </div>
   );

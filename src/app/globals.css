@@ -186,3 +186,28 @@ body {
     transition: none;
   }
 }
+
+/* Modal de confirmação (components/dialog.tsx): entra subindo um pouco. */
+dialog.dialog-pop[open] {
+  animation: dialog-in 160ms ease-out;
+}
+dialog.dialog-pop[open]::backdrop {
+  animation: backdrop-in 160ms ease-out;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.dialog-pop[open],
+  dialog.dialog-pop[open]::backdrop {
+    animation: none;
+  }
+}
