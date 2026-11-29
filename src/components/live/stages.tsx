@@ -40,8 +40,20 @@ export type VoiceStageProps = StageProps & { gender: "F" | "M"; pitch: number; r
 
 const IDLE_STOP_MS = 90_000;
 
-export function AnamStage(props: StageProps & { onFallback: (reason: string) => void }) {
+export interface AnamStageProps extends StageProps {
+  onFallback: (reason: string) => void;
+  /**
+   * Gravação: a sessão fica aberta com a aba escondida e sem o desligamento por
+   * inatividade (quem grava a tela está em outra janela). Quem usa encerra desmontando o palco.
+   */
+  keepAlive?: boolean;
+  /** O áudio da fala do avatar, para a gravação misturar no vídeo. */
+  onAudioStream?: (stream: MediaStream) => void;
+}
+
+export function AnamStage(props: AnamStageProps) {
   const { creatorId, posterUrl, idleVideoUrl, onReady, onSubtitle, onFallback, onSpeaking } = props;
+  const { keepAlive = false, onAudioStream } = props;
   const videoId = `anam-video-${creatorId}`;
   const [live, setLive] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -58,6 +70,7 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
 
     const touch = () => {
       clearTimeout(idleTimer);
+      if (keepAlive) return;
       idleTimer = setTimeout(() => void stopSession(), IDLE_STOP_MS);
     };
 
@@ -89,6 +102,9 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
         const c = createClient(data.sessionToken, { disableInputAudio: true });
         c.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => {
           if (mine === epoch) setLive(true);
+        });
+        c.addListener(AnamEvent.AUDIO_STREAM_STARTED, (stream) => {
+          if (mine === epoch) onAudioStream?.(stream);
         });
         c.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, (ev) => {
           if (ev.role !== MessageRole.PERSONA) return;
@@ -134,7 +150,7 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
     };
 
     const onHidden = () => {
-      if (document.visibilityState === "hidden") void stopSession();
+      if (!keepAlive && document.visibilityState === "hidden") void stopSession();
     };
     document.addEventListener("visibilitychange", onHidden);
 
@@ -177,7 +193,7 @@ export function AnamStage(props: StageProps & { onFallback: (reason: string) => 
       document.removeEventListener("visibilitychange", onHidden);
       void stopSession();
     };
-  }, [creatorId, videoId, onReady, onSubtitle, onFallback, onSpeaking]);
+  }, [creatorId, videoId, onReady, onSubtitle, onFallback, onSpeaking, keepAlive, onAudioStream]);
 
   return (
     <div className="absolute inset-0">
