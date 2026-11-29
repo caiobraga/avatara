@@ -20,10 +20,13 @@ vídeos. Cada uso é aprovado pelo criador, identificado como IA e pago no Pix.
   - o criador aprova, e a HeyGen gera o vídeo vertical.
 - **Ser criador** (`/criador`): licenciar o avatar com um **vídeo de consentimento**,
   aprovar ou recusar roteiros, ver os ganhos (80% de cada vídeo), pausar e revogar a licença:
-  - como no digital twin da HeyGen, a própria pessoa grava até 30 s lendo o nome, a autorização e um código aleatório;
+  - a própria pessoa grava no navegador, de 20 a 75 s: lê o nome, a autorização e um código aleatório, e depois fala um texto de produto do seu jeito;
   - o link vale uma vez e por 24 h, e abre no celular por QR code;
-  - o Whisper (Workers AI) confere a fala, e uma imagem do vídeo vira o avatar: o rosto é o de quem consentiu;
-  - revogar apaga o rosto (Anam e R2) e recusa os pedidos pendentes.
+  - o Whisper (Workers AI) confere a fala, e uma imagem do vídeo vira o avatar ao vivo (Anam): o rosto é o de quem consentiu;
+  - o mesmo vídeo treina o gêmeo digital da HeyGen, com a voz clonada, para os vídeos de produto; a pessoa confirma no link da HeyGen pelo painel;
+  - revogar apaga o rosto (Anam, HeyGen e R2), a voz clonada e recusa os pedidos pendentes.
+- **Usar o próprio avatar** (plano reduzido): no painel, o criador pede vídeos do avatar dele
+  por R$ 19,90 cada (ou o preço dele, se for menor), sem repasse e sem aprovação: o vídeo sai logo após o Pix.
 - **Preço na moeda local:** o país vem da Cloudflare e o câmbio é o do dia. A cobrança é em reais.
 
 Cinco influenciadores de demonstração (personas fictícias) são criados sozinhos na

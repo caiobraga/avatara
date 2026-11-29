@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+import { canManageCreator, rememberCreator } from "@/app/criador/access";
 import { MARKETPLACES, type Marketplace } from "@/db/schema";
 import { AbacatePayError } from "@/lib/abacatepay";
 import { ConsentError, consentPath, restartConsent, revokeConsent, startConsent } from "@/lib/consent";
@@ -22,6 +23,8 @@ import {
 import { parseBRLToCents } from "@/lib/money";
 import { ScriptConfigError } from "@/lib/script";
 import { NICHES, seedDemoData } from "@/lib/seed";
+import { normalizeBlocked } from "@/lib/blocked";
+import { TwinError, renewTwinConsent, retryTwin } from "@/lib/twin";
 import { rememberOrder } from "@/lib/visitor";
 import { CURRENCIES, type Currency } from "@/lib/currency";
 import { CURRENCY_COOKIE } from "@/lib/region";
@@ -60,9 +63,18 @@ export async function createOrderAction(_prev: FormState, formData: FormData): P
   const url = get("productUrl");
   if (url && !/^https?:\/\//.test(url)) return { error: "O link precisa começar com https://" };
 
+  const selfUse = get("selfUse") === "1";
+  if (selfUse) {
+    const creator = await getCreator(get("creatorId"));
+    if (!creator || !(await canManageCreator(creator))) {
+      return { error: "Só o criador do avatar, no navegador em que se cadastrou, usa o preço reduzido." };
+    }
+  }
+
   let id: string;
   try {
     id = await createOrder({
+      selfUse,
       creatorId: get("creatorId"),
       sellerName: get("sellerName").slice(0, 80),
       sellerEmail: get("sellerEmail").slice(0, 120),
@@ -74,7 +86,12 @@ export async function createOrderAction(_prev: FormState, formData: FormData): P
     });
   } catch (err) {
     console.error(JSON.stringify({ event: "order.create_failed", error: String(err) }));
-    if (err instanceof Error && err.message === "Este avatar não está disponível.") return { error: err.message };
+    if (
+      err instanceof Error &&
+      ["Este avatar não está disponível.", "Este avatar ainda não tem o consentimento aceito."].includes(err.message)
+    ) {
+      return { error: err.message };
+    }
     return { error: errorMessage(err, "Não deu para criar o pedido agora. Tente de novo em instantes.") };
   }
   await rememberOrder(id);
@@ -126,7 +143,6 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
   const price = parseBRLToCents(get("price"));
   const consents = ["consentImage", "consentApproval", "consentLabel"].every((k) => formData.get(k) === "on");
   const gender: "F" | "M" = get("gender") === "M" ? "M" : "F";
-  const lookId = get("heygenAvatarId");
   const fullName = get("fullName").replace(/\s+/g, " ");
 
   if (get("name").length < 2) return { error: "Qual é o seu nome de criador?" };
@@ -152,19 +168,17 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
       imageUrl: PLACEHOLDER_PORTRAIT,
       previewVideoUrl: null,
       liveAvatar: { kind: "voice", gender, look: DEFAULT_LOOK },
-      heygenAvatarId: lookId || null,
-      heygenVoiceId: get("voiceId") || null,
+      // O rosto e a voz dos vídeos vêm do gêmeo digital treinado com o vídeo do criador.
+      heygenAvatarId: null,
+      heygenVoiceId: null,
       anamAvatarId: null,
       anamVoiceId: null,
       priceCents: price,
-      blockedCategories: get("blocked")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 10),
+      blockedCategories: normalizeBlocked(formData.getAll("blocked")),
       autoApprove: false,
     });
     token = await startConsent(c.id, fullName);
+    await rememberCreator(c.id);
   } catch (err) {
     const dup = String(err).includes("UNIQUE");
     return { error: dup ? "Esse @ já está no Avatara." : "Não deu para cadastrar agora. Tente de novo." };
@@ -209,14 +223,34 @@ export async function updateCreatorAction(_prev: FormState, formData: FormData):
     autoApprove: formData.get("autoApprove") === "on",
     // Só volta a ficar ativa com o consentimento em vídeo aceito.
     licenseActive: creator.consentStatus === "accepted" && formData.get("licenseActive") === "on",
-    blockedCategories: String(formData.get("blocked") ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 10),
+    blockedCategories: normalizeBlocked(formData.getAll("blocked")),
   });
   refresh();
   return { ok: "Salvo." };
+}
+
+/** Ações do gêmeo digital: só o navegador que cadastrou o avatar (ou um avatar de demonstração). */
+async function twinAction(creatorId: string, fn: () => Promise<void>, ok: string): Promise<FormState> {
+  const creator = await getCreator(creatorId);
+  if (!creator || !(await canManageCreator(creator))) return { error: "Só o criador deste avatar pode fazer isso." };
+  try {
+    await fn();
+  } catch (err) {
+    console.error(JSON.stringify({ event: "twin.action_failed", creatorId, error: String(err) }));
+    return { error: err instanceof TwinError ? err.message : "Não deu agora. Tente de novo." };
+  }
+  refresh();
+  return { ok };
+}
+
+/** Link novo para confirmar o avatar na HeyGen (o anterior vale 24 h). */
+export async function renewTwinConsentAction(creatorId: string): Promise<FormState> {
+  return twinAction(creatorId, () => renewTwinConsent(creatorId), "Link novo pronto.");
+}
+
+/** Manda de novo o vídeo para a HeyGen depois de uma falha. */
+export async function retryTwinAction(creatorId: string): Promise<FormState> {
+  return twinAction(creatorId, () => retryTwin(creatorId), "Vídeo enviado de novo para a HeyGen.");
 }
 
 /** Recria os avatares de demonstração que faltarem (idempotente). */

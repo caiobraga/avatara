@@ -147,3 +147,92 @@ export async function listPortugueseVoices(): Promise<Voice[]> {
     .filter((v) => !v.status || v.status === "ACTIVE")
     .map((v) => ({ id: v.voice_id, name: v.name, gender: v.gender ?? null, locale: v.locale ?? null }));
 }
+
+/*
+ * Gêmeo digital (digital twin): a HeyGen treina o avatar e clona a voz a partir
+ * do vídeo que o criador gravou no navegador. Só gera vídeo depois que a look
+ * termina o treino e o grupo passa pelo consentimento da própria HeyGen.
+ * Docs: https://developers.heygen.com/docs/avatar-from-video
+ */
+
+/** A HeyGen aceita base64 até 16 MB depois de decodificado. */
+export const TWIN_BASE64_MAX_BYTES = 16_000_000;
+
+export interface TwinCreated {
+  lookId: string;
+  groupId: string;
+  voiceId: string | null;
+}
+
+export type TwinFootage = { kind: "url"; url: string } | { kind: "bytes"; data: Blob };
+
+export async function createDigitalTwin(input: {
+  name: string;
+  footage: TwinFootage;
+  idempotencyKey: string;
+}): Promise<TwinCreated> {
+  const file =
+    input.footage.kind === "url"
+      ? { type: "url", url: input.footage.url }
+      : {
+          type: "base64",
+          media_type: input.footage.data.type.split(";")[0] || "video/webm",
+          data: Buffer.from(await input.footage.data.arrayBuffer()).toString("base64"),
+        };
+  const d = await call<{
+    avatar_item?: { id?: string; default_voice_id?: string | null; group_id?: string };
+    avatar_group?: { id?: string; default_voice_id?: string | null };
+  }>("/v3/avatars", {
+    method: "POST",
+    body: JSON.stringify({ type: "digital_twin", name: input.name.slice(0, 60), file }),
+    headers: { "Idempotency-Key": input.idempotencyKey.replace(/[^A-Za-z0-9_:.-]/g, "_") },
+  });
+  const lookId = d.avatar_item?.id;
+  const groupId = d.avatar_group?.id ?? d.avatar_item?.group_id;
+  if (!lookId || !groupId) throw new HeyGenError("A HeyGen não devolveu o avatar.");
+  return { lookId, groupId, voiceId: d.avatar_item?.default_voice_id ?? d.avatar_group?.default_voice_id ?? null };
+}
+
+/** Link da HeyGen (24 h, uso único) em que a pessoa grava o consentimento pela webcam. */
+export async function requestTwinConsent(groupId: string, rerouteUrl: string | null): Promise<string> {
+  const d = await call<{ url?: string | null }>(`/v3/avatars/${encodeURIComponent(groupId)}/consent`, {
+    method: "POST",
+    body: JSON.stringify(rerouteUrl ? { reroute_url: rerouteUrl } : {}),
+  });
+  if (!d.url) throw new HeyGenError("A HeyGen não devolveu o link de consentimento.");
+  return d.url;
+}
+
+interface HeyGenAvatarError {
+  code?: string;
+  message?: string;
+}
+
+export interface TwinState {
+  /** "processing", "completed" ou "failed". */
+  lookStatus: string;
+  /** "pending", "accepted", "rejected" ou null (ainda não pedido). */
+  consentStatus: string | null;
+  error: string | null;
+}
+
+export async function getTwinState(lookId: string, groupId: string): Promise<TwinState> {
+  const [look, group] = await Promise.all([
+    call<{ status?: string; error?: HeyGenAvatarError | null }>(`/v3/avatars/looks/${encodeURIComponent(lookId)}`),
+    call<{ status?: string; consent_status?: string | null; error?: HeyGenAvatarError | null }>(
+      `/v3/avatars/${encodeURIComponent(groupId)}`,
+    ),
+  ]);
+  const err = look.error ?? group.error;
+  return {
+    lookStatus: look.status ?? "processing",
+    consentStatus: group.consent_status ?? null,
+    error: err ? (err.message ?? err.code ?? null) : null,
+  };
+}
+
+/** Apaga o gêmeo (grupo e looks) e a voz clonada, que a HeyGen guarda à parte. */
+export async function deleteDigitalTwin(groupId: string | null, voiceId: string | null): Promise<void> {
+  if (groupId) await call(`/v3/avatars/${encodeURIComponent(groupId)}`, { method: "DELETE" });
+  if (voiceId) await call(`/v3/models/audio/voices/${encodeURIComponent(voiceId)}`, { method: "DELETE" });
+}

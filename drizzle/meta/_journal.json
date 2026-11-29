@@ -15,6 +15,13 @@
       "when": 1795897397544,
       "tag": "0001_consentimento_em_video",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795898270397,
+      "tag": "0002_gemeo_digital_e_uso_proprio",
+      "breakpoints": true
     }
   ]
 }

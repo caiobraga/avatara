@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import { CreatorSignup } from "@/components/CreatorForms";
 import { Card } from "@/components/ui";
 import { anamConfigured } from "@/lib/anam";
-import { heygenConfigured, listPortugueseVoices, listPublicLooks } from "@/lib/heygen";
 import { NICHES } from "@/lib/seed";
 
 export default function NewCreatorPage() {
@@ -26,15 +25,5 @@ export default function NewCreatorPage() {
 
 async function Form() {
   await connection();
-  const [looks, voices] = heygenConfigured() && !anamConfigured()
-    ? await Promise.all([listPublicLooks(48).catch(() => []), listPortugueseVoices().catch(() => [])])
-    : [[], []];
-  return (
-    <CreatorSignup
-      niches={NICHES}
-      looks={looks.filter((l) => l.previewImageUrl).map((l) => ({ id: l.id, name: l.name, image: l.previewImageUrl! }))}
-      voices={voices}
-      realistic={anamConfigured()}
-    />
-  );
+  return <CreatorSignup niches={NICHES} realistic={anamConfigured()} />;
 }

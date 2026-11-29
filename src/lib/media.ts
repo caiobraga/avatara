@@ -67,3 +67,12 @@ export async function deleteBlobs(keys: (string | null | undefined)[]): Promise<
     console.error(JSON.stringify({ event: "media.delete_failed", keys: list, error: String(err) }));
   }
 }
+
+/** Lê um arquivo do R2 (ou null sem R2 ou sem o arquivo). */
+export async function getBlob(key: string): Promise<Blob | null> {
+  const bucket = getCloudflareContext().env.MEDIA;
+  if (!bucket) return null;
+  const obj = await bucket.get(key);
+  if (!obj) return null;
+  return new Blob([await obj.arrayBuffer()], { type: obj.httpMetadata?.contentType ?? "application/octet-stream" });
+}

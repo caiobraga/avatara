@@ -6,7 +6,7 @@ import QRCode from "qrcode";
 import { ConsentRecorder } from "@/components/ConsentRecorder";
 import { Card } from "@/components/ui";
 import { consentPath, getConsentLink } from "@/lib/consent";
-import { CONSENT_MAX_SECONDS, CONSENT_MIN_SECONDS, consentStatement } from "@/lib/consent-check";
+import { CONSENT_MAX_SECONDS, CONSENT_MIN_SECONDS, consentStatement, twinTalk } from "@/lib/consent-check";
 import { appUrl } from "@/lib/market";
 
 /**
@@ -69,10 +69,11 @@ async function Consent({ params }: { params: PageProps<"/criador/consentimento/[
     <>
       <div>
         <p className="text-sm text-stone-500">Licença do avatar de {creator.name} · passo 2 de 2</p>
-        <h1 className="text-3xl font-semibold tracking-tight">Grave o seu vídeo de consentimento</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">Grave o vídeo do seu avatar</h1>
         <p className="mt-1 max-w-2xl text-stone-600">
-          Só você pode licenciar o seu rosto. Leia a frase em voz alta, olhando para a câmera, em até{" "}
-          {CONSENT_MAX_SECONDS} segundos. Uma imagem desse vídeo vira o seu avatar.
+          Só você pode licenciar o seu rosto. Olhando para a câmera, leia a frase de autorização e depois o texto
+          abaixo, do seu jeito, entre {CONSENT_MIN_SECONDS} e {CONSENT_MAX_SECONDS} segundos. Com esse vídeo nós fazemos
+          o seu avatar ao vivo e o seu avatar dos vídeos, com a sua voz.
         </p>
       </div>
       <div className="grid gap-4 md:grid-cols-[1fr_240px]">
@@ -80,6 +81,7 @@ async function Consent({ params }: { params: PageProps<"/criador/consentimento/[
           <ConsentRecorder
             token={token}
             statement={consentStatement(consent.fullName, consent.code)}
+            talk={twinTalk()}
             maxSeconds={CONSENT_MAX_SECONDS}
             minSeconds={CONSENT_MIN_SECONDS}
           />

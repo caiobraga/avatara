@@ -4,9 +4,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 /**
- * Grava o vídeo de consentimento no navegador (câmera frontal + microfone).
- * Manda três partes: o vídeo (prova), o áudio sozinho (para a transcrição) e
- * um quadro em JPEG (vira a foto do avatar). Nada sai do aparelho antes de a
+ * Grava o vídeo do avatar no navegador (câmera frontal + microfone): primeiro a
+ * frase de consentimento, depois uma fala livre. Manda três partes: o vídeo
+ * (prova do consentimento e treino do gêmeo da HeyGen), o áudio sozinho (para
+ * a transcrição) e um quadro em JPEG (vira a foto do avatar). Nada sai do aparelho antes de a
  * pessoa rever e tocar em "Enviar".
  */
 
@@ -51,11 +52,13 @@ function stopped(rec: MediaRecorder): Promise<void> {
 export function ConsentRecorder({
   token,
   statement,
+  talk,
   maxSeconds,
   minSeconds,
 }: {
   token: string;
   statement: string;
+  talk: string;
   maxSeconds: number;
   minSeconds: number;
 }) {
@@ -213,9 +216,22 @@ export function ConsentRecorder({
 
   return (
     <div className="grid gap-4">
-      <blockquote className="rounded-2xl bg-stone-50 p-4 text-lg leading-relaxed ring-1 ring-black/5">
-        “{statement}”
-      </blockquote>
+      <ol className="grid gap-3">
+        <li className="grid gap-1">
+          <span className="text-xs font-semibold uppercase tracking-wide text-stone-500">1. Leia a autorização</span>
+          <blockquote className="rounded-2xl bg-stone-50 p-4 text-lg leading-relaxed ring-1 ring-black/5">
+            “{statement}”
+          </blockquote>
+        </li>
+        <li className="grid gap-1">
+          <span className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+            2. Continue falando, do seu jeito
+          </span>
+          <blockquote className="rounded-2xl bg-stone-50 p-4 leading-relaxed text-stone-700 ring-1 ring-black/5">
+            {talk}
+          </blockquote>
+        </li>
+      </ol>
 
       {(phase === "camera" || phase === "recording") && (
         <div className="relative overflow-hidden rounded-2xl bg-black">
@@ -273,7 +289,11 @@ export function ConsentRecorder({
             >
               Gravar de novo
             </button>
-            {tooShort && <span className="text-sm text-red-700">Curto demais: leia a frase inteira.</span>}
+            {tooShort && (
+              <span className="text-sm text-red-700">
+                Curto demais: leia a autorização e o texto, pelo menos {minSeconds} segundos.
+              </span>
+            )}
           </>
         )}
         {phase === "sending" && <span className="text-sm text-stone-500">Enviando…</span>}
@@ -289,7 +309,8 @@ export function ConsentRecorder({
 
       {message && <p className={`text-sm ${tone[message.tone]}`}>{message.text}</p>}
       <p className="text-xs text-stone-400">
-        O vídeo fica guardado só como prova do seu consentimento. Se você revogar a licença, ele é apagado.
+        O vídeo fica guardado como prova do seu consentimento e vai para a HeyGen fazer o seu avatar dos vídeos. Se
+        você revogar a licença, apagamos o vídeo, o avatar e a voz.
       </p>
     </div>
   );

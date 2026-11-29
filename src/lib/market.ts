@@ -16,6 +16,7 @@ import { platformFeeBps, QuotaError, takeQuota } from "./guard";
 import { createVideo, getVideo, HeyGenError } from "./heygen";
 import { copyToBlob } from "./media";
 import { splitAmount as splitMoney } from "./money";
+import { selfUsePrice } from "./self-use";
 import { generateScript } from "./script";
 
 /** Regras do marketplace: criadores, pedidos, Pix, aprovação e vídeo. Só no servidor. */
@@ -64,10 +65,20 @@ export async function getCreator(id: string): Promise<Creator | null> {
   return c ?? null;
 }
 
+/** O gêmeo digital nasce depois do vídeo (lib/twin.ts), nunca no cadastro. */
+type TwinField =
+  | "twinStatus"
+  | "twinGroupId"
+  | "twinLookId"
+  | "twinVoiceId"
+  | "twinError"
+  | "twinConsentUrl"
+  | "twinConsentExpiresAt";
+
 export async function createCreator(
   input: Omit<
     Creator,
-    "id" | "createdAt" | "consentAt" | "consentVersion" | "consentStatus" | "licenseActive" | "demo"
+    "id" | "createdAt" | "consentAt" | "consentVersion" | "consentStatus" | "licenseActive" | "demo" | TwinField
   >,
 ): Promise<Creator> {
   // Fica fora da vitrine até o vídeo de consentimento passar (lib/consent.ts).
@@ -139,12 +150,22 @@ export async function createOrder(input: {
   productUrl: string | null;
   productPriceCents: number | null;
   productDetails: string;
+  /** O próprio criador pede (plano reduzido): sem repasse, e o vídeo sai logo após o pagamento. */
+  selfUse?: boolean;
 }): Promise<string> {
   const creator = await getCreator(input.creatorId);
   if (!creator || !creator.licenseActive) throw new Error("Este avatar não está disponível.");
+  const selfUse = input.selfUse === true;
+  if (selfUse && creator.consentStatus !== "accepted") {
+    throw new Error("Este avatar ainda não tem o consentimento aceito.");
+  }
 
   const script = await generateScript({ creator, ...input }, () => takeQuota("script"));
-  const { platformFeeCents, creatorShareCents } = splitAmount(creator.priceCents);
+  const amountCents = selfUse ? selfUsePrice(creator.priceCents) : creator.priceCents;
+  // No uso próprio, tudo fica com a plataforma: o criador não paga um repasse a si mesmo.
+  const { platformFeeCents, creatorShareCents } = selfUse
+    ? { platformFeeCents: amountCents, creatorShareCents: 0 }
+    : splitAmount(amountCents);
 
   const id = newId();
   await db.insert(orders).values({
@@ -153,7 +174,8 @@ export async function createOrder(input: {
     script,
     status: script.bloqueado ? "blocked" : "awaiting_payment",
     statusReason: script.bloqueado ? script.motivo_bloqueio : null,
-    amountCents: creator.priceCents,
+    selfUse,
+    amountCents,
     platformFeeCents,
     creatorShareCents,
   });
@@ -263,7 +285,8 @@ export async function markOrderPaid(orderId: string, paidAmountCents?: number): 
   });
   if (changed) {
     const order = await getOrder(orderId);
-    if (order?.creator.autoApprove) await approveOrder(orderId).catch(() => null);
+    // O criador já aprovou o que ele mesmo pediu.
+    if (order?.selfUse || order?.creator.autoApprove) await approveOrder(orderId).catch(() => null);
   }
   return changed;
 }
@@ -430,7 +453,8 @@ export async function playableVideoUrl(order: Order): Promise<string | null> {
 }
 
 export async function creatorStats(creatorId: string) {
-  const list = await listOrders({ creatorId });
+  // Os vídeos que o criador pediu para si não são ganho nem pedido a aprovar.
+  const list = (await listOrders({ creatorId })).filter((o) => !o.selfUse);
   const sum = (xs: OrderView[]) => xs.reduce((s, o) => s + o.creatorShareCents, 0);
   const earned = list.filter((o) => o.status === "ready");
   const pending = list.filter((o) => o.status === "awaiting_creator" || o.status === "generating");

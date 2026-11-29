@@ -14,6 +14,9 @@ export interface LiveAvatarConfig {
 }
 
 export const CONSENT_STATUSES = ["pending", "accepted", "revoked"] as const;
+/** Gêmeo digital da HeyGen: treinando, esperando o consentimento na HeyGen, pronto ou com falha. */
+export const TWIN_STATUSES = ["training", "consent", "ready", "failed"] as const;
+export type TwinStatus = (typeof TWIN_STATUSES)[number];
 export type ConsentStatus = (typeof CONSENT_STATUSES)[number];
 
 /**
@@ -42,6 +45,15 @@ export const creators = sqliteTable(
     // Anam (sala ao vivo premium): avatar criado a partir da foto do criador.
     anamAvatarId: text("anam_avatar_id"),
     anamVoiceId: text("anam_voice_id"),
+    // HeyGen (vídeos com o rosto e a voz do criador): gêmeo digital treinado com o vídeo gravado no
+    // navegador. heygenAvatarId e heygenVoiceId só recebem a look e a voz quando ele fica pronto.
+    twinStatus: text("twin_status", { enum: TWIN_STATUSES }),
+    twinGroupId: text("twin_group_id"),
+    twinLookId: text("twin_look_id"),
+    twinVoiceId: text("twin_voice_id"),
+    twinError: text("twin_error"),
+    twinConsentUrl: text("twin_consent_url"),
+    twinConsentExpiresAt: text("twin_consent_expires_at"),
     priceCents: integer("price_cents").notNull(),
     /** Categorias que o criador não aceita divulgar, além das proibidas para todos. */
     blockedCategories: text("blocked_categories", { mode: "json" })
@@ -186,6 +198,8 @@ export const orders = sqliteTable(
     pixExpiresAt: text("pix_expires_at"),
     pixAttempts: integer("pix_attempts").notNull().default(0),
     devMode: integer("dev_mode", { mode: "boolean" }),
+    /** O próprio criador pediu um vídeo do avatar dele, no preço reduzido: sem repasse e sem aprovação. */
+    selfUse: integer("self_use", { mode: "boolean" }).notNull().default(false),
     paidAt: text("paid_at"),
     approvedAt: text("approved_at"),
     heygenVideoId: text("heygen_video_id"),

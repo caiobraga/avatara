@@ -10,6 +10,7 @@ import {
 } from "@/app/actions";
 import { ActionButton } from "@/components/client";
 import type { Creator } from "@/db/schema";
+import { MAX_BLOCKED, MAX_BLOCKED_LENGTH, SUGGESTED_BLOCKED, normalizeBlocked, sameCategory } from "@/lib/blocked";
 
 const field =
   "w-full rounded-xl border border-black/10 bg-stone-50 px-3 py-2.5 outline-none focus:border-brand-2 focus:bg-white";
@@ -23,10 +24,7 @@ export function CreatorSettings({ creator, price }: { creator: Creator; price: s
         Preço por vídeo
         <input name="price" defaultValue={price} inputMode="decimal" className={field} />
       </label>
-      <label className="grid gap-1 text-sm">
-        Não divulgo (separe por vírgula)
-        <input name="blocked" defaultValue={creator.blockedCategories.join(", ")} className={field} />
-      </label>
+      <BlockedCategoriesPicker initial={creator.blockedCategories} />
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="autoApprove" defaultChecked={creator.autoApprove} className="mt-1" />
         <span>Pré-aprovar roteiros que passam na revisão (o vídeo sai logo após o pagamento)</span>
@@ -84,26 +82,90 @@ function ConsentControls({ creator }: { creator: Creator }) {
   );
 }
 
-export interface LookOption {
-  id: string;
-  name: string;
-  image: string;
+/**
+ * "Não divulgo": chips para tocar e um campo para outra categoria. Cada
+ * categoria marcada vai num campo `blocked` próprio, sem vírgulas.
+ */
+function BlockedCategoriesPicker({ initial = [] }: { initial?: readonly string[] }) {
+  const [items, setItems] = useState<string[]>(() => normalizeBlocked(initial));
+  const [draft, setDraft] = useState("");
+  const has = (c: string) => items.some((i) => sameCategory(i, c));
+  const full = items.length >= MAX_BLOCKED;
+  const toggle = (c: string) =>
+    setItems(has(c) ? items.filter((i) => !sameCategory(i, c)) : normalizeBlocked([...items, c]));
+  const add = () => {
+    if (draft.trim()) setItems(normalizeBlocked([...items, draft]));
+    setDraft("");
+  };
+  const custom = items.filter((i) => !SUGGESTED_BLOCKED.some((s) => sameCategory(s, i)));
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1 text-sm">Não divulgo</legend>
+      {items.map((i) => (
+        <input key={i} type="hidden" name="blocked" value={i} />
+      ))}
+      <div className="flex flex-wrap gap-2">
+        {[...SUGGESTED_BLOCKED, ...custom].map((c) => {
+          const on = has(c);
+          return (
+            <button
+              type="button"
+              key={c}
+              aria-pressed={on}
+              disabled={!on && full}
+              onClick={() => toggle(c)}
+              className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm ring-1 transition disabled:opacity-40 ${
+                on ? "bg-ink text-white ring-ink" : "bg-white ring-black/10 hover:ring-black/30"
+              }`}
+            >
+              <span aria-hidden>{on ? "✕" : "+"}</span> {c}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex max-w-md gap-2">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+          maxLength={MAX_BLOCKED_LENGTH}
+          disabled={full}
+          aria-label="Outra categoria que você não divulga"
+          placeholder="Outra categoria"
+          className={field}
+        />
+        <button
+          type="button"
+          onClick={add}
+          disabled={full || !draft.trim()}
+          className="shrink-0 rounded-xl bg-white px-4 text-sm font-medium ring-1 ring-black/10 disabled:opacity-40"
+        >
+          Adicionar
+        </button>
+      </div>
+      <p className="text-xs text-muted">
+        {full
+          ? `Você marcou ${MAX_BLOCKED}, o máximo.`
+          : "Toque para marcar. Apostas, armas, tabaco e as outras proibidas já ficam de fora para todos."}
+      </p>
+    </fieldset>
+  );
 }
 
 export function CreatorSignup({
   niches,
-  looks,
-  voices,
   realistic,
 }: {
   niches: readonly string[];
-  looks: LookOption[];
-  voices: { id: string; name: string; gender: string | null }[];
-  /** Anam ligada: a foto do criador vira um avatar realista. */
+  /** Anam ligada: um quadro do vídeo do criador vira o avatar realista ao vivo. */
   realistic: boolean;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createCreatorAction, null);
-  const [look, setLook] = useState<LookOption | null>(null);
   return (
     <form action={action} className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -131,10 +193,6 @@ export function CreatorSignup({
           Preço por vídeo
           <input name="price" required inputMode="decimal" className={field} placeholder="R$ 150,00" />
         </label>
-        <label className="grid gap-1 text-sm">
-          Não divulgo (separe por vírgula)
-          <input name="blocked" className={field} placeholder="Ex.: bebidas alcoólicas, suplementos" />
-        </label>
       </div>
 
       <fieldset className="grid gap-2">
@@ -148,75 +206,31 @@ export function CreatorSignup({
         </div>
       </fieldset>
 
-      {realistic ? (
-        <fieldset className="grid gap-3">
-          <legend className="mb-1 text-sm">Seu avatar realista</legend>
-          <p className="max-w-lg text-xs text-muted">
-            Na próxima tela, você grava um vídeo de até 30 segundos lendo uma frase com o seu nome e um código. Uma
-            imagem desse vídeo vira o seu avatar realista: assim, só você licencia o seu rosto. Dá para gravar no celular
-            pelo QR code.
-          </p>
+      <BlockedCategoriesPicker />
+
+      <fieldset className="grid gap-3">
+        <legend className="mb-1 text-sm">Seu avatar</legend>
+        <p className="max-w-lg text-xs text-muted">
+          Na próxima tela, você grava um vídeo curto, de 20 a 75 segundos: lê uma frase com o seu nome e um código, e depois fala
+          um pouco, do seu jeito. Com ele nós fazemos o seu avatar ao vivo e o seu avatar dos vídeos de produto, com o
+          seu rosto e a sua voz. Dá para gravar no celular pelo QR code.
+        </p>
+        {realistic && (
           <label className="grid max-w-xs gap-1 text-sm">
-            Voz do avatar
+            Voz do avatar ao vivo
             <select name="gender" className={field} defaultValue="F">
               <option value="F">Feminina (pt-BR)</option>
               <option value="M">Masculina (pt-BR)</option>
             </select>
           </label>
-        </fieldset>
-      ) : (
-      <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm">Seu avatar</legend>
-          {looks.length > 0 ? (
-            <>
-              <p className="text-xs text-stone-500">
-                Na demo, escolha um avatar licenciado da HeyGen para os vídeos. Na próxima tela, você grava o vídeo de
-                consentimento, e sem ele o avatar não entra na vitrine.
-              </p>
-              <input type="hidden" name="heygenAvatarId" value={look?.id ?? ""} />
-              <input type="hidden" name="lookImageUrl" value={look?.image ?? ""} />
-              <div className="grid max-h-72 grid-cols-4 gap-2 overflow-y-auto sm:grid-cols-6">
-                {looks.map((l) => (
-                  <button
-                    type="button"
-                    key={l.id}
-                    onClick={() => setLook(l)}
-                    className={`overflow-hidden rounded-xl ring-2 ${look?.id === l.id ? "ring-brand-2" : "ring-transparent"}`}
-                    title={l.name}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element -- prévia externa da HeyGen */}
-                    <img src={l.image} alt={l.name} className="aspect-square w-full object-cover" />
-                  </button>
-                ))}
-              </div>
-              {voices.length > 0 && (
-                <label className="grid gap-1 text-sm">
-                  Voz em português
-                  <select name="voiceId" className={field} defaultValue="">
-                    <option value="">Voz padrão do avatar</option>
-                    {voices.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                        {v.gender ? ` (${v.gender})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </>
-          ) : (
-            <p className="text-xs text-stone-500">
-              Na próxima tela, você grava o vídeo de consentimento. Uma imagem dele vira a foto que a HeyGen anima.
-            </p>
-          )}
-        </fieldset>
-      )}
+        )}
+      </fieldset>
 
       <fieldset className="grid gap-2 rounded-2xl bg-stone-50 p-4 text-sm">
         <legend className="px-1 font-semibold">Termos de licença do avatar (v2026-11-28)</legend>
         <label className="flex items-start gap-2">
           <input type="checkbox" name="consentImage" className="mt-1" />
-          <span>Sou a pessoa que vai aparecer no vídeo de consentimento e autorizo o uso do meu rosto e de uma voz sintética, como avatar de IA, só em lives e vídeos de produto contratados pelo Avatara.</span>
+          <span>Sou a pessoa que vai aparecer no vídeo de consentimento e autorizo o uso do meu rosto e da minha voz, reproduzida por IA, como avatar de IA, só em lives e vídeos de produto contratados pelo Avatara.</span>
         </label>
         <label className="flex items-start gap-2">
           <input type="checkbox" name="consentApproval" className="mt-1" />

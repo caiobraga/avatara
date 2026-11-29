@@ -9,10 +9,13 @@ import crypto from "node:crypto";
 
 /** Validade do link de consentimento (a da HeyGen também é 24 h). */
 export const CONSENT_LINK_TTL_MS = 24 * 60 * 60 * 1000;
-/** Tempo máximo do vídeo, em segundos. */
-export const CONSENT_MAX_SECONDS = 30;
-/** Tempo mínimo: menos que isso não dá para ler o texto inteiro. */
-export const CONSENT_MIN_SECONDS = 4;
+/** Tempo máximo do vídeo, em segundos (a 1,2 Mbit/s, cabe nos 16 MB que a HeyGen aceita direto). */
+export const CONSENT_MAX_SECONDS = 75;
+/**
+ * Tempo mínimo: a frase e a fala livre. A HeyGen pede pelo menos 15 s de fala
+ * para treinar o gêmeo digital; 20 s dão folga.
+ */
+export const CONSENT_MIN_SECONDS = 20;
 
 /** Código de 6 dígitos, sem repetir o mesmo dígito em seguida (fica mais fácil de ouvir). */
 export function newConsentCode(): string {
@@ -42,8 +45,21 @@ export function spacedCode(code: string): string {
 /** O texto que a pessoa lê em voz alta, olhando para a câmera. */
 export function consentStatement(fullName: string, code: string): string {
   return (
-    `Eu, ${fullName}, autorizo o Avatara a usar o meu rosto e uma voz sintética ` +
+    `Eu, ${fullName}, autorizo o Avatara a usar o meu rosto e a minha voz ` +
     `para criar o meu avatar de IA. O meu código é ${spacedCode(code)}.`
+  );
+}
+
+/**
+ * Depois da frase, a pessoa fala do jeito dela, como num vídeo de produto: é o
+ * que a HeyGen usa para aprender o rosto, os gestos e a voz. Não é conferido.
+ */
+export function twinTalk(): string {
+  return (
+    "Oi, tudo bem? Hoje eu quero te mostrar um produto que entrou na minha rotina. " +
+    "Olha só que acabamento bonito. É leve, prático e muito fácil de usar no dia a dia. " +
+    "Eu testei por uma semana e gostei bastante. Se você também procura algo assim, " +
+    "o link está aqui embaixo. Depois me conta o que achou!"
   );
 }
 

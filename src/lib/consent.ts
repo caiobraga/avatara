@@ -14,6 +14,7 @@ import {
 import { PLACEHOLDER_PORTRAIT } from "./looks";
 import { CONSENT_VERSION, newId } from "./market";
 import { copyToBlob, deleteBlobs, keyFromPublicUrl, publicUrl, putBlob } from "./media";
+import { removeTwin, startTwinInBackground } from "./twin";
 
 /**
  * Consentimento em vídeo para licenciar o avatar, no modelo do digital twin da
@@ -217,6 +218,8 @@ async function checkAndStore(
     .set({ ...keys, status: "accepted", statusReason: null, transcript: transcript.slice(0, 2000) })
     .where(eq(creatorConsents.id, consent.id));
   const notice = await activateAvatar(creator, frame);
+  // O mesmo vídeo treina o gêmeo da HeyGen (rosto e voz para os vídeos de produto).
+  startTwinInBackground(creator, video, keys.videoKey);
   return { status: "accepted", creatorId: creator.id, notice };
 }
 
@@ -269,7 +272,8 @@ async function activateAvatar(creator: Creator, frame: Blob): Promise<string | u
 }
 
 /**
- * Revoga a licença de vez (diferente de pausar): apaga o rosto na Anam, a foto,
+ * Revoga a licença de vez (diferente de pausar): apaga o rosto na Anam, o gêmeo
+ * e a voz clonada na HeyGen, a foto,
  * o vídeo parado e os vídeos de consentimento no R2, e recusa os pedidos que
  * esperavam aprovação. Fica só o registro de que houve consentimento e
  * revogação, com as datas (LGPD art. 8, § 5º, e art. 11). Os vídeos já
@@ -291,6 +295,8 @@ export async function revokeConsent(creatorId: string): Promise<void> {
       );
     }
   }
+
+  await removeTwin(creator);
 
   const attempts = await db.select().from(creatorConsents).where(eq(creatorConsents.creatorId, creatorId));
   await deleteBlobs([
