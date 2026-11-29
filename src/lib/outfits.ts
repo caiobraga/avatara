@@ -11,7 +11,7 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { creatorConsents, creatorOutfits, type Creator, type CreatorOutfit } from "@/db/schema";
 import { AnamError, anamConfigured, createAvatarFromPhoto, deleteAvatar } from "./anam";
-import { QuotaError, takeQuota } from "./guard";
+import { QuotaError, refundQuota, takeQuota } from "./guard";
 import { newId } from "./ids";
 import { copyToBlob, deleteBlobs, deletePrefix, getBlob, keyFromPublicUrl, putBlob } from "./media";
 import { OUTFIT_PRESETS, outfitRefusal } from "./outfit-presets";
@@ -74,9 +74,9 @@ async function createOutfit(creator: Creator, input: { name: string; frame: Blob
   }
 
   try {
-    await takeQuota("avatar");
+    await takeQuota("outfit");
   } catch (err) {
-    if (err instanceof QuotaError) throw new OutfitError("O limite de avatares novos de hoje acabou. Tente amanhã.", 429);
+    if (err instanceof QuotaError) throw new OutfitError(err.message, 429);
     throw err;
   }
 
@@ -87,12 +87,16 @@ async function createOutfit(creator: Creator, input: { name: string; frame: Blob
   try {
     avatar = await createAvatarFromPhoto({ displayName: `${creator.name} · ${name}`, photo: frame });
   } catch (err) {
+    // Nenhum avatar foi criado: a unidade do dia volta.
+    await refundQuota("outfit").catch(() => undefined);
     await deleteBlobs([frameKey]);
     console.error(JSON.stringify({ event: "outfit.avatar_failed", creatorId: creator.id, error: String(err) }));
     throw new OutfitError(
-      err instanceof AnamError && err.status && err.status < 500
-        ? "Esta opção não serviu para o avatar. Escolha outra ou gere de novo."
-        : "O avatar não ficou pronto agora. Tente de novo em alguns minutos.",
+      err instanceof AnamError && err.status === 429
+        ? "A Anam não está criando avatares novos agora (limite do plano). Tente mais tarde."
+        : err instanceof AnamError && err.status && err.status < 500
+          ? "Esta opção não serviu para o avatar. Escolha outra ou gere de novo."
+          : "O avatar não ficou pronto agora. Tente de novo em alguns minutos.",
       502,
     );
   }
