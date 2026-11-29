@@ -1,20 +1,16 @@
 /**
- * Visuais (roupas) do avatar. Dois caminhos para a imagem do visual novo:
- * - IA: o FLUX.2 (Workers AI) troca só a roupa no quadro do vídeo de
- *   consentimento, e a pessoa escolhe uma de 3 opções;
- * - câmera: a pessoa grava alguns segundos já com a roupa.
- * A imagem vira outro avatar realista da Anam. Antes, o Claude confere que o
- * rosto é o mesmo do vídeo de consentimento: o visual novo nunca põe o rosto de
- * outra pessoa na licença (nem um rosto que a IA mudou). Só no servidor.
+ * Visuais (roupas) do avatar. O FLUX.2 (Workers AI) troca só a roupa no quadro
+ * do vídeo de consentimento, a pessoa escolhe uma de 3 opções, e a imagem vira
+ * outro avatar realista da Anam. A imagem sempre nasce do quadro de quem
+ * consentiu: não há envio de foto, então nenhum rosto de outra pessoa entra na
+ * licença. Só no servidor.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { creatorConsents, creatorOutfits, type Creator, type CreatorOutfit } from "@/db/schema";
 import { AnamError, anamConfigured, createAvatarFromPhoto, deleteAvatar } from "./anam";
-import { CLAUDE_MODEL, claudeConfigured } from "./claude";
 import { QuotaError, takeQuota } from "./guard";
 import { newId } from "./ids";
 import { copyToBlob, deleteBlobs, deletePrefix, getBlob, keyFromPublicUrl, putBlob } from "./media";
@@ -61,71 +57,21 @@ async function toBase64(blob: Blob): Promise<string> {
   return Buffer.from(await blob.arrayBuffer()).toString("base64");
 }
 
-/**
- * O Claude compara as duas fotos. Devolve null se for a mesma pessoa, ou o motivo
- * para mostrar na tela. Na dúvida, recusa.
- */
-async function checkSameFace(reference: Blob, candidate: Blob): Promise<string | null> {
-  const client = new Anthropic({ timeout: 45_000, maxRetries: 1 });
-  const msg = await client.messages.create({
-    model: CLAUDE_MODEL,
-    max_tokens: 300,
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: "Foto A: a pessoa que autorizou o uso do próprio rosto." },
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: await toBase64(reference) } },
-          { type: "text", text: "Foto B: o quadro novo, com outra roupa." },
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: await toBase64(candidate) } },
-          {
-            type: "text",
-            text:
-              "Confira, para um sistema de consentimento de avatar: (1) a foto B tem exatamente um rosto, de frente e visível; " +
-              "(2) é a mesma pessoa da foto A (roupa, cabelo preso ou solto, maquiagem e luz podem mudar). " +
-              'Responda só com JSON: {"oneFace": boolean, "samePerson": boolean, "motivo": "frase curta em português para a pessoa"}.',
-          },
-        ],
-      },
-    ],
-  });
-  const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-  const json = text.match(/\{[\s\S]*\}/)?.[0];
-  let verdict: { oneFace?: boolean; samePerson?: boolean; motivo?: string } = {};
-  try {
-    verdict = json ? JSON.parse(json) : {};
-  } catch {
-    verdict = {};
-  }
-  if (verdict.oneFace !== true) return verdict.motivo || "Grave de frente, só você no quadro, com o rosto bem visível.";
-  if (verdict.samePerson !== true) return "O rosto não parece o mesmo do vídeo de consentimento. Só você pode criar visuais do seu avatar.";
-  return null;
-}
-
-/** Cria um visual: confere o rosto, cria o avatar na Anam e guarda a foto e o vídeo parado no R2. */
-export async function createOutfit(creator: Creator, input: { name: string; frame: Blob }): Promise<CreatorOutfit> {
+/** Cria um visual a partir de uma imagem gerada: cria o avatar na Anam e guarda a foto e o vídeo parado no R2. */
+async function createOutfit(creator: Creator, input: { name: string; frame: Blob }): Promise<CreatorOutfit> {
   if (creator.demo) throw new OutfitError("Avatares de demonstração não ganham visuais novos.", 403);
   if (creator.consentStatus !== "accepted" || !creator.licenseActive) {
     throw new OutfitError("O avatar precisa da licença ativa para ganhar um visual novo.", 409);
   }
   if (!anamConfigured()) throw new OutfitError("O avatar realista não está configurado.", 503);
-  if (!claudeConfigured()) throw new OutfitError("Não dá para conferir o rosto agora. Tente mais tarde.", 503);
   const name = input.name.trim().slice(0, 40) || "Visual novo";
   const { frame } = input;
   if (frame.type !== "image/jpeg" || frame.size === 0 || frame.size > MAX_FRAME_BYTES) {
-    throw new OutfitError("A foto do vídeo não veio certa. Grave de novo.");
+    throw new OutfitError("A imagem gerada não veio certa. Gere as roupas de novo.");
   }
   if ((await listOutfits(creator.id)).length >= MAX_OUTFITS) {
     throw new OutfitError(`Você já tem ${MAX_OUTFITS} visuais. Apague um para criar outro.`, 409);
   }
-
-  const reference = await consentFrame(creator.id);
-  if (!reference) throw new OutfitError("Não achamos o vídeo de consentimento para conferir o rosto.", 409);
-  const refused = await checkSameFace(reference, frame).catch((err) => {
-    console.error(JSON.stringify({ event: "outfit.face_check_failed", creatorId: creator.id, error: String(err) }));
-    throw new OutfitError("Não deu para conferir o rosto agora. Tente de novo.", 502);
-  });
-  if (refused) throw new OutfitError(refused, 422);
 
   try {
     await takeQuota("avatar");
@@ -145,7 +91,7 @@ export async function createOutfit(creator: Creator, input: { name: string; fram
     console.error(JSON.stringify({ event: "outfit.avatar_failed", creatorId: creator.id, error: String(err) }));
     throw new OutfitError(
       err instanceof AnamError && err.status && err.status < 500
-        ? "A foto não serviu para o avatar. Grave de frente, com boa luz e o rosto inteiro no quadro."
+        ? "Esta opção não serviu para o avatar. Escolha outra ou gere de novo."
         : "O avatar não ficou pronto agora. Tente de novo em alguns minutos.",
       502,
     );
@@ -272,7 +218,7 @@ export async function generateOutfitDrafts(creator: Creator, input: { presetId?:
   return drafts;
 }
 
-/** Cria o visual com a opção que a pessoa escolheu (o rosto ainda passa pela conferência). */
+/** Cria o visual com a opção que a pessoa escolheu. */
 export async function createOutfitFromDraft(creator: Creator, input: { draftId: string; name: string }): Promise<CreatorOutfit> {
   if (!/^[\w-]{6,40}$/.test(input.draftId)) throw new OutfitError("Opção inválida.");
   const frame = await getBlob(`${draftPrefix(creator.id)}${input.draftId}.jpg`);

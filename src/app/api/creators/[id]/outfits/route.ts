@@ -1,18 +1,17 @@
 import { canManageCreator } from "@/app/criador/access";
-import { callerKey, withinBurstLimit } from "@/lib/guard";
+import { callerKey, rejectCrossSite, withinBurstLimit } from "@/lib/guard";
 import { getCreator } from "@/lib/market";
-import { createOutfit, createOutfitFromDraft, deleteOutfit, OutfitError } from "@/lib/outfits";
+import { createOutfitFromDraft, deleteOutfit, OutfitError } from "@/lib/outfits";
 
 /**
  * Visuais do avatar (lib/outfits.ts), só para o dono:
- * - POST cria um visual: com JSON `{ draftId, name }`, a partir de uma roupa gerada por IA
- *   (rota drafts); com multipart (`frame` em JPEG e `name`), a partir do quadro gravado;
+ * - POST (JSON `{ draftId, name }`) cria um visual a partir de uma roupa gerada por IA (rota drafts);
  * - DELETE ?outfitId=… apaga um visual (Anam, R2 e banco).
  */
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
-/** O envio é multipart (POST) ou sem corpo (DELETE): confere só a origem. */
+/** O DELETE vem sem corpo: confere só a origem. */
 function crossSite(request: Request): Response | null {
   const origin = request.headers.get("origin");
   return origin && origin !== new URL(request.url).origin
@@ -26,7 +25,7 @@ async function owned(id: string) {
 }
 
 export async function POST(request: Request, ctx: RouteContext<"/api/creators/[id]/outfits">) {
-  const blocked = crossSite(request);
+  const blocked = rejectCrossSite(request);
   if (blocked) return blocked;
   const { id } = await ctx.params;
   if (!(await withinBurstLimit(`outfit:${(await callerKey()) ?? "anon"}`))) {
@@ -35,18 +34,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/creators/[i
   const creator = await owned(id);
   if (!creator) return Response.json({ error: "Só quem cadastrou o avatar cria visuais." }, { status: 403 });
   try {
-    let outfit;
-    if (request.headers.get("content-type")?.includes("application/json")) {
-      const body = (await request.json().catch(() => null)) as { draftId?: unknown; name?: unknown } | null;
-      if (typeof body?.draftId !== "string") return Response.json({ error: "Pedido inválido." }, { status: 400 });
-      outfit = await createOutfitFromDraft(creator, { draftId: body.draftId, name: typeof body.name === "string" ? body.name : "" });
-    } else {
-      const form = await request.formData().catch(() => null);
-      const frame = form?.get("frame");
-      const name = form?.get("name");
-      if (!(frame instanceof Blob)) return Response.json({ error: "Faltou a foto do vídeo." }, { status: 400 });
-      outfit = await createOutfit(creator, { name: typeof name === "string" ? name : "", frame });
-    }
+    const body = (await request.json().catch(() => null)) as { draftId?: unknown; name?: unknown } | null;
+    if (typeof body?.draftId !== "string") return Response.json({ error: "Pedido inválido." }, { status: 400 });
+    const outfit = await createOutfitFromDraft(creator, { draftId: body.draftId, name: typeof body.name === "string" ? body.name : "" });
     return Response.json(
       { outfit: { id: outfit.id, name: outfit.name, imageUrl: outfit.imageUrl, previewVideoUrl: outfit.previewVideoUrl } },
       { headers: NO_STORE },
