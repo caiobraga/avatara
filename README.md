@@ -27,7 +27,8 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   - revogar apaga o rosto (Anam e R2) e recusa os pedidos pendentes.
 - **Usar o próprio avatar** (plano reduzido): no painel, o criador pede vídeos do avatar dele
   por R$ 19,90 cada (ou o preço dele, se for menor), sem repasse e sem aprovação: o vídeo é gravado logo após o Pix.
-- **Gravar uma apresentação com o próprio avatar** (`/criador/gravar?id=…`, pelo painel):
+- **Minha área** (`/conta`, no menu): sem login, mostra o que este navegador guardou: os avatares que ele cadastrou (licença, painel e "Gravar apresentação"), um atalho para testar a gravação com um avatar de demonstração e os últimos pedidos.
+- **Gravar uma apresentação com o próprio avatar** (`/criador/gravar?id=…`, pela Minha área ou pelo painel):
   - a pessoa compartilha a tela (ou uma janela) e o avatar dela aparece no canto, falando o roteiro com a voz da Anam;
   - tudo sai num único vídeo (MP4 no Chrome e no Edge; WebM onde não houver MP4), feito e baixado no navegador, sem envio ao servidor;
   - posição, tamanho e formato do avatar, legenda, som da tela e microfone são escolhidos na página;

@@ -34,10 +34,11 @@ export function SiteHeader({ currencyPicker }: { currencyPicker: ReactNode }) {
         <Link href="/#vitrine" className={`hidden rounded-full px-3 py-1.5 font-medium transition-colors sm:inline-block ${link}`}>
           Ao vivo
         </Link>
-        <Link href="/pedidos" className={`hidden whitespace-nowrap rounded-full px-3 py-1.5 font-medium transition-colors sm:inline-block ${link}`}>
-          Meus pedidos
+        <Link href="/conta" className={`whitespace-nowrap rounded-full px-3 py-1.5 font-medium transition-colors ${link}`}>
+          Minha área
         </Link>
-        <span className={overHero ? "text-white" : "text-ink"}>{currencyPicker}</span>
+        {/* No celular falta espaço: a moeda fica a do país (Cloudflare), e o seletor aparece do sm para cima. */}
+        <span className={`hidden sm:inline ${overHero ? "text-white" : "text-ink"}`}>{currencyPicker}</span>
         <Link
           href="/criador"
           className={`ml-1 whitespace-nowrap rounded-full px-4 py-1.5 font-semibold transition-colors ${
