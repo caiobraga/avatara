@@ -22,6 +22,13 @@
       "when": 1795918630768,
       "tag": "0002_consentimento_gemeo_digital_e_uso_proprio",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795969370743,
+      "tag": "0003_video_gravado_pela_anam",
+      "breakpoints": true
     }
   ]
 }

@@ -1,121 +1,186 @@
 /**
- * Gravação de apresentação: a tela compartilhada com o avatar do criador por
- * cima (picture-in-picture), num único arquivo de vídeo. Aqui ficam só as contas
- * puras (roteiro, posição do avatar, formato e nome do arquivo), testadas sem
- * navegador. O desenho e a gravação estão em components/recorder.
+ * Vídeo de produto gravado pelo avatar da Anam, sem gerador de vídeo de fora.
+ * Depois da aprovação, o pedido fica em "gerando" até alguém abrir a página do
+ * pedido e tocar em "Gravar o vídeo": o navegador abre uma sessão da Anam, o
+ * avatar fala o roteiro, a página grava em 9:16 e manda o arquivo para cá.
+ *
+ * Só uma aba grava por vez (compare-and-set em recording_started_at), e cada
+ * aprovação abre no máximo RECORDING_MAX_CLAIMS sessões pagas. Só no servidor.
  */
 
-export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
-export type BubbleSize = "S" | "M" | "L";
-export type BubbleShape = "rect" | "circle";
+import crypto from "node:crypto";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { orders } from "@/db/schema";
+import { AnamError, createSessionToken } from "./anam";
+import { addOrderProductToLiveRoom, getOrder, hasLiveVideo, setStatus } from "./market";
+import { publicUrl, putBlob } from "./media";
 
-export interface BubbleOptions {
-  corner: Corner;
-  size: BubbleSize;
-  shape: BubbleShape;
-}
+/** Uma gravação sem envio depois disso foi abandonada (aba fechada): outra aba pode gravar. */
+export const RECORDING_STALE_MS = 3 * 60_000;
+/** Sessões da Anam por aprovação. Depois disso o pedido vai para "failed" e pede "Tentar de novo". */
+export const RECORDING_MAX_CLAIMS = 3;
+/** Teto do arquivo: 60 s a 3 Mbit/s dão uns 23 MB; o resto é folga. */
+export const RECORDING_MAX_BYTES = 60 * 1024 * 1024;
+export const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
 
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  /** Raio dos cantos (no círculo, metade do lado). */
-  r: number;
-}
-
-/** Padrão: canto inferior direito, tamanho médio, retângulo em pé (como uma câmera de Loom, mas em 3:4). */
-export const DEFAULT_BUBBLE: BubbleOptions = { corner: "bottom-right", size: "M", shape: "rect" };
-
-/** Altura do avatar em relação à altura do vídeo. */
-const BUBBLE_HEIGHT: Record<BubbleSize, number> = { S: 0.3, M: 0.4, L: 0.52 };
-/** O círculo mostra só o rosto: fica menor que o retângulo do mesmo tamanho. */
-const CIRCLE_SCALE = 0.75;
-/** Espaço entre o avatar e a borda do vídeo, em relação à altura. */
-const MARGIN = 0.03;
-
-/** O vídeo sai no tamanho da tela compartilhada, até 1920 px de largura, sempre com lados pares (H.264). */
-export function outputSize(width: number, height: number, maxWidth = 1920): { width: number; height: number } {
-  const w = Math.max(2, width || 1280);
-  const h = Math.max(2, height || 720);
-  const scale = Math.min(1, maxWidth / w);
-  const even = (n: number) => Math.max(2, Math.round((n * scale) / 2) * 2);
-  return { width: even(w), height: even(h) };
-}
-
-/** Onde o avatar fica dentro do quadro de width × height. */
-export function bubbleRect(width: number, height: number, opts: BubbleOptions): Rect {
-  const margin = Math.round(height * MARGIN);
-  let h = height * BUBBLE_HEIGHT[opts.size];
-  let w = opts.shape === "circle" ? h * CIRCLE_SCALE : (h * 3) / 4;
-  if (opts.shape === "circle") h = w;
-  // Em vídeo muito estreito (tela de celular em pé), o avatar não passa de 40% da largura.
-  const maxW = width * 0.4;
-  if (w > maxW) {
-    h = (h * maxW) / w;
-    w = maxW;
+/** Recusa com a mensagem para a tela e o status HTTP. */
+export class RecordingError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
   }
-  w = Math.round(w);
-  h = Math.round(h);
-  const left = opts.corner.endsWith("left");
-  const top = opts.corner.startsWith("top");
-  return {
-    x: left ? margin : width - margin - w,
-    y: top ? margin : height - margin - h,
-    w,
-    h,
-    r: opts.shape === "circle" ? w / 2 : Math.round(Math.min(w, h) * 0.08),
-  };
 }
 
-/** Trechos do roteiro: um por parágrafo (separados por linha em branco). */
-export function splitScript(text: string): string[] {
-  return text
-    .split(/\n\s*\n/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+/** Extensão do arquivo pelo tipo que o navegador gravou (MP4 ou WebM), ou null para outro tipo. */
+export function videoExtension(contentType: string): "mp4" | "webm" | null {
+  const base = contentType.split(";")[0].trim().toLowerCase();
+  if (base === "video/mp4") return "mp4";
+  if (base === "video/webm") return "webm";
+  return null;
 }
 
-/** Teto da espera pelo fim de uma fala: cerca de 6 caracteres por segundo, com folga. */
-export function speechTimeoutMs(text: string): number {
-  return 10_000 + text.length * 170;
+function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-export interface RecordingFormat {
-  mimeType: string;
-  extension: "mp4" | "webm";
+/**
+ * Abre a gravação: reserva o pedido para esta aba e devolve o token da sessão
+ * da Anam, o token do envio e o texto que o avatar fala.
+ */
+export async function startRecording(
+  orderId: string,
+): Promise<{ sessionToken: string; recordingToken: string; script: string }> {
+  const order = await getOrder(orderId);
+  if (!order) throw new RecordingError("Pedido não encontrado.", 404);
+  if (order.status !== "generating") throw new RecordingError("Este pedido não está esperando a gravação.", 409);
+  const c = order.creator;
+  if (!c.licenseActive || c.consentStatus !== "accepted") {
+    throw new RecordingError("O criador pausou a licença deste avatar.", 409);
+  }
+  if (!hasLiveVideo(c)) throw new RecordingError("Este avatar ainda não tem o rosto realista para gravar.", 409);
+  if (!order.script || order.script.bloqueado) throw new RecordingError("Este pedido não tem roteiro aprovado.", 409);
+
+  if (order.recordingClaims >= RECORDING_MAX_CLAIMS) {
+    await setStatus(orderId, ["generating"], {
+      status: "failed",
+      statusReason: "A gravação não terminou. Tente de novo.",
+      recordingStartedAt: null,
+      recordingTokenHash: null,
+    });
+    throw new RecordingError("A gravação não terminou. Tente de novo.", 409);
+  }
+
+  const recordingToken = crypto.randomBytes(24).toString("base64url");
+  const cutoff = new Date(Date.now() - RECORDING_STALE_MS).toISOString();
+  const claimed = await db
+    .update(orders)
+    .set({
+      recordingStartedAt: new Date().toISOString(),
+      recordingTokenHash: hashToken(recordingToken),
+      recordingClaims: sql`${orders.recordingClaims} + 1`,
+    })
+    .where(
+      and(
+        eq(orders.id, orderId),
+        eq(orders.status, "generating"),
+        lt(orders.recordingClaims, RECORDING_MAX_CLAIMS),
+        or(isNull(orders.recordingStartedAt), lt(orders.recordingStartedAt, cutoff)),
+      ),
+    )
+    .returning({ id: orders.id });
+  if (claimed.length === 0) throw new RecordingError("Outra aba já está gravando este vídeo.", 409);
+
+  try {
+    const sessionToken = await createSessionToken({
+      name: c.name,
+      avatarId: c.anamAvatarId,
+      voiceId: c.anamVoiceId,
+    });
+    return { sessionToken, recordingToken, script: order.script.fala };
+  } catch (err) {
+    // Nenhuma sessão abriu: nada foi pago, a reserva e a tentativa voltam.
+    await db
+      .update(orders)
+      .set({
+        recordingStartedAt: null,
+        recordingTokenHash: null,
+        recordingClaims: sql`max(${orders.recordingClaims} - 1, 0)`,
+      })
+      .where(and(eq(orders.id, orderId), eq(orders.recordingTokenHash, hashToken(recordingToken))));
+    console.error(JSON.stringify({ event: "recording.session_failed", orderId, error: String(err) }));
+    const busy = err instanceof AnamError && err.status === 429;
+    throw new RecordingError(busy ? "Os avatares estão ocupados agora. Tente em alguns minutos." : "Não deu para abrir o avatar agora.", busy ? 429 : 502);
+  }
 }
 
-/** Formatos em ordem de preferência: MP4 (abre em qualquer lugar) e, sem ele, WebM. */
-const FORMATS: RecordingFormat[] = [
-  { mimeType: "video/mp4;codecs=avc1.640028,mp4a.40.2", extension: "mp4" },
-  { mimeType: "video/mp4;codecs=avc1,mp4a.40.2", extension: "mp4" },
-  { mimeType: "video/mp4", extension: "mp4" },
-  { mimeType: "video/webm;codecs=vp9,opus", extension: "webm" },
-  { mimeType: "video/webm;codecs=vp8,opus", extension: "webm" },
-  { mimeType: "video/webm", extension: "webm" },
-];
-
-export function pickFormat(isSupported: (mime: string) => boolean): RecordingFormat | null {
-  return FORMATS.find((f) => isSupported(f.mimeType)) ?? null;
+/** A aba desistiu (erro no navegador ou aba escondida): libera o pedido para gravar de novo. */
+export async function releaseRecording(orderId: string, recordingToken: string): Promise<void> {
+  await db
+    .update(orders)
+    .set({ recordingStartedAt: null, recordingTokenHash: null })
+    .where(
+      and(
+        eq(orders.id, orderId),
+        eq(orders.status, "generating"),
+        eq(orders.recordingTokenHash, hashToken(recordingToken)),
+      ),
+    );
 }
 
-/** "apresentacao-lu-beleza-2026-11-29-1432.mp4" */
-export function recordingFileName(name: string, at: Date, extension: string): string {
-  const slug = name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const stamp = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}`;
-  return `apresentacao-${slug || "avatar"}-${stamp}.${extension}`;
-}
+/**
+ * Recebe o vídeo gravado: confere o token, guarda o vídeo e a capa no R2 e
+ * marca o pedido como pronto. O produto entra na sala ao vivo do avatar.
+ */
+export async function saveRecording(input: {
+  orderId: string;
+  recordingToken: string;
+  video: Blob;
+  thumbnail: Blob | null;
+}): Promise<void> {
+  const { orderId } = input;
+  const tokenHash = hashToken(input.recordingToken);
+  const [order] = await db
+    .select({ status: orders.status, tokenHash: orders.recordingTokenHash, attempt: orders.videoAttempts })
+    .from(orders)
+    .where(eq(orders.id, orderId));
+  if (!order) throw new RecordingError("Pedido não encontrado.", 404);
+  if (order.status !== "generating" || order.tokenHash !== tokenHash) {
+    throw new RecordingError("Esta gravação não vale mais. Recarregue a página.", 409);
+  }
 
-/** "1:05" */
-export function formatClock(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  const ext = videoExtension(input.video.type);
+  if (!ext) throw new RecordingError("Formato de vídeo não aceito.", 415);
+  if (input.video.size === 0 || input.video.size > RECORDING_MAX_BYTES) {
+    throw new RecordingError("O vídeo gravado veio vazio ou grande demais.", 413);
+  }
+  const thumbnail =
+    input.thumbnail && input.thumbnail.type === "image/jpeg" && input.thumbnail.size <= THUMBNAIL_MAX_BYTES
+      ? input.thumbnail
+      : null;
+
+  const base = `videos/${orderId}-v${order.attempt}`;
+  const [videoKey, thumbKey] = await Promise.all([
+    putBlob(`${base}.${ext}`, input.video, ext === "mp4" ? "video/mp4" : "video/webm"),
+    thumbnail ? putBlob(`${base}.jpg`, thumbnail, "image/jpeg") : null,
+  ]);
+  const videoUrl = videoKey ? publicUrl(videoKey) : null;
+  if (!videoUrl) throw new RecordingError("O armazenamento de vídeos não está configurado.", 503);
+
+  const done = await db
+    .update(orders)
+    .set({
+      status: "ready",
+      statusReason: null,
+      videoUrl,
+      thumbnailUrl: thumbKey ? publicUrl(thumbKey) : null,
+      recordingStartedAt: null,
+      recordingTokenHash: null,
+    })
+    .where(and(eq(orders.id, orderId), eq(orders.status, "generating"), eq(orders.recordingTokenHash, tokenHash)))
+    .returning({ id: orders.id });
+  if (done.length === 0) throw new RecordingError("Esta gravação não vale mais. Recarregue a página.", 409);
+  await addOrderProductToLiveRoom(orderId);
 }

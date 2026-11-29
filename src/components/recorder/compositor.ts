@@ -1,6 +1,6 @@
 "use client";
 
-import { bubbleRect, outputSize, type BubbleOptions, type RecordingFormat } from "@/lib/recording";
+import { bubbleRect, outputSize, type BubbleOptions, type RecordingFormat } from "@/lib/presentation";
 
 /**
  * Junta num só vídeo a tela compartilhada e o avatar por cima, e grava.

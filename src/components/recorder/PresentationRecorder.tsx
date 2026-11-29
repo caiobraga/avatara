@@ -14,7 +14,7 @@ import {
   type BubbleShape,
   type BubbleSize,
   type Corner,
-} from "@/lib/recording";
+} from "@/lib/presentation";
 import { PresentationCompositor, type AvatarFrame } from "./compositor";
 
 /**
@@ -687,7 +687,7 @@ export function PresentationRecorder({ creator, firstName }: { creator: Recorder
             <p className="font-semibold text-foreground">{creator.name}</p>
             <p>
               {creator.realtime
-                ? "Avatar realista ao vivo, com a sua voz da Anam. Uma gravação vai até 5 minutos."
+                ? "Avatar realista ao vivo, com uma voz padrão em português. Uma gravação vai até 5 minutos."
                 : "Sem o vídeo ao vivo: o avatar entra com a foto e a legenda, sem voz."}
             </p>
             <p className="text-xs text-muted">O vídeo fica só no seu computador até você baixar.</p>

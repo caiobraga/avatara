@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 /**
  * Grava o vídeo do avatar no navegador (câmera frontal + microfone): primeiro a
  * frase de consentimento, depois uma fala livre. Manda três partes: o vídeo
- * (prova do consentimento e treino do gêmeo da HeyGen), o áudio sozinho (para
+ * (prova do consentimento), o áudio sozinho (para
  * a transcrição) e um quadro em JPEG (vira a foto do avatar). Nada sai do aparelho antes de a
  * pessoa rever e tocar em "Enviar".
  */
@@ -309,8 +309,8 @@ export function ConsentRecorder({
 
       {message && <p className={`text-sm ${tone[message.tone]}`}>{message.text}</p>}
       <p className="text-xs text-stone-400">
-        O vídeo fica guardado como prova do seu consentimento e vai para a HeyGen fazer o seu avatar dos vídeos. Se
-        você revogar a licença, apagamos o vídeo, o avatar e a voz.
+        O vídeo fica guardado como prova do seu consentimento, e um quadro dele vira o rosto do seu avatar. Se você
+        revogar a licença, apagamos o vídeo e o avatar.
       </p>
     </div>
   );

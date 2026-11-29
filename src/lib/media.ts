@@ -2,8 +2,8 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { AnamAvatar } from "./anam";
 
 /**
- * Copia um arquivo de uma URL temporária (vídeo da HeyGen, retrato e vídeo
- * parado da Anam, que expiram) para o R2, que é permanente. Devolve a URL
+ * Copia um arquivo de uma URL temporária (retrato e vídeo parado da Anam, que
+ * expiram) para o R2, que é permanente. Devolve a URL
  * pública, ou null se o R2 não estiver configurado ou a cópia falhar.
  */
 export async function copyToBlob(key: string, url: string): Promise<string | null> {

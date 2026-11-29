@@ -13,9 +13,6 @@ export interface LiveAvatarConfig {
 }
 
 export const CONSENT_STATUSES = ["pending", "accepted", "revoked"] as const;
-/** Gêmeo digital da HeyGen: treinando, esperando o consentimento na HeyGen, pronto ou com falha. */
-export const TWIN_STATUSES = ["training", "consent", "ready", "failed"] as const;
-export type TwinStatus = (typeof TWIN_STATUSES)[number];
 export type ConsentStatus = (typeof CONSENT_STATUSES)[number];
 
 /**
@@ -38,21 +35,9 @@ export const creators = sqliteTable(
     imageUrl: text("image_url").notNull(),
     previewVideoUrl: text("preview_video_url"),
     liveAvatar: text("live_avatar", { mode: "json" }).$type<LiveAvatarConfig>(),
-    // HeyGen (vídeos sob demanda): um avatar (look) pronto, ou a foto.
-    heygenAvatarId: text("heygen_avatar_id"),
-    heygenVoiceId: text("heygen_voice_id"),
-    // Anam (sala ao vivo premium): avatar criado a partir da foto do criador.
+    // Anam: o avatar realista do criador. Fala ao vivo na sala e grava os vídeos de produto.
     anamAvatarId: text("anam_avatar_id"),
     anamVoiceId: text("anam_voice_id"),
-    // HeyGen (vídeos com o rosto e a voz do criador): gêmeo digital treinado com o vídeo gravado no
-    // navegador. heygenAvatarId e heygenVoiceId só recebem a look e a voz quando ele fica pronto.
-    twinStatus: text("twin_status", { enum: TWIN_STATUSES }),
-    twinGroupId: text("twin_group_id"),
-    twinLookId: text("twin_look_id"),
-    twinVoiceId: text("twin_voice_id"),
-    twinError: text("twin_error"),
-    twinConsentUrl: text("twin_consent_url"),
-    twinConsentExpiresAt: text("twin_consent_expires_at"),
     priceCents: integer("price_cents").notNull(),
     /** Categorias que o criador não aceita divulgar, além das proibidas para todos. */
     blockedCategories: text("blocked_categories", { mode: "json" })
@@ -86,7 +71,7 @@ export const CONSENT_ATTEMPT_STATUSES = [
 export type ConsentAttemptStatus = (typeof CONSENT_ATTEMPT_STATUSES)[number];
 
 /**
- * Uma tentativa de consentimento em vídeo (como o digital twin da HeyGen): um
+ * Uma tentativa de consentimento em vídeo: um
  * link de uso único que vale 24 h, um código aleatório lido em voz alta e o
  * vídeo gravado pela própria pessoa. O registro fica mesmo depois de revogado,
  * mas o vídeo e a foto são apagados.
@@ -151,10 +136,10 @@ export const ORDER_STATUSES = [
   "blocked", // a revisão barrou o produto
   "awaiting_payment",
   "awaiting_creator", // pago, esperando o criador aprovar o roteiro
-  "generating",
+  "generating", // aprovado: o avatar grava o vídeo na página do pedido
   "ready",
   "rejected", // o criador recusou; a devolução ainda não é automática
-  "failed", // a geração do vídeo falhou
+  "failed", // a gravação do vídeo não terminou
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
@@ -192,18 +177,23 @@ export const orders = sqliteTable(
     selfUse: integer("self_use", { mode: "boolean" }).notNull().default(false),
     paidAt: text("paid_at"),
     approvedAt: text("approved_at"),
-    heygenVideoId: text("heygen_video_id"),
+    /** Aprovações do vídeo (a primeira e cada "Tentar de novo"): entra no nome do arquivo no R2. */
     videoAttempts: integer("video_attempts").notNull().default(0),
+    /** Quando uma aba começou a gravar (lib/recording.ts). Só uma aba grava por vez. */
+    recordingStartedAt: text("recording_started_at"),
+    /** SHA-256 do token que autoriza o envio do vídeo. O token em si nunca é gravado. */
+    recordingTokenHash: text("recording_token_hash"),
+    /** Gravações começadas nesta aprovação: cada uma abre uma sessão paga da Anam. */
+    recordingClaims: integer("recording_claims").notNull().default(0),
     videoUrl: text("video_url"),
     thumbnailUrl: text("thumbnail_url"),
-    /** Última consulta à AbacatePay/HeyGen, para não martelar as APIs. */
+    /** Última consulta à AbacatePay, para não martelar a API. */
     lastSyncedAt: text("last_synced_at"),
     createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => [
     index("orders_creator_idx").on(t.creatorId),
     uniqueIndex("orders_pix_unique").on(t.pixId),
-    index("orders_video_idx").on(t.heygenVideoId),
   ],
 );
 

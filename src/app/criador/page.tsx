@@ -2,18 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { approveOrderAction, rejectOrderAction, renewTwinConsentAction, retryTwinAction } from "@/app/actions";
+import { approveOrderAction, rejectOrderAction } from "@/app/actions";
 import { canManageCreator } from "@/app/criador/access";
 import { ActionButton, RejectButton } from "@/components/client";
 import { CreatorSettings } from "@/components/CreatorForms";
 import { OrderForm } from "@/components/OrderForm";
 import { Card, StatusPill } from "@/components/ui";
-import type { Creator } from "@/db/schema";
 import { latestConsent } from "@/lib/consent";
-import { heygenConfigured } from "@/lib/heygen";
 import { selfUsePrice } from "@/lib/self-use";
-import { syncTwin } from "@/lib/twin";
-import { consentLinkExpired } from "@/lib/twin-state";
 import { creatorStats, listAllCreators, listOrders } from "@/lib/market";
 import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
@@ -54,8 +50,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
   }
 
   const canManage = manageable[all.indexOf(found)];
-  // Relê a HeyGen enquanto o gêmeo treina ou espera a confirmação (só para quem é dono).
-  const creator = canManage ? await syncTwin(found) : found;
+  const creator = found;
   const nav = (
     <nav className="flex flex-wrap gap-1 text-sm">
       {listed.map((c) => (
@@ -213,7 +208,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
                   <p className="text-xs text-amber-800">Ajustes da revisão: {o.script.alertas.join(" · ")}</p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <ActionButton action={approveOrderAction.bind(null, o.id)} label="Aprovar e gerar vídeo" variant="primary" />
+                  <ActionButton action={approveOrderAction.bind(null, o.id)} label="Aprovar o roteiro" variant="primary" />
                   <RejectButton action={rejectOrderAction.bind(null, o.id)} />
                 </div>
               </div>
@@ -246,9 +241,6 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
         </div>
 
         <div className="h-fit space-y-6">
-        {heygenConfigured() && creator.consentStatus === "accepted" && (
-          <TwinCard creator={creator} canManage={canManage} />
-        )}
         <Card className="h-fit">
           <h2 className="mb-3 text-lg font-semibold">Minha licença</h2>
           <CreatorSettings creator={creator} price={(creator.priceCents / 100).toFixed(2).replace(".", ",")} />
@@ -256,90 +248,5 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
         </div>
       </div>
     </div>
-  );
-}
-
-/** O avatar dos vídeos (gêmeo digital da HeyGen): treino, confirmação na HeyGen e falhas. */
-function TwinCard({ creator, canManage }: { creator: Creator; canManage: boolean }) {
-  const refresh = (
-    <Link href={`/criador?id=${creator.id}`} className="text-sm text-brand-2 underline-offset-2 hover:underline">
-      Atualizar
-    </Link>
-  );
-  const body = (() => {
-    switch (creator.twinStatus) {
-      case "training":
-        return (
-          <>
-            <p className="text-sm text-stone-600">
-              A HeyGen está treinando o seu rosto e a sua voz. Costuma levar alguns minutos.
-            </p>
-            {refresh}
-          </>
-        );
-      case "consent": {
-        const expired = consentLinkExpired(creator.twinConsentExpiresAt);
-        return (
-          <>
-            <p className="text-sm text-stone-600">
-              Falta um passo: a HeyGen pede que você mesmo confirme, gravando uma frase curta pela webcam na página
-              dela. Até lá, os vídeos animam a sua foto.
-            </p>
-            {!canManage ? (
-              <p className="text-xs text-stone-500">Só o navegador em que o avatar foi cadastrado vê o link.</p>
-            ) : creator.twinConsentUrl && !expired ? (
-              <a
-                href={creator.twinConsentUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-block rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white"
-              >
-                Confirmar na HeyGen
-              </a>
-            ) : (
-              <ActionButton
-                action={renewTwinConsentAction.bind(null, creator.id)}
-                label="Pedir um link novo"
-                variant="primary"
-              />
-            )}
-            {refresh}
-          </>
-        );
-      }
-      case "ready":
-        return (
-          <p className="text-sm text-emerald-700">Pronto: os vídeos de produto usam o seu rosto e a sua voz.</p>
-        );
-      case "failed":
-        return (
-          <>
-            <p className="text-sm text-red-700">{creator.twinError ?? "A HeyGen não conseguiu fazer o avatar."}</p>
-            {canManage && (
-              <ActionButton action={retryTwinAction.bind(null, creator.id)} label="Mandar o vídeo de novo" />
-            )}
-          </>
-        );
-      default:
-        return (
-          <>
-            <p className="text-sm text-stone-600">
-              Se você acabou de gravar, o vídeo está a caminho da HeyGen. Até lá, os vídeos animam a sua foto.
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
-              {refresh}
-              {canManage && (
-                <ActionButton action={retryTwinAction.bind(null, creator.id)} label="Fazer com o meu vídeo" />
-              )}
-            </div>
-          </>
-        );
-    }
-  })();
-  return (
-    <Card className="space-y-3">
-      <h2 className="text-lg font-semibold">Avatar dos vídeos</h2>
-      {body}
-    </Card>
   );
 }

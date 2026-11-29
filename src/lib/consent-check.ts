@@ -1,7 +1,7 @@
 /**
  * Regras puras do vídeo de consentimento (sem banco nem rede, para testar):
  * o texto que a pessoa lê, o código aleatório e a conferência da transcrição.
- * Como na HeyGen, a conferência é pelo sentido: palavras um pouco diferentes
+ * A conferência é pelo sentido: palavras um pouco diferentes
  * passam, mas o nome, a autorização e o código precisam estar lá.
  */
 
@@ -10,14 +10,11 @@ import crypto from "node:crypto";
 /** Versão dos termos que a pessoa aceita no cadastro e lê no vídeo. */
 export const CONSENT_VERSION = "2026-11-28";
 
-/** Validade do link de consentimento (a da HeyGen também é 24 h). */
+/** Validade do link de consentimento. */
 export const CONSENT_LINK_TTL_MS = 24 * 60 * 60 * 1000;
-/** Tempo máximo do vídeo, em segundos (a 1,2 Mbit/s, cabe nos 16 MB que a HeyGen aceita direto). */
+/** Tempo máximo do vídeo, em segundos (a 1,2 Mbit/s, uns 11 MB). */
 export const CONSENT_MAX_SECONDS = 75;
-/**
- * Tempo mínimo: a frase e a fala livre. A HeyGen pede pelo menos 15 s de fala
- * para treinar o gêmeo digital; 20 s dão folga.
- */
+/** Tempo mínimo: a frase e a fala livre, sem pressa. */
 export const CONSENT_MIN_SECONDS = 20;
 
 /** Código de 6 dígitos, sem repetir o mesmo dígito em seguida (fica mais fácil de ouvir). */
@@ -54,10 +51,10 @@ export function consentStatement(fullName: string, code: string): string {
 }
 
 /**
- * Depois da frase, a pessoa fala do jeito dela, como num vídeo de produto: é o
- * que a HeyGen usa para aprender o rosto, os gestos e a voz. Não é conferido.
+ * Depois da frase, a pessoa fala do jeito dela, como num vídeo de produto: fica
+ * como prova de que é a própria pessoa falando, não só lendo. Não é conferido.
  */
-export function twinTalk(): string {
+export function freeTalk(): string {
   return (
     "Oi, tudo bem? Hoje eu quero te mostrar um produto que entrou na minha rotina. " +
     "Olha só que acabamento bonito. É leve, prático e muito fácil de usar no dia a dia. " +
