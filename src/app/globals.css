@@ -187,27 +187,18 @@ body {
   }
 }
 
-/* Modal de confirmação (components/dialog.tsx): entra subindo um pouco. */
-dialog.dialog-pop[open] {
+/* Modal de confirmação (components/dialog.tsx): entra subindo um pouco, com o fundo aparecendo. */
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@utility animate-dialog-in {
   animation: dialog-in 160ms ease-out;
 }
-dialog.dialog-pop[open]::backdrop {
-  animation: backdrop-in 160ms ease-out;
-}
-@keyframes dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-}
 @keyframes backdrop-in {
-  from {
-    opacity: 0;
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-@media (prefers-reduced-motion: reduce) {
-  dialog.dialog-pop[open],
-  dialog.dialog-pop[open]::backdrop {
-    animation: none;
-  }
+@utility animate-backdrop-in {
+  animation: backdrop-in 160ms ease-out;
 }

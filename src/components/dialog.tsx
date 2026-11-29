@@ -110,7 +110,7 @@ function DialogView(props: {
         // Clique fora do cartão (no fundo escuro) cancela.
         if (e.target === ref.current) props.onCancel();
       }}
-      className="dialog-pop m-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl bg-white p-0 text-foreground shadow-2xl ring-1 ring-black/5 backdrop:bg-ink/45 backdrop:backdrop-blur-sm"
+      className="m-auto animate-dialog-in backdrop:animate-backdrop-in motion-reduce:animate-none motion-reduce:backdrop:animate-none w-[min(28rem,calc(100vw-2rem))] rounded-3xl bg-white p-0 text-foreground shadow-2xl ring-1 ring-black/5 backdrop:bg-ink/45 backdrop:backdrop-blur-sm"
     >
       <form
         method="dialog"
