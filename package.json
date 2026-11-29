@@ -22,6 +22,7 @@
     "@anthropic-ai/sdk": "^1.14.0",
     "@mediapipe/tasks-vision": "1.2.2",
     "@opennextjs/cloudflare": "1.20.19",
+    "@sapphi-red/web-noise-suppressor": "0.4.1",
     "drizzle-orm": "^0.45.4",
     "next": "16.4.6",
     "qrcode": "1.5.4",

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_BUBBLE, formatClock } from "@/lib/presentation";
 import { isPersistentBackground, type StudioLayout } from "@/lib/studio";
+import { buildChain, FX_SAMPLE_RATE } from "./audio-fx";
 import { AvatarRenderer } from "./avatar-renderer";
 import { canvasImageUrl, composeFrame, frameOf } from "./compose";
 import { LayoutControls } from "./controls";
@@ -69,6 +70,7 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
   const [outfitId, setOutfitId] = useState<string | null>(null);
   const [layout, setLayout] = useState<StudioLayout>(DEFAULT_LAYOUT);
   const [screenAudio, setScreenAudio] = useState(false);
+  const [liveDenoise, setLiveDenoise] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notices, setNotices] = useState<string[]>([]);
   const [countdown, setCountdown] = useState(0);
@@ -88,6 +90,9 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
   const posterRef = useRef<HTMLImageElement | null>(null);
   const audioRef = useRef<AudioContext | null>(null);
   const micRef = useRef<MediaStream | null>(null);
+  /** A voz já tratada (filtro e redução de ruído): é ela que vai para a Anam e para a gravação. */
+  const voiceRef = useRef<MediaStream | null>(null);
+  const denoisedRef = useRef(false);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const avatarRef = useRef<PassthroughAvatar | null>(null);
   const avatarVideoRef = useRef<MediaStream | null>(null);
@@ -211,6 +216,8 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
     avatarAudioRef.current = null;
     micRef.current?.getTracks().forEach((t) => t.stop());
     micRef.current = null;
+    voiceRef.current?.getTracks().forEach((t) => t.stop());
+    voiceRef.current = null;
     analyserRef.current = null;
     screenRef.current?.getTracks().forEach((t) => t.stop());
     screenRef.current = null;
@@ -236,7 +243,7 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
       go("setup");
       return;
     }
-    setTake(result);
+    setTake({ ...result, voiceDenoised: denoisedRef.current });
     go("editing");
   }, [releaseLive]);
 
@@ -257,10 +264,19 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
       return;
     }
     micRef.current = mic;
-    // Criado dentro do clique: o navegador libera o áudio.
-    const ctx = new AudioContext({ latencyHint: "interactive" });
+    // Criado dentro do clique: o navegador libera o áudio. Em 48 kHz, a taxa da redução de ruído.
+    const ctx = new AudioContext({ latencyHint: "interactive", sampleRate: FX_SAMPLE_RATE });
     audioRef.current = ctx;
-    const source = ctx.createMediaStreamSource(mic);
+    const raw = ctx.createMediaStreamSource(mic);
+    // Filtro de graves e redução de ruído com IA antes de tudo: o barulho não mexe a boca do avatar.
+    const chain = await buildChain(ctx, { denoise: liveDenoise, polish: false });
+    raw.connect(chain.input);
+    denoisedRef.current = chain.denoised;
+    if (liveDenoise && !chain.denoised) notice("A redução de ruído com IA não carregou neste navegador: fica só a do próprio navegador.");
+    const source = chain.output;
+    const voiceOut = ctx.createMediaStreamDestination();
+    source.connect(voiceOut);
+    voiceRef.current = voiceOut.stream;
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     source.connect(analyser);
@@ -298,7 +314,7 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
       }
     }
     if ((phaseRef.current as Phase) === "connecting") go("ready");
-  }, [creator.id, creator.realtime, notice, outfitId]);
+  }, [creator.id, creator.realtime, notice, outfitId, liveDenoise]);
 
   const record = useCallback(async () => {
     if (phaseRef.current !== "ready") return;
@@ -341,7 +357,8 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
     const rec = new LayerRecorder();
     rec.add("screen", screen.getVideoTracks(), "video");
     if (screen.getAudioTracks().length) rec.add("screenAudio", screen.getAudioTracks(), "audio");
-    if (micRef.current) rec.add("voice", micRef.current.getAudioTracks(), "audio");
+    const voice = voiceRef.current ?? micRef.current;
+    if (voice) rec.add("voice", voice.getAudioTracks(), "audio");
     if (avatarVideoRef.current) {
       // Vídeo e áudio do avatar no mesmo arquivo: a boca e a voz que voltam da Anam ficam juntas.
       const tracks = [...avatarVideoRef.current.getVideoTracks()];
@@ -497,10 +514,19 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
           />
           {busy && phase !== "editing" && <p className="text-xs text-muted">Para trocar de visual, desligue o avatar.</p>}
           <LayoutControls layout={layout} onChange={setLayout} />
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={screenAudio} disabled={phase === "recording"} onChange={(e) => setScreenAudio(e.target.checked)} />
-            Gravar também o som da tela
-          </label>
+          <div className="grid gap-1.5 text-sm">
+            <label className="flex items-start gap-2">
+              <input type="checkbox" checked={liveDenoise} disabled={phase !== "setup"} onChange={(e) => setLiveDenoise(e.target.checked)} className="mt-1" />
+              <span>
+                Redução de ruído com IA no microfone
+                <span className="block text-xs text-muted">Tira ventilador, teclado e barulho de rua antes de a voz ir para o avatar.</span>
+              </span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={screenAudio} disabled={phase === "recording"} onChange={(e) => setScreenAudio(e.target.checked)} />
+              Gravar também o som da tela
+            </label>
+          </div>
         </div>
 
         <div className="space-y-1.5 rounded-3xl bg-stone-50 p-4 text-xs text-stone-600">

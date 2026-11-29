@@ -93,3 +93,33 @@ describe("outfitRefusal", () => {
     expect(outfitRefusal("ab")).not.toBeNull();
   });
 });
+
+describe("silêncios longos", () => {
+  it("acha pausas longas e corta com respiro", async () => {
+    const { longSilences, removeRanges, initialSegments, editedDuration } = await import("@/lib/studio");
+    // 10 ms por janela: 2 s de fala, 3 s de silêncio, 2 s de fala, 0,5 s de silêncio, 1 s de fala.
+    const env = new Float32Array([...Array(200).fill(0.2), ...Array(300).fill(0.001), ...Array(200).fill(0.2), ...Array(50).fill(0.001), ...Array(100).fill(0.2)]);
+    const cuts = longSilences(env, 10);
+    expect(cuts).toHaveLength(1);
+    expect(cuts[0].start).toBeCloseTo(2.3, 5);
+    expect(cuts[0].end).toBeCloseTo(4.7, 5);
+    const segs = removeRanges(initialSegments(8.5), cuts);
+    expect(editedDuration(segs)).toBeCloseTo(8.5 - 2.4, 5);
+  });
+});
+
+describe("silêncios com ruído de fundo", () => {
+  it("acha a pausa mesmo com chiado constante", async () => {
+    const { longSilences } = await import("@/lib/studio");
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const noise = () => 0.015 + rnd() * 0.006;
+    const env = new Float32Array([...Array.from({ length: 200 }, () => 0.15 + rnd() * 0.05), ...Array.from({ length: 300 }, noise), ...Array.from({ length: 200 }, () => 0.15 + rnd() * 0.05)]);
+    expect(longSilences(env, 10)).toHaveLength(1);
+  });
+  it("não corta nada numa fala contínua", async () => {
+    const { longSilences } = await import("@/lib/studio");
+    const env = new Float32Array(Array.from({ length: 800 }, (_, i) => 0.1 + 0.08 * Math.sin(i / 7)));
+    expect(longSilences(env, 10)).toHaveLength(0);
+  });
+});

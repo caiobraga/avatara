@@ -20,6 +20,8 @@ export type Take = Partial<Record<LayerName, Layer>> & {
   /** Duração da gravação, em segundos (pelo relógio da página). */
   duration: number;
   screenSize: { width: number; height: number };
+  /** A voz já passou pela redução de ruído com IA ao vivo. */
+  voiceDenoised?: boolean;
 };
 
 const VIDEO_TYPES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];

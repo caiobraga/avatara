@@ -4,6 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { formatClock, outputSize, pickFormat, recordingFileName } from "@/lib/presentation";
 import {
   alignEnvelopes,
+  longSilences,
+  removeRanges,
+  type AudioEnhance,
   editedDuration,
   editedToSource,
   envelope,
@@ -15,6 +18,7 @@ import {
   type Segment,
   type StudioLayout,
 } from "@/lib/studio";
+import { enhanceBuffer } from "./audio-fx";
 import { AvatarRenderer, type AvatarSource } from "./avatar-renderer";
 import { canvasImageUrl, composeFrame, frameOf } from "./compose";
 import { WorkerClock } from "@/components/recorder/compositor";
@@ -107,6 +111,13 @@ export function Editor(props: {
   /** Segundos entre um som no microfone e o mesmo som no arquivo do avatar (null: não medido). */
   const [align, setAlign] = useState<number | null>(null);
   const [voiceSource, setVoiceSource] = useState<VoiceSource>("mic");
+  // A voz que já passou pela IA ao vivo não precisa de outra passada (ela só tiraria um pouco de brilho).
+  const [enhance, setEnhance] = useState<AudioEnhance>({ denoise: !take.voiceDenoised, polish: true });
+  /** A voz ativa já tratada (key diz para qual fonte e opções). */
+  const [processed, setProcessed] = useState<{ key: string; buffer: AudioBuffer } | null>(null);
+  const [processing, setProcessing] = useState(false);
+  const [fxNote, setFxNote] = useState<string | null>(null);
+  const [silenceNote, setSilenceNote] = useState<string | null>(null);
   const [voiceVol, setVoiceVol] = useState(1);
   const [screenVol, setScreenVol] = useState(0.7);
   const [t, setT] = useState(0);
@@ -121,15 +132,16 @@ export function Editor(props: {
   const audioRef = useRef<AudioContext | null>(null);
   const rendererRef = useRef<AvatarRenderer | null>(null);
   const posterRef = useRef<HTMLImageElement | null>(null);
-  const stateRef = useRef({ segments, layout, lag, voiceVol, screenVol, t, voiceSource, align });
+  const stateRef = useRef({ segments, layout, lag, voiceVol, screenVol, t, voiceSource, align, processed: null as { key: string; buffer: AudioBuffer } | null, fxKey: "" });
   const playRef = useRef<{ ctxStart: number; editedStart: number; sources: AudioBufferSourceNode[]; raf: number } | null>(null);
   const cancelExportRef = useRef(false);
   const titleRef = useRef(props.defaultTitle);
   const dialog = useDialog();
 
+  const fxKey = `${voiceSource}:${enhance.denoise ? 1 : 0}${enhance.polish ? 1 : 0}`;
   // Os laços de desenho (requestAnimationFrame, relógio do Worker) leem o estado mais recente daqui.
   useLayoutEffect(() => {
-    stateRef.current = { segments, layout, lag, voiceVol, screenVol, t, voiceSource, align };
+    stateRef.current = { segments, layout, lag, voiceVol, screenVol, t, voiceSource, align, processed, fxKey };
     titleRef.current = title;
   });
   const total = editedDuration(segments);
@@ -179,6 +191,35 @@ export function Editor(props: {
       void ctx.close().catch(() => undefined);
     };
   }, [take, props.posterUrl]);
+
+  // Trata a voz ativa (IA de ruído, compressor, volume) uma vez, fora do tempo real, a cada mudança das opções.
+  useEffect(() => {
+    if (!media) return;
+    const raw = voiceSource === "avatar" && media.avatarVoice ? media.avatarVoice : media.voice;
+    if (!raw || (!enhance.denoise && !enhance.polish)) return;
+    let cancelled = false;
+    const key = fxKey;
+    const id = requestAnimationFrame(() => {
+      setProcessing(true);
+      enhanceBuffer(raw, enhance)
+        .then(({ buffer, denoised }) => {
+          if (cancelled) return;
+          setProcessed({ key, buffer });
+          setFxNote(enhance.denoise && !denoised ? "A redução de ruído com IA não carregou neste navegador: ficou só o tratamento da voz." : null);
+        })
+        .catch((err) => {
+          console.warn("tratamento do áudio falhou:", err);
+          if (!cancelled) setFxNote("Não deu para tratar o áudio neste navegador: o vídeo sai com a voz como foi gravada.");
+        })
+        .finally(() => {
+          if (!cancelled) setProcessing(false);
+        });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(id);
+    };
+  }, [media, voiceSource, enhance, fxKey]);
 
   useEffect(
     () => () => {
@@ -273,7 +314,8 @@ export function Editor(props: {
     ) => {
       // A voz da Anam sai do arquivo do avatar no mesmo ponto do vídeo dele: pos = avatarTime(s).
       const useAvatarVoice = st.voiceSource === "avatar" && m.avatarVoice;
-      const voiceBuf = useAvatarVoice ? m.avatarVoice : m.voice;
+      const fx = stateRef.current.processed;
+      const voiceBuf = fx && fx.key === stateRef.current.fxKey ? fx.buffer : useAvatarVoice ? m.avatarVoice : m.voice;
       const voiceOffset = useAvatarVoice ? -(avatarTime(0, st)) : (take.voice?.offset ?? 0);
       const sources: AudioBufferSourceNode[] = [];
       let edited = 0;
@@ -379,7 +421,7 @@ export function Editor(props: {
     void play();
     // Só quando estes mudam; play/pause mudam junto com media.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [segments, voiceVol, screenVol, lag, voiceSource]);
+  }, [segments, voiceVol, screenVol, lag, voiceSource, processed]);
 
   const seekEdited = (edited: number) => {
     const wasPlaying = Boolean(playRef.current);
@@ -411,6 +453,35 @@ export function Editor(props: {
     let segs = splitAt(segments, sourceNow);
     segs = segs.map((s) => (s.start >= sourceNow - 1e-6 ? { ...s, removed: true } : s));
     setSegments(segs);
+  };
+
+  /** Corta as pausas longas da fala (mais de 1,2 s), deixando um respiro nas pontas. */
+  const cutSilences = () => {
+    if (!media) return;
+    const st = stateRef.current;
+    const useAvatar = st.voiceSource === "avatar" && media.avatarVoice;
+    // A voz já limpa pela IA, quando houver: nela as pausas ficam em silêncio de verdade.
+    const fx = st.processed && st.processed.key === st.fxKey ? st.processed.buffer : null;
+    const buf = fx ?? (useAvatar ? media.avatarVoice : media.voice);
+    if (!buf) {
+      setSilenceNote("Esta gravação não tem a voz para achar as pausas.");
+      return;
+    }
+    const env = envelope(buf.getChannelData(0), buf.sampleRate, 10);
+    // Tempo no áudio → tempo de fonte (o mesmo mapa usado para tocar).
+    const shift = useAvatar ? -avatarTime(0, st) : (take.voice?.offset ?? 0);
+    const ranges = longSilences(env, 10)
+      .map((r) => ({ start: Math.max(0, r.start + shift), end: Math.min(duration, r.end + shift) }))
+      .filter((r) => r.end - r.start > 0.2);
+    if (!ranges.length) {
+      setSilenceNote("Não achamos pausas longas para cortar.");
+      return;
+    }
+    const before = editedDuration(st.segments);
+    const next = removeRanges(st.segments, ranges);
+    setSegments(next);
+    const saved = before - editedDuration(next);
+    setSilenceNote(`${ranges.length} ${ranges.length === 1 ? "pausa cortada" : "pausas cortadas"} (${saved.toFixed(1).replace(".", ",")} s a menos). Dá para desfazer.`);
   };
 
   /** Guarda o vídeo exportado em "Meus vídeos" (Minha área). */
@@ -674,15 +745,22 @@ export function Editor(props: {
             <button type="button" onClick={cutAfter} disabled={busy} className="rounded-full bg-white px-3 py-1.5 ring-1 ring-black/10 disabled:opacity-50">
               Cortar daqui até o fim ⇥
             </button>
+            <button type="button" onClick={cutSilences} disabled={busy || !media} className="rounded-full bg-white px-3 py-1.5 ring-1 ring-black/10 disabled:opacity-50">
+              ✂ Cortar pausas longas
+            </button>
             <button
               type="button"
-              onClick={() => setSegments(initialSegments(duration))}
+              onClick={() => {
+                setSegments(initialSegments(duration));
+                setSilenceNote(null);
+              }}
               disabled={busy}
               className="rounded-full px-3 py-1.5 text-stone-600 disabled:opacity-50"
             >
               Desfazer todos os cortes
             </button>
           </div>
+          {silenceNote && <p className="text-xs text-emerald-800">{silenceNote}</p>}
           <p className="text-xs text-muted">
             Clique na linha para ir a um ponto. “Dividir aqui” separa o trecho em dois; depois corte o que não quer. Trechos
             riscados não entram no vídeo.
@@ -703,7 +781,7 @@ export function Editor(props: {
           <button
             type="button"
             onClick={() => void exportVideo()}
-            disabled={!media || busy || total <= 0}
+            disabled={!media || busy || total <= 0 || processing}
             className="bg-brand rounded-full px-6 py-3 font-semibold text-white shadow-lg disabled:opacity-50"
           >
             {busy ? `Exportando… ${Math.round((exporting ?? 0) * 100)}%` : "⬇ Exportar o vídeo"}
@@ -796,6 +874,27 @@ export function Editor(props: {
                 </span>
               </label>
             )}
+          </div>
+          <div className="space-y-1.5 text-sm">
+            <span className="font-semibold">Melhorar o áudio</span>
+            <label className="flex items-start gap-2">
+              <input type="checkbox" checked={enhance.denoise} onChange={(e) => setEnhance((x) => ({ ...x, denoise: e.target.checked }))} className="mt-1" />
+              <span>
+                Redução de ruído com IA
+                <span className="block text-xs text-muted">
+                  {take.voiceDenoised ? "A voz já passou pela IA na gravação; ligue para limpar mais." : "Tira ventilador, teclado, eco leve e barulho de fundo."}
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input type="checkbox" checked={enhance.polish} onChange={(e) => setEnhance((x) => ({ ...x, polish: e.target.checked }))} className="mt-1" />
+              <span>
+                Voz de estúdio
+                <span className="block text-xs text-muted">Corta graves abafados, equaliza, comprime e deixa o volume no padrão.</span>
+              </span>
+            </label>
+            {processing && <p className="text-xs text-muted" role="status">Tratando o áudio…</p>}
+            {fxNote && <p className="text-xs text-amber-800">{fxNote}</p>}
           </div>
           <label className="block space-y-1 text-sm">
             <span className="font-semibold">Volume da sua voz</span>

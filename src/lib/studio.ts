@@ -163,6 +163,67 @@ export function sourceToEdited(segments: Segment[], t: number): number {
   return acc;
 }
 
+// ---------------------------------------------------------------- Áudio
+
+/** Tratamento da voz (components/studio/audio-fx.ts). */
+export interface AudioEnhance {
+  /** Redução de ruído com IA (GTCRN ou RNNoise). */
+  denoise: boolean;
+  /** Compressor, presença, limitador e volume padrão. */
+  polish: boolean;
+}
+
+/**
+ * Silêncios longos na voz, para cortar: trechos em que o volume (envelope em
+ * janelas de frameMs) fica abaixo do limiar por mais de minSilence segundos.
+ * Cada corte deixa `margin` segundos de respiro nas pontas. Tempos em segundos,
+ * a partir do começo do áudio.
+ */
+export function longSilences(
+  env: Float32Array,
+  frameMs: number,
+  opts: { threshold?: number; minSilence?: number; margin?: number } = {},
+): { start: number; end: number }[] {
+  const frame = frameMs / 1000;
+  // Limiar relativo: acima do ruído de fundo (percentil 10) e bem abaixo da fala típica (percentil 90).
+  const sorted = Array.from(env).sort((a, b) => a - b);
+  const p10 = sorted[Math.floor(sorted.length * 0.1)] ?? 0;
+  const p90 = sorted[Math.floor(sorted.length * 0.9)] ?? 0;
+  const threshold = opts.threshold ?? Math.min(Math.max(0.004, p10 * 2.5, p90 * 0.12), p90 * 0.4);
+  const minSilence = opts.minSilence ?? 1.2;
+  const margin = opts.margin ?? 0.3;
+  const out: { start: number; end: number }[] = [];
+  let runStart = -1;
+  for (let i = 0; i <= env.length; i++) {
+    const quiet = i < env.length && env[i] < threshold;
+    if (quiet && runStart < 0) runStart = i;
+    if (!quiet && runStart >= 0) {
+      const start = runStart * frame;
+      const end = i * frame;
+      // O silêncio do começo e do fim também sai (com respiro só do lado da fala).
+      const atStart = runStart === 0;
+      const atEnd = i === env.length;
+      if (end - start >= minSilence) {
+        const s = atStart ? 0 : start + margin;
+        const e = atEnd ? end : end - margin;
+        if (e - s > 0.2) out.push({ start: s, end: e });
+      }
+      runStart = -1;
+    }
+  }
+  return out;
+}
+
+/** Marca como cortados os intervalos dados (tempo de fonte), dividindo os trechos nas pontas. */
+export function removeRanges(segments: Segment[], ranges: { start: number; end: number }[]): Segment[] {
+  let segs = segments;
+  for (const r of ranges) {
+    segs = splitAt(splitAt(segs, r.start, 0.05), r.end, 0.05);
+    segs = segs.map((s) => (s.start >= r.start - 1e-6 && s.end <= r.end + 1e-6 ? { ...s, removed: true } : s));
+  }
+  return segs;
+}
+
 // ---------------------------------------------------------------- Layout
 
 export type AvatarBackground =

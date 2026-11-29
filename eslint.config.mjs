@@ -16,6 +16,8 @@ const eslintConfig = defineConfig([
     "cloudflare-env.d.ts",
     ".open-next/**",
     ".wrangler/**",
+    // Worklets prontos da @sapphi-red/web-noise-suppressor (copiados, minificados):
+    "public/studio/ruido/**",
   ]),
 ]);
 
