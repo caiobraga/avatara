@@ -15,7 +15,6 @@ import {
 } from "@/db/schema";
 import { checkPix, createPix, simulatePixPayment, AbacatePayError } from "./abacatepay";
 import { anamConfigured } from "./anam";
-import { claudeConfigured } from "./claude";
 import { refundQuota, takeQuota } from "./guard";
 import { callbackToken, createVideo, getVideo, HeyGenError, HeyGenUncertainError } from "./heygen";
 import { newId } from "./ids";
@@ -55,11 +54,11 @@ export async function listAllCreators(): Promise<Creator[]> {
   return db.select().from(creators).orderBy(desc(creators.demo), creators.name);
 }
 
-/** A sala abre o vídeo realista só quando a Anam, o Claude e o avatar do criador estão prontos. */
+/** A sala abre o vídeo realista quando a Anam e o avatar do criador estão prontos (o Claude é só para as perguntas). */
 export function hasLiveVideo<C extends Pick<Creator, "licenseActive" | "anamAvatarId" | "anamVoiceId">>(
   c: C,
 ): c is C & { anamAvatarId: string; anamVoiceId: string } {
-  return anamConfigured() && claudeConfigured() && Boolean(c.licenseActive && c.anamAvatarId && c.anamVoiceId);
+  return anamConfigured() && Boolean(c.licenseActive && c.anamAvatarId && c.anamVoiceId);
 }
 
 /** O avatar tem de onde a HeyGen fazer o vídeo: um avatar dela ou um retrato público (https). */

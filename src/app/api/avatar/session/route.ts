@@ -1,6 +1,5 @@
 import * as z from "zod/v4";
 import { AnamError, anamConfigured, createSessionToken } from "@/lib/anam";
-import { claudeConfigured } from "@/lib/claude";
 import { callerKey, QuotaError, rejectCrossSite, refundQuota, takeQuota, withinBurstLimit } from "@/lib/guard";
 import { getCreator, hasLiveVideo } from "@/lib/market";
 
@@ -15,8 +14,9 @@ export async function POST(request: Request) {
   if (blocked) return blocked;
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Pedido inválido." }, { status: 400 });
-  // O cérebro do avatar é o Claude: sem ele, o vídeo abriria mudo. O cliente cai na reserva.
-  if (!anamConfigured() || !claudeConfigured()) {
+  // Sem o Claude o avatar ainda fala a saudação em vídeo; as perguntas recebem o
+  // aviso de manutenção da /api/chat. Sem a Anam, o cliente cai na reserva (voz do aparelho).
+  if (!anamConfigured()) {
     return Response.json({ error: "Avatar realista não configurado.", fallback: true }, { status: 503 });
   }
   const ip = await callerKey();
