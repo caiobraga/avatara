@@ -4,7 +4,12 @@ import { callerKey, rejectCrossSite, withinBurstLimit } from "@/lib/guard";
 import { getCreator } from "@/lib/market";
 import { generateOutfitDrafts, OutfitError } from "@/lib/outfits";
 
-const Body = z.object({ presetId: z.string().max(40).optional(), description: z.string().max(400).optional() });
+const Body = z.object({
+  presetId: z.string().max(40).optional(),
+  description: z.string().max(400).optional(),
+  remove: z.array(z.string().max(20)).max(8).optional(),
+  baseOutfitId: z.string().max(60).nullish(),
+});
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /** Gera 3 opções de roupa com IA para o dono do avatar escolher (lib/outfits.ts). */

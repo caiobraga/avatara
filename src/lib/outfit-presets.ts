@@ -22,6 +22,14 @@ export const OUTFIT_PRESETS: OutfitPreset[] = [
   { id: "chef", label: "Dólmã de chef", prompt: "a white double-breasted chef jacket" },
 ];
 
+/** Acessórios que a IA pode tirar da foto (em inglês para o FLUX.2). */
+export const ACCESSORIES: OutfitPreset[] = [
+  { id: "fones", label: "Fones de ouvido", prompt: "the headphones or headset" },
+  { id: "microfone", label: "Microfone e fios", prompt: "any microphone and all cables or wires" },
+  { id: "oculos", label: "Óculos", prompt: "the eyeglasses or sunglasses" },
+  { id: "chapeu", label: "Boné ou chapéu", prompt: "the cap or hat" },
+];
+
 /** Pedidos que não geramos: o rosto é de uma pessoa real, a roupa fica sempre apropriada para vídeo. */
 const BLOCKED =
   /(?<!\p{L})(nu|nua|nus|nuas|pelad[oa]s?|sem roupa|lingerie|calcinha|cueca|suti[aã]|biqu[ií]ni|sunga|topless|transparente|seminu[a]?|sexy|sensual|er[oó]tic[oa]|fetiche|naked|nude|underwear|bikini)(?!\p{L})/iu;

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useDialog } from "@/components/dialog";
-import { OUTFIT_PRESETS, outfitRefusal } from "@/lib/outfit-presets";
+import { ACCESSORIES, OUTFIT_PRESETS, outfitRefusal } from "@/lib/outfit-presets";
 
 /**
  * Visuais do avatar: o principal (do vídeo de consentimento) e os criados depois.
@@ -100,6 +100,8 @@ export function OutfitPicker(props: {
       {creating && (
         <OutfitCreator
           creatorId={props.creatorId}
+          mainImageUrl={props.mainImageUrl}
+          outfits={props.outfits}
           onCancel={() => setCreating(false)}
           onCreated={(o) => {
             props.onChange([o, ...props.outfits]);
@@ -112,7 +114,15 @@ export function OutfitPicker(props: {
   );
 }
 
-function OutfitCreator(props: { creatorId: string; onCancel: () => void; onCreated: (o: OutfitView) => void }) {
+interface CreatorProps {
+  creatorId: string;
+  mainImageUrl: string;
+  outfits: OutfitView[];
+  onCancel: () => void;
+  onCreated: (o: OutfitView) => void;
+}
+
+function OutfitCreator(props: CreatorProps) {
   return (
     <div className="space-y-3 rounded-2xl bg-stone-50 p-3 ring-1 ring-black/5">
       <p className="text-sm font-semibold">✦ Novo visual com IA</p>
@@ -126,8 +136,13 @@ interface Draft {
   dataUrl: string;
 }
 
-/** Escolhe ou descreve a roupa; a IA troca só a roupa na foto do consentimento (3 opções). */
-function AiOutfit(props: { creatorId: string; onCancel: () => void; onCreated: (o: OutfitView) => void }) {
+/**
+ * Escolhe ou descreve a roupa e os acessórios para tirar; a IA muda só isso na
+ * foto de base (o consentimento ou um visual já criado) e mostra 3 opções.
+ */
+function AiOutfit(props: CreatorProps) {
+  const [baseId, setBaseId] = useState<string | null>(null);
+  const [remove, setRemove] = useState<string[]>([]);
   const [presetId, setPresetId] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -137,10 +152,18 @@ function AiOutfit(props: { creatorId: string; onCancel: () => void; onCreated: (
   const [error, setError] = useState<string | null>(null);
 
   const preset = OUTFIT_PRESETS.find((p) => p.id === presetId);
-  const canGenerate = Boolean(preset) || !outfitRefusal(description);
+  const typed = description.trim();
+  const canGenerate = Boolean(preset) || (typed ? !outfitRefusal(typed) : remove.length > 0);
+  /** Nome sugerido: "Blazer preto, sem fones de ouvido". */
+  const suggestedName = () => {
+    const base = props.outfits.find((o) => o.id === baseId)?.name;
+    const clothes = preset?.label ?? (typed ? typed.slice(0, 30) : base);
+    const without = ACCESSORIES.filter((a) => remove.includes(a.id)).map((a) => a.label.toLowerCase());
+    return [clothes, without.length ? `sem ${without.join(" e ")}` : ""].filter(Boolean).join(", ").slice(0, 40) || "Visual novo";
+  };
 
   const generate = async () => {
-    const refused = preset ? null : outfitRefusal(description);
+    const refused = preset || !typed ? null : outfitRefusal(typed);
     if (refused) {
       setError(refused);
       return;
@@ -152,13 +175,17 @@ function AiOutfit(props: { creatorId: string; onCancel: () => void; onCreated: (
       const res = await fetch(`/api/creators/${props.creatorId}/outfits/drafts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(preset ? { presetId: preset.id } : { description }),
+        body: JSON.stringify({
+          ...(preset ? { presetId: preset.id } : typed ? { description: typed } : {}),
+          remove,
+          baseOutfitId: baseId,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as { drafts?: Draft[]; error?: string };
       if (!res.ok || !data.drafts?.length) throw new Error(data.error ?? "A IA não conseguiu gerar agora.");
       setDrafts(data.drafts);
       setChosen(data.drafts[0].id);
-      setName((n) => n || preset?.label || description.slice(0, 40));
+      setName(suggestedName());
       setPhase("pick");
     } catch (err) {
       setError(err instanceof Error ? err.message : "A IA não conseguiu gerar agora.");
@@ -189,9 +216,52 @@ function AiOutfit(props: { creatorId: string; onCancel: () => void; onCreated: (
   return (
     <div className="space-y-3">
       <p className="text-xs text-stone-600">
-        Escolha ou descreva a roupa. A IA troca só a roupa na sua foto do vídeo de consentimento e mostra 3 opções. Escolha a
-        que ficou mais parecida com você.
+        Troque a roupa, tire acessórios, ou os dois. A IA muda só isso na foto e mostra 3 opções. Escolha a que ficou mais
+        parecida com você.
       </p>
+      {props.outfits.length > 0 && (
+        <div className="space-y-1">
+          <span className="text-xs font-semibold">Partir de</span>
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {[{ id: null, name: "Principal", imageUrl: props.mainImageUrl }, ...props.outfits].map((o) => (
+              <button
+                key={o.id ?? "principal"}
+                type="button"
+                disabled={busy}
+                onClick={() => setBaseId(o.id)}
+                aria-pressed={baseId === o.id}
+                className={`w-14 shrink-0 overflow-hidden rounded-xl ring-2 disabled:opacity-50 ${baseId === o.id ? "ring-brand-2" : "ring-transparent hover:ring-black/10"}`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- imagem de avatar externa */}
+                <img src={o.imageUrl} alt="" className="aspect-[3/4] w-full object-cover" />
+                <span className="block truncate px-0.5 text-[10px]">{o.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="space-y-1">
+        <span className="text-xs font-semibold">Tirar acessórios</span>
+        <div className="flex flex-wrap gap-1.5">
+          {ACCESSORIES.map((a) => {
+            const on = remove.includes(a.id);
+            return (
+              <button
+                key={a.id}
+                type="button"
+                disabled={busy}
+                onClick={() => setRemove((r) => (on ? r.filter((x) => x !== a.id) : [...r, a.id]))}
+                aria-pressed={on}
+                className={`rounded-full px-2.5 py-1 text-xs ring-1 disabled:opacity-50 ${on ? "bg-ink text-white ring-ink" : "bg-white ring-black/10 hover:bg-stone-100"}`}
+              >
+                {on ? "✓ " : ""}
+                {a.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <span className="block text-xs font-semibold">Roupa {remove.length ? "(opcional: sem escolher, fica a mesma)" : ""}</span>
       <div className="flex flex-wrap gap-1.5">
         {OUTFIT_PRESETS.map((p) => (
           <button

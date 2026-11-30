@@ -14,7 +14,7 @@ import { AnamError, anamConfigured, createAvatarFromPhoto, deleteAvatar } from "
 import { QuotaError, refundQuota, takeQuota } from "./guard";
 import { newId } from "./ids";
 import { copyToBlob, deleteBlobs, deletePrefix, getBlob, keyFromPublicUrl, putBlob } from "./media";
-import { OUTFIT_PRESETS, outfitRefusal } from "./outfit-presets";
+import { ACCESSORIES, OUTFIT_PRESETS, outfitRefusal } from "./outfit-presets";
 
 /** Visuais por criador, além do principal (cada um é um avatar pago na Anam). */
 export const MAX_OUTFITS = 6;
@@ -151,12 +151,23 @@ function draftPrefix(creatorId: string) {
   return `outfit-drafts/${creatorId}/`;
 }
 
-/** Instrução para o FLUX.2: a mesma pessoa e o mesmo enquadramento, só a roupa muda. */
-function outfitPrompt(clothing: string): string {
+/**
+ * Instrução para o FLUX.2: a mesma pessoa e o mesmo enquadramento; muda só a
+ * roupa (se pedida) e tira os acessórios (se pedidos).
+ */
+function outfitPrompt(input: { clothing: string | null; remove: string[] }): string {
+  const keep = input.clothing
+    ? "Keep the exact same person: same face, facial features, skin tone, hair, beard, expression, head position and framing. "
+    : "Keep the exact same person: same face, facial features, skin tone, hair, beard, expression, head position, framing and the same clothing. ";
+  const change = input.clothing ? `Change only the clothing to: ${input.clothing}. ` : "";
+  const remove = input.remove.length
+    ? `${input.clothing ? "Also remove" : "Remove"} completely: ${input.remove.join("; ")}. Where they were, show the natural ears, hair and skin consistent with the person. `
+    : "";
   return (
-    "Keep the exact same person: same face, facial features, skin tone, hairstyle, expression, head position and framing. " +
-    `Change only the clothing to: ${clothing}. Fully clothed, appropriate for a professional video. ` +
-    "Photorealistic front-facing head-and-shoulders portrait, soft even lighting, plain light gray background."
+    keep +
+    change +
+    remove +
+    "Fully clothed, appropriate for a professional video. Photorealistic front-facing head-and-shoulders portrait, soft even lighting, plain light gray background."
   );
 }
 
@@ -185,19 +196,33 @@ export interface OutfitDraft {
  * Gera 3 opções de roupa a partir de um botão pronto (presetId) ou de uma
  * descrição. As opções anteriores deste criador são apagadas.
  */
-export async function generateOutfitDrafts(creator: Creator, input: { presetId?: string; description?: string }): Promise<OutfitDraft[]> {
+export async function generateOutfitDrafts(
+  creator: Creator,
+  input: { presetId?: string; description?: string; remove?: string[]; baseOutfitId?: string | null },
+): Promise<OutfitDraft[]> {
   if (creator.demo) throw new OutfitError("Avatares de demonstração não ganham visuais novos.", 403);
   if (creator.consentStatus !== "accepted" || !creator.licenseActive) {
     throw new OutfitError("O avatar precisa da licença ativa para ganhar um visual novo.", 409);
   }
   const preset = OUTFIT_PRESETS.find((p) => p.id === input.presetId);
   const description = (input.description ?? "").trim();
-  if (!preset) {
+  const remove = ACCESSORIES.filter((a) => input.remove?.includes(a.id)).map((a) => a.prompt);
+  if (!preset && description) {
     const refused = outfitRefusal(description);
     if (refused) throw new OutfitError(refused);
   }
-  const reference = await consentFrame(creator.id);
-  if (!reference) throw new OutfitError("Não achamos o vídeo de consentimento para usar de referência.", 409);
+  const clothing = preset ? preset.prompt : description || null;
+  if (!clothing && !remove.length) throw new OutfitError("Escolha uma roupa ou um acessório para tirar.");
+  // A base: o quadro do consentimento, ou a imagem de um visual já criado (também nascida dele).
+  let reference: Blob | null;
+  if (input.baseOutfitId) {
+    const base = await getOutfit(creator.id, input.baseOutfitId);
+    if (!base?.frameKey) throw new OutfitError("Este visual não existe mais.", 404);
+    reference = await getBlob(base.frameKey);
+  } else {
+    reference = await consentFrame(creator.id);
+  }
+  if (!reference) throw new OutfitError("Não achamos a foto de base para gerar o visual.", 409);
   try {
     await takeQuota("image");
   } catch (err) {
@@ -205,7 +230,7 @@ export async function generateOutfitDrafts(creator: Creator, input: { presetId?:
     throw err;
   }
   await deletePrefix(draftPrefix(creator.id));
-  const prompt = outfitPrompt(preset ? preset.prompt : description);
+  const prompt = outfitPrompt({ clothing, remove });
   const base = Math.floor(Math.random() * 1_000_000);
   const results = await Promise.allSettled(Array.from({ length: DRAFTS }, (_, i) => runFlux(reference, prompt, base + i * 7919)));
   const drafts: OutfitDraft[] = [];
