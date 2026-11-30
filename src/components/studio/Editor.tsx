@@ -4,7 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { formatClock, outputSize, pickFormat, recordingFileName } from "@/lib/presentation";
 import {
   alignEnvelopes,
+  avatarVoiceCut,
   longSilences,
+  stitchVoice,
   removeRanges,
   type AudioEnhance,
   editedDuration,
@@ -47,9 +49,31 @@ interface Media {
   screen: HTMLVideoElement;
   avatar: HTMLVideoElement | null;
   voice: AudioBuffer | null;
-  /** A voz que voltou da Anam, no mesmo arquivo do vídeo do avatar: sempre junto da boca. */
+  /**
+   * A voz que voltou da Anam, no mesmo arquivo do vídeo do avatar: sempre junto da boca.
+   * Se a conexão caiu, dali em diante é a voz do microfone, no mesmo relógio (stitchVoice).
+   */
   avatarVoice: AudioBuffer | null;
   screenAudio: AudioBuffer | null;
+  /** Segundos no arquivo do avatar em que a conexão caiu (dali em diante, a foto); null: não caiu. */
+  avatarEnd: number | null;
+}
+
+/**
+ * Se a conexão do avatar caiu durante a gravação, a voz dele para ali, mas o
+ * microfone gravou até o fim: junta as duas num só áudio, no relógio do arquivo
+ * do avatar. `base`: onde um som do microfone aparece no arquivo do avatar.
+ */
+function stitchAvatarVoice(back: AudioBuffer, voice: AudioBuffer, base: number, lost: number): { buffer: AudioBuffer; cut: number } | null {
+  if (back.sampleRate !== voice.sampleRate) return null;
+  const rate = back.sampleRate;
+  const cut = avatarVoiceCut(envelope(back.getChannelData(0), rate, 10), 10, lost);
+  const channels = Array.from({ length: back.numberOfChannels }, (_, c) =>
+    stitchVoice(back.getChannelData(c), voice.getChannelData(Math.min(c, voice.numberOfChannels - 1)), rate, base, cut),
+  );
+  const buffer = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate: rate });
+  channels.forEach((d, c) => buffer.copyToChannel(d, c));
+  return { buffer, cut };
 }
 
 type VoiceSource = "avatar" | "mic";
@@ -138,6 +162,7 @@ export function Editor(props: {
   const [processing, setProcessing] = useState(false);
   const [fxNote, setFxNote] = useState<string | null>(null);
   const [silenceNote, setSilenceNote] = useState<string | null>(null);
+  const [dropNote, setDropNote] = useState<string | null>(null);
   const [voiceVol, setVoiceVol] = useState(1);
   const [screenVol, setScreenVol] = useState(0.7);
   const [t, setT] = useState(0);
@@ -193,15 +218,40 @@ export function Editor(props: {
           take.avatar ? decodeLayer(ctx, take.avatar.blob) : null,
         ]);
         if (cancelled) return;
-        const avatarVoice = back && loudness(back) > 0.003 ? back : null;
-        if (voice && avatarVoice) setAlign(measureAlign(voice, avatarVoice));
+        let avatarVoice = back && loudness(back) > 0.003 ? back : null;
+        const measured = voice && avatarVoice ? measureAlign(voice, avatarVoice) : null;
+        if (voice && avatarVoice) setAlign(measured);
+        // A conexão do avatar caiu (marcada ao gravar, ou o arquivo dele acaba bem antes da tela):
+        // dali em diante, a foto e a voz do microfone. Sem isso, o vídeo ficava mudo até o fim.
+        const avo = take.avatar?.offset ?? 0;
+        const avatarLen = Math.max(back?.duration ?? 0, avatar && Number.isFinite(avatar.duration) ? avatar.duration : 0);
+        const lost =
+          take.avatarLostAt !== undefined
+            ? Math.max(0, take.avatarLostAt - avo)
+            : take.avatar && avatarLen > 0 && avo + avatarLen < take.duration - 1
+              ? avatarLen
+              : null;
+        let avatarEnd = lost;
+        if (lost !== null && avatarVoice && voice) {
+          const base = measured ?? (take.voice?.offset ?? 0) - avo + DEFAULT_LAG;
+          const stitched = stitchAvatarVoice(avatarVoice, voice, base, lost);
+          if (stitched) {
+            avatarVoice = stitched.buffer;
+            avatarEnd = stitched.cut;
+          }
+        }
+        if (lost !== null) {
+          setDropNote(
+            `A conexão do avatar caiu aos ${formatClock((avo + (avatarEnd ?? lost)) * 1000)} da gravação: daí em diante o vídeo usa a foto do avatar e a voz do microfone.`,
+          );
+        }
         // Com a voz da Anam no arquivo do avatar, ela é a padrão: a boca e a voz saem juntas.
         setVoiceSource(avatarVoice ? "avatar" : "mic");
         // O relógio da página conta um pouco a mais que o vídeo da tela (o gravador demora a soltar o 1º quadro).
         const real = Number.isFinite(screen.duration) && screen.duration > 0 ? Math.min(take.duration, screen.duration) : take.duration;
         setDuration(real);
         setSegments(initialSegments(real));
-        setMedia({ screen, avatar, voice, avatarVoice, screenAudio });
+        setMedia({ screen, avatar, voice, avatarVoice, screenAudio, avatarEnd });
       } catch (err) {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : "Não deu para abrir a gravação.");
       }
@@ -304,7 +354,8 @@ export function Editor(props: {
     (m: Media, s: number, st: SyncState): AvatarSource => {
       const a = m.avatar;
       const at = positions(s, st).avatar;
-      if (a && a.videoWidth && at >= 0 && at <= (Number.isFinite(a.duration) ? a.duration : Infinity)) return frameOf(a);
+      const end = Math.min(Number.isFinite(a?.duration) ? a!.duration : Infinity, m.avatarEnd ?? Infinity);
+      if (a && a.videoWidth && at >= 0 && at <= end) return frameOf(a);
       return frameOf(posterRef.current);
     },
     [positions],
@@ -894,6 +945,7 @@ export function Editor(props: {
         <fieldset disabled={busy} className="space-y-4 rounded-3xl bg-white p-4 ring-1 ring-black/5 disabled:opacity-60">
           <div className="space-y-2 text-sm">
             <span className="font-semibold">Voz no vídeo</span>
+            {dropNote && <p className="text-xs text-amber-800">{dropNote}</p>}
             {media?.avatarVoice ? (
               <div className="grid gap-1.5">
                 <label className="flex items-start gap-2">

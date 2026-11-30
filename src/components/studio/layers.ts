@@ -20,6 +20,8 @@ export type Take = Partial<Record<LayerName, Layer>> & {
   /** Duração da gravação, em segundos (pelo relógio da página). */
   duration: number;
   screenSize: { width: number; height: number };
+  /** A conexão do avatar caiu durante a gravação: segundos desde o começo da tela. */
+  avatarLostAt?: number;
   /** A voz já passou pela redução de ruído com IA ao vivo. */
   voiceDenoised?: boolean;
 };
@@ -48,6 +50,12 @@ export class LayerRecorder {
   private running = new Map<LayerName, Running>();
   private t0 = 0;
   private stoppedAt = 0;
+  private avatarLostAt = 0;
+
+  /** A conexão do avatar caiu agora: a edição troca o avatar pela foto e a voz dele pelo microfone daqui em diante. */
+  markAvatarLost() {
+    if (!this.avatarLostAt) this.avatarLostAt = performance.now();
+  }
 
   /** Começa a gravar uma camada (pode ser chamada depois do start, para a camada que chega atrasada). */
   add(name: LayerName, tracks: MediaStreamTrack[], kind: "video" | "audio" | "av") {
@@ -98,6 +106,7 @@ export class LayerRecorder {
     this.running.clear();
     const take: Take = { duration: Math.max(0, (this.stoppedAt - t0) / 1000), screenSize };
     for (const e of entries) if (e) take[e[0]] = e[1];
+    if (this.avatarLostAt && take.avatar) take.avatarLostAt = Math.max(0, (this.avatarLostAt - t0) / 1000);
     return take;
   }
 

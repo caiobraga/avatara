@@ -35,7 +35,9 @@ type Phase = "setup" | "connecting" | "ready" | "countdown" | "recording" | "sav
 
 /** A Anam encerra a sessão em 5 min (lib/anam.ts): a gravação para um pouco antes. */
 const SESSION_MS = 300_000;
-const STOP_MARGIN_MS = 6_000;
+const STOP_MARGIN_MS = 10_000;
+/** A prévia desenha a cada quadro, mas o medidor e os relógios da tela mudam no máximo a cada 100 ms. */
+const UI_EVERY_MS = 100;
 const LAYOUT_KEY = "avatara.estudio.layout";
 const VIDEO_ID = "studio-avatar-video";
 
@@ -161,6 +163,7 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
   // as camadas são gravadas direto das fontes, não deste desenho.
   useEffect(() => {
     let raf = 0;
+    let lastUi = 0;
     const meter = new Float32Array(1024);
     const loop = () => {
       raf = requestAnimationFrame(loop);
@@ -185,6 +188,11 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
         ctx.fillRect(0, 0, W, H);
         renderer.draw(ctx, avatarSource(), { x: 0, y: 0, w: W, h: H, r: 0 }, layoutRef.current.background);
       }
+      // Mudar o estado a cada quadro redesenhava o estúdio inteiro 60 vezes por segundo, e a página
+      // gravando ficava sem fôlego para a conexão do avatar (o SDK da Anam a dá por morta em 3 s).
+      const now = performance.now();
+      if (now - lastUi < UI_EVERY_MS) return;
+      lastUi = now;
       const an = analyserRef.current;
       if (an) {
         an.getFloatTimeDomainData(meter);
@@ -293,15 +301,19 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
         },
         onClosed: (reason) => {
           setAvatarLive(false);
+          recRef.current?.markAvatarLost();
           notice(`${reason} O resto do vídeo sai com a foto do avatar.`);
         },
       });
       avatar.onSpeaking = setSpeaking;
       avatarRef.current = avatar;
+      // O relógio da sessão começa no pedido do token: a Anam pode contar os 5 minutos antes de o vídeo
+      // chegar, e a gravação precisa parar antes dela (senão a conexão cai no meio).
+      const openedAt = performance.now();
       try {
         await avatar.open();
         await avatar.attachMic(ctx, source);
-        sessionAtRef.current = performance.now();
+        sessionAtRef.current = openedAt;
       } catch (err) {
         await avatar.close();
         avatarRef.current = null;
@@ -358,11 +370,13 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
     if (screen.getAudioTracks().length) rec.add("screenAudio", screen.getAudioTracks(), "audio");
     const voice = voiceRef.current ?? micRef.current;
     if (voice) rec.add("voice", voice.getAudioTracks(), "audio");
-    if (avatarVideoRef.current) {
+    // Só com o avatar ainda ao vivo: se a conexão caiu antes de gravar, ele entra como foto.
+    const avatarTracks = avatarVideoRef.current?.getVideoTracks().filter((t) => t.readyState === "live") ?? [];
+    if (avatarTracks.length && avatarRef.current?.live) {
       // Vídeo e áudio do avatar no mesmo arquivo: a boca e a voz que voltam da Anam ficam juntas.
-      const tracks = [...avatarVideoRef.current.getVideoTracks()];
-      const audio = avatarAudioRef.current?.getAudioTracks() ?? avatarVideoRef.current.getAudioTracks();
-      for (const t of audio) if (!tracks.some((x) => x.id === t.id)) tracks.push(t);
+      const tracks = [...avatarTracks];
+      const audio = avatarAudioRef.current?.getAudioTracks() ?? avatarVideoRef.current!.getAudioTracks();
+      for (const t of audio) if (t.readyState === "live" && !tracks.some((x) => x.id === t.id)) tracks.push(t);
       rec.add("avatar", tracks, "av");
     }
     recRef.current = rec;
