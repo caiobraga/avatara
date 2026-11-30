@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { startTransition, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import type { FormState } from "@/app/actions";
 import type { OrderStatus } from "@/db/schema";
+import { useDialog, type ConfirmOptions } from "./dialog";
 
 /**
  * onSubmit dos formulários com useActionState. Envia pela action dentro de uma
@@ -35,14 +36,16 @@ export function ActionButton({
   action,
   label,
   variant = "ghost",
-  confirmText,
+  confirm,
 }: {
   action: () => Promise<FormState>;
   label: string;
   variant?: "primary" | "ghost" | "danger";
-  confirmText?: string;
+  /** Pergunta num modal antes de chamar a action (para o que não dá para desfazer). */
+  confirm?: ConfirmOptions;
 }) {
   const [pending, start] = useTransition();
+  const dialog = useDialog();
   const [result, setResult] = useState<FormState>(null);
   const cls = {
     primary: "bg-ink text-white hover:bg-black",
@@ -55,8 +58,8 @@ export function ActionButton({
         type="button"
         disabled={pending}
         aria-busy={pending}
-        onClick={() => {
-          if (confirmText && !confirm(confirmText)) return;
+        onClick={async () => {
+          if (confirm && !(await dialog.confirm(confirm))) return;
           start(async () => setResult(await action()));
         }}
         className={`rounded-full px-4 py-2 text-sm font-medium disabled:opacity-50 ${cls}`}
@@ -64,6 +67,7 @@ export function ActionButton({
         {pending ? "Aguarde…" : label}
       </button>
       <ActionResult result={result} />
+      {dialog.element}
     </span>
   );
 }
@@ -91,14 +95,22 @@ function ActionResult({ result }: { result: FormState }) {
 export function RejectButton({ action }: { action: (reason: string) => Promise<FormState> }) {
   const [pending, start] = useTransition();
   const [result, setResult] = useState<FormState>(null);
+  const dialog = useDialog();
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <button
         type="button"
         disabled={pending}
         aria-busy={pending}
-        onClick={() => {
-          const reason = prompt("Por que recusar? O vendedor vai ver o motivo.");
+        onClick={async () => {
+          const reason = await dialog.ask({
+            title: "Recusar este roteiro?",
+            message: "O vendedor vai ver o motivo. Sem motivo, ele lê que você preferiu não divulgar o produto.",
+            label: "Motivo (opcional)",
+            placeholder: "Ex.: não divulgo este tipo de produto",
+            confirmLabel: "Recusar",
+            tone: "danger",
+          });
           if (reason === null) return;
           start(async () => setResult(await action(reason)));
         }}
@@ -107,6 +119,7 @@ export function RejectButton({ action }: { action: (reason: string) => Promise<F
         {pending ? "Aguarde…" : "Recusar"}
       </button>
       <ActionResult result={result} />
+      {dialog.element}
     </span>
   );
 }

@@ -66,6 +66,18 @@ export async function deleteBlobs(keys: (string | null | undefined)[]): Promise<
   }
 }
 
+/** Apaga todos os arquivos com o prefixo (ex.: os rascunhos de um criador). */
+export async function deletePrefix(prefix: string): Promise<void> {
+  const bucket = getCloudflareContext().env.MEDIA;
+  if (!bucket) return;
+  try {
+    const list = await bucket.list({ prefix, limit: 100 });
+    if (list.objects.length) await bucket.delete(list.objects.map((o) => o.key));
+  } catch (err) {
+    console.error(JSON.stringify({ event: "media.delete_prefix_failed", prefix, error: String(err) }));
+  }
+}
+
 /** Lê um arquivo do R2 (ou null sem R2 ou sem o arquivo). */
 export async function getBlob(key: string): Promise<Blob | null> {
   const bucket = getCloudflareContext().env.MEDIA;

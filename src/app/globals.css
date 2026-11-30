@@ -186,3 +186,19 @@ body {
     transition: none;
   }
 }
+
+/* Modal de confirmação (components/dialog.tsx): entra subindo um pouco, com o fundo aparecendo. */
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@utility animate-dialog-in {
+  animation: dialog-in 160ms ease-out;
+}
+@keyframes backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@utility animate-backdrop-in {
+  animation: backdrop-in 160ms ease-out;
+}

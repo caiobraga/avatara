@@ -4,12 +4,15 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { canManageCreator } from "@/app/criador/access";
 import { PresentationRecorder } from "@/components/recorder/PresentationRecorder";
+import { Studio } from "@/components/studio/Studio";
 import { Card } from "@/components/ui";
 import { DEFAULT_LOOK } from "@/lib/looks";
+import { anamConfigured } from "@/lib/anam";
 import { getCreator, hasLiveVideo } from "@/lib/market";
+import { listOutfits } from "@/lib/outfits";
 import { firstName } from "@/lib/names";
 
-export const metadata: Metadata = { title: "Gravar apresentação", robots: { index: false } };
+export const metadata: Metadata = { title: "Estúdio", robots: { index: false } };
 
 /**
  * O criador grava uma apresentação com o próprio avatar: a tela dele com o
@@ -28,7 +31,7 @@ export default function RecordPage({ searchParams }: PageProps<"/criador/gravar"
 
 async function Recorder({ searchParams }: { searchParams: PageProps<"/criador/gravar">["searchParams"] }) {
   await connection();
-  const { id } = await searchParams;
+  const { id, modo } = await searchParams;
   const creator = typeof id === "string" ? await getCreator(id) : null;
   const back = (
     <Link href={creator ? `/criador?id=${creator.id}` : "/criador"} className="text-sm text-muted hover:text-foreground">
@@ -64,18 +67,55 @@ async function Recorder({ searchParams }: { searchParams: PageProps<"/criador/gr
 
   const live = creator.liveAvatar;
   const first = firstName(creator.name);
+  const scriptMode = modo === "roteiro";
+  const header = (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {back}
+        <Link href="/conta#videos" className="text-sm text-brand-2 hover:underline">
+          Meus vídeos →
+        </Link>
+      </div>
+      <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+        {scriptMode ? "Gravar com roteiro: " : "Estúdio de "}
+        <span className="text-brand">{first}</span>
+      </h1>
+      <p className="mt-1 max-w-2xl text-stone-600">
+        {scriptMode
+          ? "O avatar lê o seu roteiro com uma voz padrão em português, por cima da sua tela."
+          : "Mostre a sua tela e fale com a sua voz: o avatar fala junto, no canto do vídeo. Depois, corte e ajuste antes de baixar."}
+      </p>
+    </div>
+  );
+
+  if (!scriptMode) {
+    const outfits = creator.demo ? [] : await listOutfits(creator.id);
+    return (
+      <div className="space-y-5">
+        {header}
+        <Studio
+          creator={{
+            id: creator.id,
+            name: creator.name,
+            imageUrl: creator.imageUrl,
+            realtime: hasLiveVideo(creator),
+            canCreateOutfits: !creator.demo && anamConfigured(),
+          }}
+          outfits={outfits.map((o) => ({ id: o.id, name: o.name, imageUrl: o.imageUrl }))}
+          scriptModeHref={`/criador/gravar?id=${creator.id}&modo=roteiro`}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
-      <div>
-        {back}
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-          Gravar apresentação com <span className="text-brand">{first}</span>
-        </h1>
-        <p className="mt-1 max-w-2xl text-stone-600">
-          Mostre a sua tela enquanto o seu avatar apresenta: ele aparece no canto, fala o seu roteiro e tudo sai num
-          único vídeo.
-        </p>
-      </div>
+      {header}
+      <p className="text-sm">
+        <a href={`/criador/gravar?id=${creator.id}`} className="text-brand-2 underline">
+          ← Voltar ao estúdio (gravar com a minha voz)
+        </a>
+      </p>
       <PresentationRecorder
         firstName={first}
         creator={{

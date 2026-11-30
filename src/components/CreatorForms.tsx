@@ -18,44 +18,47 @@ const field =
 export function CreatorSettings({ creator, price }: { creator: Creator; price: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(updateCreatorAction, null);
   return (
-    <form action={action} onSubmit={submitWith(action)} className="grid gap-3">
-      <input type="hidden" name="id" value={creator.id} />
-      <label className="grid gap-1 text-sm">
-        Preço por vídeo
-        <input name="price" defaultValue={price} inputMode="decimal" className={field} />
-      </label>
-      <BlockedCategoriesPicker initial={creator.blockedCategories} />
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="autoApprove" defaultChecked={creator.autoApprove} className="mt-1" />
-        <span>Pré-aprovar roteiros que passam na revisão (o vídeo sai logo após o pagamento)</span>
-      </label>
-      {creator.consentStatus === "accepted" ? (
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" name="licenseActive" defaultChecked={creator.licenseActive} className="mt-1" />
-          <span>
-            Licença ativa. Desmarque para pausar: o avatar sai da vitrine na hora e nenhum vídeo novo é gerado.
-          </span>
+    <div className="grid gap-3">
+      <form action={action} onSubmit={submitWith(action)} className="grid gap-3">
+        <input type="hidden" name="id" value={creator.id} />
+        <label className="grid gap-1 text-sm">
+          Preço por vídeo
+          <input name="price" defaultValue={price} inputMode="decimal" className={field} />
         </label>
-      ) : (
-        <p className="text-sm text-stone-500">
-          {creator.consentStatus === "pending"
-            ? "A licença fica ativa quando o seu vídeo de consentimento passar."
-            : "Licença revogada: o seu rosto foi apagado e o avatar não volta."}
-        </p>
-      )}
-      <div className="flex items-center gap-3">
-        <button disabled={pending} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-white disabled:opacity-50">
-          {pending ? "Salvando…" : "Salvar"}
-        </button>
-        <FormError message={state?.error} />
-        {state?.ok && (
-          <span role="status" className="text-sm text-emerald-700">
-            {state.ok}
-          </span>
+        <BlockedCategoriesPicker initial={creator.blockedCategories} />
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="autoApprove" defaultChecked={creator.autoApprove} className="mt-1" />
+          <span>Pré-aprovar roteiros que passam na revisão (o vídeo sai logo após o pagamento)</span>
+        </label>
+        {creator.consentStatus === "accepted" ? (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="licenseActive" defaultChecked={creator.licenseActive} className="mt-1" />
+            <span>
+              Licença ativa. Desmarque para pausar: o avatar sai da vitrine na hora e nenhum vídeo novo é gerado.
+            </span>
+          </label>
+        ) : (
+          <p className="text-sm text-stone-500">
+            {creator.consentStatus === "pending"
+              ? "A licença fica ativa quando o seu vídeo de consentimento passar."
+              : "Licença revogada: o seu rosto foi apagado e o avatar não volta."}
+          </p>
         )}
-      </div>
+        <div className="flex items-center gap-3">
+          <button disabled={pending} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-white disabled:opacity-50">
+            {pending ? "Salvando…" : "Salvar"}
+          </button>
+          <FormError message={state?.error} />
+          {state?.ok && (
+            <span role="status" className="text-sm text-emerald-700">
+              {state.ok}
+            </span>
+          )}
+        </div>
+      </form>
+      {/* Fora do formulário: o modal de confirmação tem um <form> próprio, e um form dentro de outro enviava o "Salvar". */}
       {!creator.demo && <ConsentControls creator={creator} />}
-    </form>
+    </div>
   );
 }
 
@@ -80,7 +83,12 @@ function ConsentControls({ creator }: { creator: Creator }) {
         action={revokeConsentAction.bind(null, creator.id)}
         label="Revogar a licença e apagar meu rosto"
         variant="danger"
-        confirmText="Revogar de vez? O seu rosto é apagado e o avatar não volta."
+        confirm={{
+          title: "Revogar a licença de vez?",
+          message: "Apagamos o seu rosto, a foto, o vídeo de consentimento e os visuais, e recusamos os pedidos esperando você. Não dá para desfazer.",
+          confirmLabel: "Revogar e apagar",
+          tone: "danger",
+        }}
       />
     </div>
   );
