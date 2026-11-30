@@ -393,6 +393,34 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
     };
   }, [phase, notice]);
 
+  // Gravando, a pessoa quer mostrar o próprio site: um link na mesma aba fecharia o estúdio (e a
+  // gravação, o microfone e o avatar). Os links abrem numa aba nova e o estúdio segue gravando por
+  // trás; a tela inteira mostra o que ela clica. Sair da página de outro jeito pede confirmação.
+  useEffect(() => {
+    if (phase !== "countdown" && phase !== "recording" && phase !== "saving") return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      const url = new URL(a.href, location.href);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return;
+      if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
+      e.preventDefault();
+      e.stopPropagation();
+      window.open(url.href, "_blank");
+    };
+    const onLeave = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("beforeunload", onLeave);
+    return () => {
+      window.removeEventListener("click", onClick, true);
+      window.removeEventListener("beforeunload", onLeave);
+    };
+  }, [phase]);
+
   const cancelLive = useCallback(async () => {
     await releaseLive();
     go("setup");
@@ -482,9 +510,14 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
             </>
           )}
           {(phase === "recording" || phase === "countdown") && (
-            <button type="button" onClick={() => void stop()} className="rounded-full bg-ink px-6 py-3 font-semibold text-white">
-              ■ Parar e editar
-            </button>
+            <>
+              <button type="button" onClick={() => void stop()} className="rounded-full bg-ink px-6 py-3 font-semibold text-white">
+                ■ Parar e editar
+              </button>
+              <a href="/" target="_blank" rel="noopener" className="rounded-full bg-white px-5 py-2.5 text-sm font-medium ring-1 ring-black/10 hover:bg-stone-50">
+                ↗ Mostrar o site numa aba nova
+              </a>
+            </>
           )}
           {phase === "saving" && <span className="text-sm text-muted">Juntando as camadas…</span>}
           {live && (
@@ -500,7 +533,13 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
         {phase === "ready" && (
           <p className="text-sm text-stone-600">
             Fale um pouco: o avatar mexe a boca com a sua voz, meio segundo depois (no vídeo final fica sincronizado). Quando
-            estiver pronto, grave a tela.
+            estiver pronto, grave a tela. Para mostrar outras janelas ou este site, escolha <strong>Tela inteira</strong>.
+          </p>
+        )}
+        {phase === "recording" && (
+          <p className="text-sm text-stone-600">
+            Gravando. Pode ir para outras abas e programas: o estúdio continua gravando nesta aba. Os links do site abrem numa aba
+            nova; volte aqui para parar.
           </p>
         )}
         {unsupported && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{unsupported}</p>}
