@@ -35,7 +35,9 @@ type Phase = "setup" | "connecting" | "ready" | "countdown" | "recording" | "sav
 
 /** A Anam encerra a sessão em 5 min (lib/anam.ts): a gravação para um pouco antes. */
 const SESSION_MS = 300_000;
-const STOP_MARGIN_MS = 6_000;
+const STOP_MARGIN_MS = 10_000;
+/** A prévia desenha a cada quadro, mas o medidor e os relógios da tela mudam no máximo a cada 100 ms. */
+const UI_EVERY_MS = 100;
 const LAYOUT_KEY = "avatara.estudio.layout";
 const VIDEO_ID = "studio-avatar-video";
 
@@ -161,6 +163,7 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
   // as camadas são gravadas direto das fontes, não deste desenho.
   useEffect(() => {
     let raf = 0;
+    let lastUi = 0;
     const meter = new Float32Array(1024);
     const loop = () => {
       raf = requestAnimationFrame(loop);
@@ -185,6 +188,11 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
         ctx.fillRect(0, 0, W, H);
         renderer.draw(ctx, avatarSource(), { x: 0, y: 0, w: W, h: H, r: 0 }, layoutRef.current.background);
       }
+      // Mudar o estado a cada quadro redesenhava o estúdio inteiro 60 vezes por segundo, e a página
+      // gravando ficava sem fôlego para a conexão do avatar (o SDK da Anam a dá por morta em 3 s).
+      const now = performance.now();
+      if (now - lastUi < UI_EVERY_MS) return;
+      lastUi = now;
       const an = analyserRef.current;
       if (an) {
         an.getFloatTimeDomainData(meter);
@@ -293,15 +301,19 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
         },
         onClosed: (reason) => {
           setAvatarLive(false);
+          recRef.current?.markAvatarLost();
           notice(`${reason} O resto do vídeo sai com a foto do avatar.`);
         },
       });
       avatar.onSpeaking = setSpeaking;
       avatarRef.current = avatar;
+      // O relógio da sessão começa no pedido do token: a Anam pode contar os 5 minutos antes de o vídeo
+      // chegar, e a gravação precisa parar antes dela (senão a conexão cai no meio).
+      const openedAt = performance.now();
       try {
         await avatar.open();
         await avatar.attachMic(ctx, source);
-        sessionAtRef.current = performance.now();
+        sessionAtRef.current = openedAt;
       } catch (err) {
         await avatar.close();
         avatarRef.current = null;
@@ -358,11 +370,13 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
     if (screen.getAudioTracks().length) rec.add("screenAudio", screen.getAudioTracks(), "audio");
     const voice = voiceRef.current ?? micRef.current;
     if (voice) rec.add("voice", voice.getAudioTracks(), "audio");
-    if (avatarVideoRef.current) {
+    // Só com o avatar ainda ao vivo: se a conexão caiu antes de gravar, ele entra como foto.
+    const avatarTracks = avatarVideoRef.current?.getVideoTracks().filter((t) => t.readyState === "live") ?? [];
+    if (avatarTracks.length && avatarRef.current?.live) {
       // Vídeo e áudio do avatar no mesmo arquivo: a boca e a voz que voltam da Anam ficam juntas.
-      const tracks = [...avatarVideoRef.current.getVideoTracks()];
-      const audio = avatarAudioRef.current?.getAudioTracks() ?? avatarVideoRef.current.getAudioTracks();
-      for (const t of audio) if (!tracks.some((x) => x.id === t.id)) tracks.push(t);
+      const tracks = [...avatarTracks];
+      const audio = avatarAudioRef.current?.getAudioTracks() ?? avatarVideoRef.current!.getAudioTracks();
+      for (const t of audio) if (t.readyState === "live" && !tracks.some((x) => x.id === t.id)) tracks.push(t);
       rec.add("avatar", tracks, "av");
     }
     recRef.current = rec;
@@ -392,6 +406,34 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
       clock.dispose();
     };
   }, [phase, notice]);
+
+  // Gravando, a pessoa quer mostrar o próprio site: um link na mesma aba fecharia o estúdio (e a
+  // gravação, o microfone e o avatar). Os links abrem numa aba nova e o estúdio segue gravando por
+  // trás; a tela inteira mostra o que ela clica. Sair da página de outro jeito pede confirmação.
+  useEffect(() => {
+    if (phase !== "countdown" && phase !== "recording" && phase !== "saving") return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      const url = new URL(a.href, location.href);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return;
+      if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
+      e.preventDefault();
+      e.stopPropagation();
+      window.open(url.href, "_blank");
+    };
+    const onLeave = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("beforeunload", onLeave);
+    return () => {
+      window.removeEventListener("click", onClick, true);
+      window.removeEventListener("beforeunload", onLeave);
+    };
+  }, [phase]);
 
   const cancelLive = useCallback(async () => {
     await releaseLive();
@@ -482,9 +524,14 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
             </>
           )}
           {(phase === "recording" || phase === "countdown") && (
-            <button type="button" onClick={() => void stop()} className="rounded-full bg-ink px-6 py-3 font-semibold text-white">
-              ■ Parar e editar
-            </button>
+            <>
+              <button type="button" onClick={() => void stop()} className="rounded-full bg-ink px-6 py-3 font-semibold text-white">
+                ■ Parar e editar
+              </button>
+              <a href="/" target="_blank" rel="noopener" className="rounded-full bg-white px-5 py-2.5 text-sm font-medium ring-1 ring-black/10 hover:bg-stone-50">
+                ↗ Mostrar o site numa aba nova
+              </a>
+            </>
           )}
           {phase === "saving" && <span className="text-sm text-muted">Juntando as camadas…</span>}
           {live && (
@@ -500,7 +547,13 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
         {phase === "ready" && (
           <p className="text-sm text-stone-600">
             Fale um pouco: o avatar mexe a boca com a sua voz, meio segundo depois (no vídeo final fica sincronizado). Quando
-            estiver pronto, grave a tela.
+            estiver pronto, grave a tela. Para mostrar outras janelas ou este site, escolha <strong>Tela inteira</strong>.
+          </p>
+        )}
+        {phase === "recording" && (
+          <p className="text-sm text-stone-600">
+            Gravando. Pode ir para outras abas e programas: o estúdio continua gravando nesta aba. Os links do site abrem numa aba
+            nova; volte aqui para parar.
           </p>
         )}
         {unsupported && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{unsupported}</p>}

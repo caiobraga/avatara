@@ -224,6 +224,57 @@ export function removeRanges(segments: Segment[], ranges: { start: number; end: 
   return segs;
 }
 
+// ---------------------------------------------------------------- Queda do avatar
+
+/** Até quantos segundos antes da queda a voz do avatar pode ter ficado muda (a conexão trava antes de cair). */
+export const AVATAR_STALL_SECONDS = 15;
+
+/**
+ * Onde (segundos no arquivo do avatar) a voz dele deixa de valer, quando a
+ * conexão caiu em `lost` (segundos no arquivo). Antes de cair, a conexão trava e
+ * o avatar fica mudo, mas o microfone tem a fala desse trecho: o corte vai para
+ * logo depois do último som do avatar, no máximo AVATAR_STALL_SECONDS antes da queda.
+ */
+export function avatarVoiceCut(env: Float32Array, frameMs: number, lost: number): number {
+  const frame = frameMs / 1000;
+  const sorted = Array.from(env).sort((a, b) => a - b);
+  const p90 = sorted[Math.floor(sorted.length * 0.9)] ?? 0;
+  const threshold = Math.max(0.004, p90 * 0.12);
+  const last = Math.min(env.length, Math.floor(lost / frame));
+  const first = Math.max(0, Math.floor((lost - AVATAR_STALL_SECONDS) / frame));
+  for (let i = last - 1; i >= first; i--) if (env[i] >= threshold) return Math.min(lost, (i + 1) * frame + 0.1);
+  return Math.max(0, Math.min(lost, first * frame));
+}
+
+/** Duração da passagem de uma voz para a outra no ponto da queda (sem estalo). */
+const STITCH_FADE_SECONDS = 0.05;
+
+/**
+ * A voz do avatar até `cut` e, dali em diante, a do microfone, no relógio do
+ * arquivo do avatar: o som do microfone na posição q está no arquivo do avatar
+ * em q + base (segundos). O microfone entra com o volume igualado ao da voz do
+ * avatar antes do corte. As duas amostras na mesma taxa.
+ */
+export function stitchVoice(avatar: Float32Array, mic: Float32Array, rate: number, base: number, cut: number): Float32Array<ArrayBuffer> {
+  const cutAt = Math.max(0, Math.min(avatar.length, Math.round(cut * rate)));
+  const shift = Math.round(base * rate);
+  const length = Math.max(cutAt, mic.length + shift);
+  const micBefore = mic.subarray(Math.max(0, -shift), Math.max(0, Math.min(mic.length, cutAt - shift)));
+  const a = rms(avatar.subarray(0, cutAt));
+  const m = rms(micBefore);
+  const gain = a > 0 && m > 0 ? Math.min(4, Math.max(0.25, a / m)) : 1;
+  const fade = Math.round(STITCH_FADE_SECONDS * rate);
+  const out = new Float32Array(length);
+  out.set(avatar.subarray(0, cutAt));
+  for (let i = cutAt; i < length; i++) {
+    const q = i - shift;
+    const v = q >= 0 && q < mic.length ? mic[q] * gain : 0;
+    const k = i - cutAt;
+    out[i] = k < fade && i < avatar.length ? (avatar[i] * (fade - k) + v * k) / fade : v;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- Layout
 
 export type AvatarBackground =

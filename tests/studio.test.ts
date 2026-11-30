@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  AVATAR_STALL_SECONDS,
   alignEnvelopes,
+  avatarVoiceCut,
   downsampleToInt16,
   editedDuration,
   editedToSource,
@@ -9,6 +11,7 @@ import {
   keptSegments,
   sourceToEdited,
   splitAt,
+  stitchVoice,
   toggleRemoved,
 } from "@/lib/studio";
 
@@ -148,5 +151,40 @@ describe("sincronia pela boca", () => {
     const voice = speechLike(LIP_FPS * 40);
     const jaw = speechLike(LIP_FPS * 40, 99);
     expect(lipOffset(voice, jaw)).toBeNull();
+  });
+});
+
+describe("queda do avatar", () => {
+  const rate = 100;
+  const tone = (n: number, v: number) => new Float32Array(n).fill(v);
+
+  it("avatarVoiceCut corta logo depois do último som antes da queda", () => {
+    // 10 ms por janela: som até 2 s, mudo de 2 s a 5 s (a conexão travada), queda em 5 s.
+    const env = new Float32Array(500);
+    env.fill(0.2, 0, 200);
+    expect(avatarVoiceCut(env, 10, 5)).toBeCloseTo(2.1, 5);
+  });
+
+  it("avatarVoiceCut não volta mais que AVATAR_STALL_SECONDS antes da queda", () => {
+    const env = new Float32Array(3000);
+    env.fill(0.2, 0, 100);
+    expect(avatarVoiceCut(env, 10, 30)).toBeCloseTo(30 - AVATAR_STALL_SECONDS, 5);
+  });
+
+  it("stitchVoice usa o avatar até o corte e o microfone depois, no relógio do avatar", () => {
+    // O avatar tem 2 s; o microfone tem 4 s e aparece no avatar 0,5 s depois (base).
+    const avatar = tone(2 * rate, 0.5);
+    const mic = tone(4 * rate, 0.5);
+    const out = stitchVoice(avatar, mic, rate, 0.5, 1);
+    expect(out.length).toBe(4.5 * rate);
+    expect(out[50]).toBeCloseTo(0.5);
+    // Depois do corte: o microfone com o mesmo volume do avatar.
+    expect(out[3 * rate]).toBeCloseTo(0.5);
+    expect(out[out.length - 1]).toBeCloseTo(0.5);
+  });
+
+  it("stitchVoice iguala o volume do microfone ao da voz do avatar", () => {
+    const out = stitchVoice(tone(2 * rate, 0.4), tone(4 * rate, 0.1), rate, 0, 1);
+    expect(out[3 * rate]).toBeCloseTo(0.4);
   });
 });
