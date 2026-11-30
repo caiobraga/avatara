@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_BUBBLE, formatClock } from "@/lib/presentation";
 import { isPersistentBackground, type StudioLayout } from "@/lib/studio";
+import { WorkerClock } from "@/components/recorder/compositor";
 import { buildChain, FX_SAMPLE_RATE } from "./audio-fx";
 import { AvatarRenderer } from "./avatar-renderer";
 import { canvasImageUrl, composeFrame, frameOf } from "./compose";
@@ -194,10 +195,6 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
       if (sessionAtRef.current) {
         const left = SESSION_MS - (performance.now() - sessionAtRef.current);
         setSessionLeft(Math.max(0, Math.floor(left / 1000)));
-        if (p === "recording" && avatarRef.current?.live && left <= STOP_MARGIN_MS) {
-          notice("A gravação parou perto de 5 minutos, o tempo máximo de uma sessão do avatar ao vivo.");
-          void stopRef.current?.();
-        }
       }
       if (p === "recording") setElapsed(performance.now() - recAtRef.current);
     };
@@ -322,7 +319,9 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
     let screen: MediaStream;
     try {
       screen = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 30 } },
+        // Até 1920×1080, o tamanho do vídeo final: a tela inteira de um Retina tem 3× mais pixels, e com
+        // a aba escondida o navegador dá menos processador para codificar (a tela saía parada).
+        video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
         audio: screenAudio,
         selfBrowserSurface: "exclude",
         surfaceSwitching: "include",
@@ -372,10 +371,27 @@ export function Studio(props: { creator: StudioCreator; outfits: OutfitView[]; s
     go("recording");
   }, [screenAudio, stop]);
 
-  // Fim da sessão do avatar: o laço da prévia fecha a gravação antes da Anam cortar.
   useEffect(() => {
     stopRef.current = stop;
   }, [stop]);
+
+  // Fim da sessão do avatar: fecha a gravação antes da Anam cortar. Pelo relógio de um Worker,
+  // porque o laço da prévia (requestAnimationFrame) para quando a pessoa vai para outra aba.
+  useEffect(() => {
+    if (phase !== "recording") return;
+    const clock = new WorkerClock(500);
+    const off = clock.onTick(() => {
+      if (!sessionAtRef.current || !avatarRef.current?.live) return;
+      if (SESSION_MS - (performance.now() - sessionAtRef.current) > STOP_MARGIN_MS) return;
+      off();
+      notice("A gravação parou perto de 5 minutos, o tempo máximo de uma sessão do avatar ao vivo.");
+      void stopRef.current?.();
+    });
+    return () => {
+      off();
+      clock.dispose();
+    };
+  }, [phase, notice]);
 
   const cancelLive = useCallback(async () => {
     await releaseLive();

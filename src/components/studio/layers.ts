@@ -57,7 +57,9 @@ export class LayerRecorder {
     if (!type) return;
     const recorder = new MediaRecorder(new MediaStream(tracks), {
       mimeType: type,
-      ...(kind !== "audio" ? { videoBitsPerSecond: name === "screen" ? 5_000_000 : 2_500_000 } : {}),
+      // Um quadro-chave por segundo (o padrão do Chrome é um a cada 100 quadros): a edição pula de um
+      // ponto a outro, e cada pulo decodifica desde o último quadro-chave. Navegadores sem a opção a ignoram.
+      ...(kind !== "audio" ? { videoBitsPerSecond: name === "screen" ? 5_000_000 : 2_500_000, videoKeyFrameIntervalDuration: 1000 } : {}),
       ...(kind !== "video" ? { audioBitsPerSecond: 160_000 } : {}),
     });
     const run: Running = { recorder, chunks: [], startedAt: performance.now(), type: type.split(";")[0] };

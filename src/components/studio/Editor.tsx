@@ -452,9 +452,12 @@ export function Editor(props: {
       }
       const s = editedToSource(cur.segments, edited);
       const pos = positions(s, cur);
-      // Corrige o vídeo que escorregou (ou que precisa pular um corte).
-      if (Math.abs(media.screen.currentTime - pos.screen) > 0.25) media.screen.currentTime = pos.screen;
-      if (media.avatar && pos.avatar >= 0 && Math.abs(media.avatar.currentTime - pos.avatar) > 0.25) media.avatar.currentTime = pos.avatar;
+      // Corrige o vídeo que escorregou (ou que precisa pular um corte). Nunca no meio de um pulo:
+      // pular de novo antes do anterior terminar deixava a imagem parada.
+      if (!media.screen.seeking && Math.abs(media.screen.currentTime - pos.screen) > 0.25) media.screen.currentTime = pos.screen;
+      if (media.avatar && !media.avatar.seeking && pos.avatar >= 0 && Math.abs(media.avatar.currentTime - pos.avatar) > 0.25) {
+        media.avatar.currentTime = pos.avatar;
+      }
       const c = previewCtx();
       if (c) draw(c, media, s);
       if (performance.now() - lastUi > 120) {
@@ -648,10 +651,13 @@ export function Editor(props: {
               resolve();
               return;
             }
-            // Se o vídeo da tela atrasar em relação ao áudio, alcança.
-            if (s0 + elapsed - s > 0.3) media.screen.currentTime = s0 + elapsed;
+            // Se o vídeo da tela atrasar em relação ao áudio, alcança. Nunca no meio de um pulo: pular
+            // de novo antes do anterior terminar deixava a imagem da tela parada até o fim do trecho.
+            if (!media.screen.seeking && s0 + elapsed - s > 0.5) media.screen.currentTime = s0 + elapsed;
             const p = positions(s, st);
-            if (media.avatar && p.avatar >= 0 && Math.abs(media.avatar.currentTime - p.avatar) > 0.2) media.avatar.currentTime = p.avatar;
+            if (media.avatar && !media.avatar.seeking && p.avatar >= 0 && Math.abs(media.avatar.currentTime - p.avatar) > 0.25) {
+              media.avatar.currentTime = p.avatar;
+            }
             frame(s);
             setExporting(Math.min(1, (edStart + (s - k.start)) / totalLen));
           });
