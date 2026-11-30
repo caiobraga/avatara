@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /**
  * Modal de confirmação no lugar do confirm() e do prompt() do navegador. Usa o
  * <dialog> nativo (showModal): prende o foco, fecha com Esc e deixa o resto da
- * página inerte para o leitor de tela.
+ * página inerte para o leitor de tela. Vai direto no <body> (portal), para o
+ * <form> do modal nunca ficar dentro do formulário de quem o abriu.
  *
  * const dialog = useDialog();
  * if (await dialog.confirm({ title: "Apagar?", tone: "danger" })) …
@@ -89,15 +91,14 @@ function DialogView(props: {
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
-    // O fundo não rola com o modal aberto.
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockScroll();
     return () => {
-      document.body.style.overflow = prev;
+      if (d?.open) d.close();
+      unlockScroll();
     };
   }, []);
 
-  return (
+  return createPortal(
     <dialog
       ref={ref}
       aria-labelledby={titleId}
@@ -116,6 +117,8 @@ function DialogView(props: {
         method="dialog"
         onSubmit={(e) => {
           e.preventDefault();
+          // O evento do React sobe pela árvore de componentes, mesmo num portal: não deixa chegar a um form de fora.
+          e.stopPropagation();
           if (blocked) return;
           props.onConfirm(props.kind === "ask" ? text.trim() : undefined);
         }}
@@ -176,6 +179,17 @@ function DialogView(props: {
           </button>
         </div>
       </form>
-    </dialog>
+    </dialog>,
+    document.body,
   );
+}
+
+/** O fundo não rola com um modal aberto; um contador, para dois modais seguidos não deixarem a página presa. */
+let locks = 0;
+function lockScroll() {
+  if (locks++ === 0) document.body.style.overflow = "hidden";
+}
+function unlockScroll() {
+  locks = Math.max(0, locks - 1);
+  if (locks === 0) document.body.style.overflow = "";
 }
