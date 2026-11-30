@@ -7,8 +7,9 @@ import { downsampleToInt16, PASSTHROUGH_RATE, rms } from "@/lib/studio";
  * 16 bits (24 kHz, mono) e vai para a sessão em modo "audio passthrough"; a Anam
  * devolve o vídeo com a boca sincronizada, uns 0,5 s depois.
  *
- * Entre uma fala e outra, a sequência é fechada (endSequence) e o avatar volta a
- * ficar parado. A primeira fala de cada sequência espera 480 ms de áudio na Anam.
+ * O áudio vai contínuo, com o silêncio, numa sequência só (a Anam espera 480 ms
+ * no começo de cada sequência): o atraso da boca fica constante e nenhuma fala
+ * curta se perde. A sincronia final é medida pela boca na edição.
  */
 
 type Client = import("@anam-ai/js-sdk").AnamClient;
@@ -16,10 +17,8 @@ type AudioInput = ReturnType<Client["createAgentAudioInputStream"]>;
 
 /** Acima disso é fala (raiz da média dos quadrados, de 0 a 1). */
 const SPEECH_RMS = 0.012;
-/** Silêncio por mais tempo que isso fecha a sequência. */
+/** Silêncio por mais tempo que isso apaga o aviso "falando" da tela. */
 const HANGOVER_MS = 900;
-/** Áudio guardado antes do começo da fala, para não comer a primeira sílaba. */
-const PREROLL_MS = 200;
 
 const WORKLET = `class Tap extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}process(i){const c=i[0]&&i[0][0];if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===this.b.length){this.port.postMessage(this.b.slice(0));this.n=0}}}return true}}registerProcessor("pcm-tap",Tap)`;
 
@@ -41,7 +40,6 @@ export class PassthroughAvatar {
   private closed = false;
   private speaking = false;
   private lastVoice = 0;
-  private preroll: Float32Array[] = [];
   private carry = { pos: 0 };
   /** Para a tela: há fala agora. */
   onSpeaking?: (on: boolean) => void;
@@ -96,39 +94,23 @@ export class PassthroughAvatar {
     sink.gain.value = 0;
     mic.connect(tap);
     tap.connect(sink).connect(ctx.destination);
-    const chunkMs = (2048 / ctx.sampleRate) * 1000;
-    const maxPreroll = Math.ceil(PREROLL_MS / chunkMs);
-    tap.port.onmessage = (e: MessageEvent<Float32Array>) => this.onChunk(e.data, ctx.sampleRate, maxPreroll);
+    tap.port.onmessage = (e: MessageEvent<Float32Array>) => this.onChunk(e.data, ctx.sampleRate);
     this.tap = tap;
     this.sink = sink;
   }
 
-  private onChunk(chunk: Float32Array, rate: number, maxPreroll: number) {
+  private onChunk(chunk: Float32Array, rate: number) {
     const input = this.input;
     if (!input) return;
-    const now = performance.now();
-    const loud = rms(chunk) > SPEECH_RMS;
-    if (loud) this.lastVoice = now;
-    if (!this.speaking) {
-      this.preroll.push(chunk);
-      if (this.preroll.length > maxPreroll) this.preroll.shift();
-      if (!loud) return;
-      this.speaking = true;
-      this.onSpeaking?.(true);
-      this.carry = { pos: 0 };
-      for (const c of this.preroll) this.send(input, c, rate);
-      this.preroll = [];
-      return;
-    }
+    // Áudio contínuo, silêncio incluído, numa sequência só: a Anam espera 480 ms no começo de
+    // cada sequência, então abrir uma por fala perdia as falas curtas e mudava o atraso a cada fala.
     this.send(input, chunk, rate);
-    if (now - this.lastVoice > HANGOVER_MS) {
-      this.speaking = false;
-      this.onSpeaking?.(false);
-      try {
-        input.endSequence();
-      } catch {
-        // A sessão caiu no meio: o CONNECTION_CLOSED avisa.
-      }
+    const now = performance.now();
+    if (rms(chunk) > SPEECH_RMS) this.lastVoice = now;
+    const speaking = now - this.lastVoice < HANGOVER_MS;
+    if (speaking !== this.speaking) {
+      this.speaking = speaking;
+      this.onSpeaking?.(speaking);
     }
   }
 

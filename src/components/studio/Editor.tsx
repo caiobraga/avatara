@@ -19,6 +19,7 @@ import {
   type StudioLayout,
 } from "@/lib/studio";
 import { enhanceBuffer } from "./audio-fx";
+import { jawTrack, lipOffset, voiceTrack } from "./lipsync";
 import { AvatarRenderer, type AvatarSource } from "./avatar-renderer";
 import { canvasImageUrl, composeFrame, frameOf } from "./compose";
 import { WorkerClock } from "@/components/recorder/compositor";
@@ -52,6 +53,23 @@ interface Media {
 }
 
 type VoiceSource = "avatar" | "mic";
+
+/** Medidas pela boca (lipsync.ts): segundos entre um som na voz e a boca no vídeo do avatar. */
+interface LipSync {
+  mic: number | null;
+  avatar: number | null;
+}
+
+/** O que decide onde a boca e a voz ficam no tempo. */
+interface SyncState {
+  align: number | null;
+  lag: number;
+  voiceSource: VoiceSource;
+  lip: LipSync;
+}
+
+/** Quanto do começo do vídeo do avatar a medida pela boca lê (o atraso é o mesmo no resto). */
+const LIP_SECONDS = 60;
 
 interface Result {
   url: string;
@@ -111,6 +129,8 @@ export function Editor(props: {
   /** Segundos entre um som no microfone e o mesmo som no arquivo do avatar (null: não medido). */
   const [align, setAlign] = useState<number | null>(null);
   const [voiceSource, setVoiceSource] = useState<VoiceSource>("mic");
+  const [lip, setLip] = useState<LipSync>({ mic: null, avatar: null });
+  const [lipStatus, setLipStatus] = useState<{ kind: "idle" | "measuring" | "done" | "failed"; progress: number }>({ kind: "idle", progress: 0 });
   // A voz que já passou pela IA ao vivo não precisa de outra passada (ela só tiraria um pouco de brilho).
   const [enhance, setEnhance] = useState<AudioEnhance>({ denoise: !take.voiceDenoised, polish: true });
   /** A voz ativa já tratada (key diz para qual fonte e opções). */
@@ -132,7 +152,7 @@ export function Editor(props: {
   const audioRef = useRef<AudioContext | null>(null);
   const rendererRef = useRef<AvatarRenderer | null>(null);
   const posterRef = useRef<HTMLImageElement | null>(null);
-  const stateRef = useRef({ segments, layout, lag, voiceVol, screenVol, t, voiceSource, align, processed: null as { key: string; buffer: AudioBuffer } | null, fxKey: "" });
+  const stateRef = useRef({ segments, layout, lag, voiceVol, screenVol, t, voiceSource, align, lip: { mic: null, avatar: null } as LipSync, processed: null as { key: string; buffer: AudioBuffer } | null, fxKey: "" });
   const playRef = useRef<{ ctxStart: number; editedStart: number; sources: AudioBufferSourceNode[]; raf: number } | null>(null);
   const cancelExportRef = useRef(false);
   const titleRef = useRef(props.defaultTitle);
@@ -141,7 +161,7 @@ export function Editor(props: {
   const fxKey = `${voiceSource}:${enhance.denoise ? 1 : 0}${enhance.polish ? 1 : 0}`;
   // Os laços de desenho (requestAnimationFrame, relógio do Worker) leem o estado mais recente daqui.
   useLayoutEffect(() => {
-    stateRef.current = { segments, layout, lag, voiceVol, screenVol, t, voiceSource, align, processed, fxKey };
+    stateRef.current = { segments, layout, lag, voiceVol, screenVol, t, voiceSource, align, lip, processed, fxKey };
     titleRef.current = title;
   });
   const total = editedDuration(segments);
@@ -192,6 +212,32 @@ export function Editor(props: {
     };
   }, [take, props.posterUrl]);
 
+  /** Mede a sincronia pela boca do avatar (abertura da mandíbula × volume da voz). */
+  const measureLip = useCallback(async () => {
+    if (!media?.avatar || !take.avatar) return;
+    setLipStatus({ kind: "measuring", progress: 0 });
+    try {
+      const jaw = await jawTrack(take.avatar.blob, LIP_SECONDS, (progress) => setLipStatus({ kind: "measuring", progress }));
+      if (!jaw) throw new Error("rosto não lido");
+      const next: LipSync = {
+        mic: media.voice ? lipOffset(voiceTrack(media.voice), jaw) : null,
+        avatar: media.avatarVoice ? lipOffset(voiceTrack(media.avatarVoice), jaw) : null,
+      };
+      setLip(next);
+      setLipStatus({ kind: next.mic !== null || next.avatar !== null ? "done" : "failed", progress: 1 });
+    } catch (err) {
+      console.warn("medida pela boca falhou:", err);
+      setLipStatus({ kind: "failed", progress: 1 });
+    }
+  }, [media, take.avatar]);
+
+  useEffect(() => {
+    if (!media?.avatar) return;
+    // setTimeout, não requestAnimationFrame: este para com a aba escondida.
+    const id = setTimeout(() => void measureLip(), 0);
+    return () => clearTimeout(id);
+  }, [media, measureLip]);
+
   // Trata a voz ativa (IA de ruído, compressor, volume) uma vez, fora do tempo real, a cada mudança das opções.
   useEffect(() => {
     if (!media) return;
@@ -199,7 +245,7 @@ export function Editor(props: {
     if (!raw || (!enhance.denoise && !enhance.polish)) return;
     let cancelled = false;
     const key = fxKey;
-    const id = requestAnimationFrame(() => {
+    const id = setTimeout(() => {
       setProcessing(true);
       enhanceBuffer(raw, enhance)
         .then(({ buffer, denoised }) => {
@@ -217,7 +263,7 @@ export function Editor(props: {
     });
     return () => {
       cancelled = true;
-      cancelAnimationFrame(id);
+      clearTimeout(id);
     };
   }, [media, voiceSource, enhance, fxKey]);
 
@@ -234,23 +280,28 @@ export function Editor(props: {
    * o começo do arquivo do avatar mais o atraso padrão.
    */
   const avatarTime = useCallback(
-    (s: number, st: { align: number | null; lag: number; voiceSource: VoiceSource }) => {
-      const nudge = st.voiceSource === "mic" ? st.lag : 0;
-      return st.align !== null
-        ? s - (take.voice?.offset ?? 0) + st.align + nudge
-        : s - (take.avatar?.offset ?? 0) + DEFAULT_LAG + nudge;
+    (s: number, st: SyncState) => {
+      const vo = take.voice?.offset ?? 0;
+      // Voz do microfone → tempo do arquivo do avatar, pela medida do áudio (ou o atraso padrão).
+      const base = st.align ?? vo - (take.avatar?.offset ?? 0) + DEFAULT_LAG;
+      // Com o microfone, a boca vai para onde a medida pela boca mandar; o ajuste fino mexe nela.
+      if (st.voiceSource === "mic") return s - vo + (st.lip.mic ?? base) + st.lag;
+      return s - vo + base;
     },
     [take.voice?.offset, take.avatar?.offset],
   );
 
+  /** Com a voz do avatar: onde, no arquivo dele, está o som que casa com a boca mostrada no tempo s. */
+  const avatarVoiceTime = useCallback((s: number, st: SyncState) => avatarTime(s, st) - (st.lip.avatar ?? 0) - st.lag, [avatarTime]);
+
   /** Onde cada vídeo deve estar no tempo de fonte s. */
   const positions = useCallback(
-    (s: number, st: { align: number | null; lag: number; voiceSource: VoiceSource }) => ({ screen: s, avatar: avatarTime(s, st) }),
+    (s: number, st: SyncState) => ({ screen: s, avatar: avatarTime(s, st) }),
     [avatarTime],
   );
 
   const avatarFrame = useCallback(
-    (m: Media, s: number, st: { align: number | null; lag: number; voiceSource: VoiceSource }): AvatarSource => {
+    (m: Media, s: number, st: SyncState): AvatarSource => {
       const a = m.avatar;
       const at = positions(s, st).avatar;
       if (a && a.videoWidth && at >= 0 && at <= (Number.isFinite(a.duration) ? a.duration : Infinity)) return frameOf(a);
@@ -298,7 +349,7 @@ export function Editor(props: {
     void showAt(stateRef.current.t);
     const again = setTimeout(() => void showAt(stateRef.current.t), 1200);
     return () => clearTimeout(again);
-  }, [media, layout, lag, align, voiceSource, playing, showAt]);
+  }, [media, layout, lag, align, lip, voiceSource, playing, showAt]);
 
   /** Agenda os áudios de cada trecho mantido, a partir do tempo editado `from`, em `when` (relógio do AudioContext). */
   const scheduleAudio = useCallback(
@@ -310,13 +361,13 @@ export function Editor(props: {
       when: number,
       segs: Segment[],
       vols: { voice: number; screen: number },
-      st: { align: number | null; lag: number; voiceSource: VoiceSource },
+      st: SyncState,
     ) => {
       // A voz da Anam sai do arquivo do avatar no mesmo ponto do vídeo dele: pos = avatarTime(s).
       const useAvatarVoice = st.voiceSource === "avatar" && m.avatarVoice;
       const fx = stateRef.current.processed;
       const voiceBuf = fx && fx.key === stateRef.current.fxKey ? fx.buffer : useAvatarVoice ? m.avatarVoice : m.voice;
-      const voiceOffset = useAvatarVoice ? -(avatarTime(0, st)) : (take.voice?.offset ?? 0);
+      const voiceOffset = useAvatarVoice ? -avatarVoiceTime(0, st) : (take.voice?.offset ?? 0);
       const sources: AudioBufferSourceNode[] = [];
       let edited = 0;
       for (const k of keptSegments(segs)) {
@@ -354,7 +405,7 @@ export function Editor(props: {
       }
       return sources;
     },
-    [take.voice?.offset, take.screenAudio?.offset, avatarTime],
+    [take.voice?.offset, take.screenAudio?.offset, avatarVoiceTime],
   );
 
   const pause = useCallback(() => {
@@ -421,7 +472,7 @@ export function Editor(props: {
     void play();
     // Só quando estes mudam; play/pause mudam junto com media.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [segments, voiceVol, screenVol, lag, voiceSource, processed]);
+  }, [segments, voiceVol, screenVol, lag, voiceSource, processed, lip]);
 
   const seekEdited = (edited: number) => {
     const wasPlaying = Boolean(playRef.current);
@@ -469,7 +520,7 @@ export function Editor(props: {
     }
     const env = envelope(buf.getChannelData(0), buf.sampleRate, 10);
     // Tempo no áudio → tempo de fonte (o mesmo mapa usado para tocar).
-    const shift = useAvatar ? -avatarTime(0, st) : (take.voice?.offset ?? 0);
+    const shift = useAvatar ? -avatarVoiceTime(0, st) : (take.voice?.offset ?? 0);
     const ranges = longSilences(env, 10)
       .map((r) => ({ start: Math.max(0, r.start + shift), end: Math.min(duration, r.end + shift) }))
       .filter((r) => r.end - r.start > 0.2);
@@ -864,15 +915,43 @@ export function Editor(props: {
                   : "Sem vídeo ao vivo do avatar nesta gravação: a voz é a do microfone."}
               </p>
             )}
-            {take.avatar && voiceSource === "mic" && (
-              <label className="block space-y-1">
-                <span className="text-xs font-medium">Ajuste fino da boca</span>
-                <input type="range" min={-0.5} max={0.5} step={0.02} value={lag} onChange={(e) => setLag(Number(e.target.value))} className="w-full" />
-                <span className="block text-xs text-muted">
-                  {lag === 0 ? "Sem ajuste." : `${lag > 0 ? "+" : ""}${lag.toFixed(2).replace(".", ",")} s.`} Se a boca vier antes da voz, puxe para a
-                  esquerda; se vier depois, para a direita.
-                </span>
-              </label>
+            {take.avatar && (
+              <div className="space-y-1.5 rounded-2xl bg-stone-50 p-3">
+                <span className="text-xs font-semibold">Sincronia da boca</span>
+                {lipStatus.kind === "measuring" && (
+                  <p className="text-xs text-muted" role="status">
+                    Medindo pela boca do avatar… {Math.round(lipStatus.progress * 100)}%
+                  </p>
+                )}
+                {lipStatus.kind === "done" && (
+                  <p className="text-xs text-emerald-800">
+                    {(() => {
+                      const k = voiceSource === "mic" ? lip.mic : lip.avatar;
+                      if (k === null) return "Nesta voz não deu para medir pela boca: usamos a medida pelo áudio.";
+                      const ms = Math.round(Math.abs(k) * 100) / 100;
+                      return ms < 0.05
+                        ? "Medida pela boca: já estava sincronizada."
+                        : `Medida pela boca: a boca vinha ${String(ms.toFixed(2)).replace(".", ",")} s ${k < 0 ? "antes" : "depois"} da voz. Corrigido.`;
+                    })()}
+                  </p>
+                )}
+                {lipStatus.kind === "failed" && (
+                  <p className="text-xs text-amber-800">Não deu para ler a boca do avatar: usamos a medida pelo áudio. Ajuste abaixo se precisar.</p>
+                )}
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium">Ajuste fino</span>
+                  <input type="range" min={-1} max={1} step={0.02} value={lag} onChange={(e) => setLag(Number(e.target.value))} className="w-full" />
+                  <span className="block text-xs text-muted">
+                    {lag === 0 ? "Sem ajuste." : `${lag > 0 ? "+" : ""}${lag.toFixed(2).replace(".", ",")} s.`} Se a boca vier antes da voz, puxe para a
+                    esquerda; se vier depois, para a direita.
+                  </span>
+                </label>
+                {lipStatus.kind !== "measuring" && (
+                  <button type="button" onClick={() => void measureLip()} className="text-xs text-brand-2 underline">
+                    Medir de novo pela boca
+                  </button>
+                )}
+              </div>
             )}
           </div>
           <div className="space-y-1.5 text-sm">

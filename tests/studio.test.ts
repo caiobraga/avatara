@@ -123,3 +123,30 @@ describe("silêncios com ruído de fundo", () => {
     expect(longSilences(env, 10)).toHaveLength(0);
   });
 });
+
+describe("sincronia pela boca", () => {
+  const speechLike = (n: number, start = 3) => {
+    let seed = start;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const out = new Float32Array(n);
+    let on = false;
+    for (let i = 0; i < n; i++) {
+      if (rnd() < 0.08) on = !on;
+      out[i] = on ? 0.3 + 0.2 * rnd() : 0.01 * rnd();
+    }
+    return out;
+  };
+  it("acha o atraso de uma boca que segue a voz", async () => {
+    const { lipOffset, LIP_FPS } = await import("@/components/studio/lipsync");
+    const voice = speechLike(LIP_FPS * 40);
+    const jaw = new Float32Array(voice.length);
+    for (let i = 0; i < jaw.length; i++) jaw[i] = (voice[i - 18] ?? 0) * 0.8;
+    expect(lipOffset(voice, jaw)).toBeCloseTo(18 / LIP_FPS, 5);
+  });
+  it("não inventa atraso quando a boca não segue a voz", async () => {
+    const { lipOffset, LIP_FPS } = await import("@/components/studio/lipsync");
+    const voice = speechLike(LIP_FPS * 40);
+    const jaw = speechLike(LIP_FPS * 40, 99);
+    expect(lipOffset(voice, jaw)).toBeNull();
+  });
+});
