@@ -642,6 +642,15 @@ export function Editor(props: {
     recorder.ondataavailable = (e) => {
       if (e.data.size) chunks.push(e.data);
     };
+    let recorderError: string | null = null;
+    recorder.onerror = (e) => {
+      const err = (e as Event & { error?: DOMException }).error;
+      recorderError = err?.name ?? "erro";
+    };
+    /** Segundos de fato gravados (pelo relógio do áudio): o arquivo só vai para "Meus vídeos" se bater com o total. */
+    let recorded = 0;
+    /** Segundos que cada trecho devia gravar (o começo de um trecho pode andar uns décimos antes de gravar). */
+    let planned = 0;
     const clock = new WorkerClock(33);
     const kept = keptSegments(st.segments);
     const totalLen = editedDuration(st.segments);
@@ -678,10 +687,16 @@ export function Editor(props: {
             }
           });
         });
-        const s0 = Math.max(k.start, media.screen.currentTime);
+        // Nunca depois do fim do trecho: com a tela travada no fim do arquivo, o trecho inteiro saía vazio.
+        const s0 = Math.min(Math.max(k.start, media.screen.currentTime), k.end);
+        if (recorder.state === "inactive" && i > 0) break;
         if (i === 0) recorder.start(1000);
         else recorder.resume();
+        // Um quadro logo no começo de cada trecho: o arquivo sempre tem imagem, mesmo num trecho curto.
+        frame(s0);
         const when = ctx.currentTime;
+        const segLen = k.end - s0;
+        planned += segLen;
         sources = scheduleAudio(
           ctx,
           dest,
@@ -695,16 +710,19 @@ export function Editor(props: {
         await new Promise<void>((resolve) => {
           const off = clock.onTick(() => {
             const elapsed = ctx.currentTime - when;
-            // O vídeo da tela manda: o trecho acaba quando ele chega ao fim do trecho (ou ao fim do arquivo).
-            const s = Math.max(s0, media.screen.currentTime);
-            if (cancelExportRef.current || s >= k.end - 0.01 || media.screen.ended || elapsed > len + 1.5) {
+            // O relógio do áudio manda: o trecho acaba quando o áudio dele terminou. Antes, o fim do
+            // vídeo da tela também acabava o trecho, e uma tela que parava antes da hora (ou já
+            // marcada como no fim) gerava um arquivo de meio segundo, só com áudio.
+            const s = Math.min(k.end, Math.max(s0, media.screen.ended ? s0 + elapsed : media.screen.currentTime));
+            if (cancelExportRef.current || recorder.state === "inactive" || elapsed >= segLen - 0.01 || elapsed > len + 1.5) {
+              recorded += Math.min(elapsed, segLen);
               off();
               resolve();
               return;
             }
             // Se o vídeo da tela atrasar em relação ao áudio, alcança. Nunca no meio de um pulo: pular
             // de novo antes do anterior terminar deixava a imagem da tela parada até o fim do trecho.
-            if (!media.screen.seeking && s0 + elapsed - s > 0.5) media.screen.currentTime = s0 + elapsed;
+            if (!media.screen.seeking && !media.screen.ended && s0 + elapsed - s > 0.5) media.screen.currentTime = s0 + elapsed;
             const p = positions(s, st);
             if (media.avatar && !media.avatar.seeking && p.avatar >= 0 && Math.abs(media.avatar.currentTime - p.avatar) > 0.25) {
               media.avatar.currentTime = p.avatar;
@@ -723,6 +741,23 @@ export function Editor(props: {
         if (recorder.state === "inactive") resolve(new Blob(chunks, { type: format.mimeType.split(";")[0] }));
         else recorder.stop();
       });
+      // Saiu incompleto (o navegador parou de gravar, ou um trecho acabou antes da hora): não guarda
+      // um vídeo quebrado em "Meus vídeos". O console guarda os detalhes para investigar.
+      const expected = planned;
+      if (!cancelExportRef.current && (recorderError || recorded < expected - Math.max(1, expected * 0.02))) {
+        console.error("exportação incompleta", {
+          recorderError,
+          recorded,
+          expected,
+          segments: kept.length,
+          blobSize: blob.size,
+          screen: { duration: media.screen.duration, currentTime: media.screen.currentTime, ended: media.screen.ended },
+        });
+        setExportError(
+          `A exportação saiu incompleta (${formatClock(recorded * 1000)} de ${formatClock(expected * 1000)}). Tente de novo com esta aba aberta e na frente.`,
+        );
+        return;
+      }
       if (!cancelExportRef.current && blob.size > 0) {
         const name = recordingFileName("estudio", new Date(), format.extension);
         const r = { url: URL.createObjectURL(blob), name, size: blob.size, blob, thumb: await (thumb ?? Promise.resolve(null)), durationMs: totalLen * 1000 };
