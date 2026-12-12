@@ -8,6 +8,8 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
 > Projeto do Hack Brasil 2026, trilha **Cultura & economia criativa**: uma forma
 > nova de remunerar quem cria. Arquitetura e pesquisa: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
+**Demo:** https://avatara.caiotagb.workers.dev
+
 ## O que dá para fazer
 
 - **Conversar ao vivo com um avatar realista** (`/ao-vivo/[id]`):
@@ -23,7 +25,7 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   aprovar ou recusar roteiros, ver os ganhos (80% de cada vídeo), pausar e revogar a licença:
   - a própria pessoa grava no navegador, de 20 a 75 s: lê o nome, a autorização e um código aleatório, e depois fala um texto de produto do seu jeito;
   - o link vale uma vez e por 24 h, e abre no celular por QR code;
-  - o Whisper (Workers AI) confere a fala, e uma imagem do vídeo vira o avatar realista (Anam), ao vivo e nos vídeos de produto: o rosto é o de quem consentiu;
+  - o Whisper (Workers AI) confere a fala, e uma imagem do vídeo, tirada no navegador, vira o avatar realista (Anam), ao vivo e nos vídeos de produto (o servidor ainda não confere se esse rosto é o de quem falou: veja os limites em `docs/ARQUITETURA.md`);
   - revogar apaga o rosto (Anam e R2) e recusa os pedidos pendentes.
 - **Usar o próprio avatar** (plano reduzido): no painel, o criador pede vídeos do avatar dele
   por R$ 19,90 cada (ou o preço dele, se for menor), sem repasse e sem aprovação: o vídeo é gravado logo após o Pix.
@@ -56,6 +58,11 @@ Lari Pets e Leo Games.
 
 Requer Node 22.12+ (LTS 22 ou 24) e pnpm.
 
+O `pnpm dev` liga os bindings remotos da Cloudflare (`next.config.ts`): o `AI` (Workers AI,
+que confere o vídeo de consentimento e gera as roupas) é sempre remoto. Antes, faça
+`pnpm exec wrangler login` (ou defina `CLOUDFLARE_API_TOKEN`); o uso da Workers AI conta
+na sua conta da Cloudflare. O D1 e o R2 ficam locais, em `.wrangler/state`.
+
 ```bash
 pnpm install
 cp .env.example .env.local   # ANTHROPIC_API_KEY e ANAM_API_KEY, pelo menos
@@ -66,12 +73,19 @@ pnpm preview                 # o mesmo app no runtime da Cloudflare (workerd), p
 
 ```bash
 pnpm test        # dinheiro, câmbio, região, tetos de uso, Pix (cliente, webhook e pagamento), Anam, gravação do vídeo, roteiro, conversa, consentimento e "Não divulgo"
-pnpm typecheck
+pnpm typecheck   # gera os tipos das rotas (next typegen) e roda o tsc
 pnpm lint
+pnpm build       # build do Next, sem segredos
 ```
 
-O GitHub Actions roda essas três checagens a cada push e pull request
-(`.github/workflows/ci.yml`), sem segredos e sem deploy.
+O GitHub Actions roda essas quatro checagens a cada push e pull request
+(`.github/workflows/ci.yml`), e confere também que as migrações em `drizzle/` batem
+com o schema (`pnpm db:generate` não muda nada). Sem segredos e sem deploy.
+
+- Mudou `src/db/schema.ts`? Rode `pnpm db:generate` (cria a migração em `drizzle/`) e
+  `pnpm db:migrate:local`.
+- Mudou o `wrangler.jsonc`? Rode `pnpm cf-typegen` (atualiza os tipos dos bindings em
+  `cloudflare-env.d.ts`).
 
 ## Publicar na Cloudflare
 
@@ -113,14 +127,20 @@ requisição é curto demais para o Next.js.
    recusa o deploy se houver `.env`, `.env.local`, `.env.production` ou
    `.env.production.local` na pasta. Se você já publicou com chaves no `.env.local`,
    troque (rotacione) essas chaves.
-   No Workers Builds, use como comando de deploy `pnpm db:migrate:remote && npx opennextjs-cloudflare deploy`:
+   No Workers Builds, use como comando de build `npx opennextjs-cloudflare build` e como
+   comando de deploy `pnpm db:migrate:remote && npx opennextjs-cloudflare deploy`:
    os comandos padrão não aplicam as migrações, e o código novo falha num banco antigo
    (ex.: a 0001 tira `orders.seller_email`, NOT NULL).
 5. Ajuste `APP_URL` no `wrangler.jsonc` para o endereço final e publique de novo.
-   Na AbacatePay (Modo Teste), cadastre o webhook `https://<seu-app>/api/webhooks/abacatepay`.
+   Na AbacatePay (Modo Teste), cadastre o webhook `https://<seu-app>/api/webhooks/abacatepay`
+   com o mesmo segredo de `ABACATEPAY_WEBHOOK_SECRET`: a AbacatePay precisa mandá-lo no
+   cabeçalho `x-webhook-secret` ou na URL (`?webhookSecret=…`). Sem ele, ou sem a
+   assinatura HMAC da AbacatePay (`x-webhook-signature`), a rota responde 401.
 
-Confira tudo em `/api/health`: o banco, cada integração configurada (inclusive o
-sal do IP) e o país detectado.
+Confira em `/api/health`: se o banco responde e tem a última migração deste build
+(senão, status 503), quais segredos e vars estão definidos (Anthropic, AbacatePay e
+o segredo do webhook, Anam, `MEDIA_PUBLIC_URL` e o sal do IP; só sim ou não, sem os
+valores) e o país detectado. Os bindings `AI` e `MEDIA` não entram nessa conferência.
 
 ## Ética e limites da demo
 
@@ -137,6 +157,19 @@ sal do IP) e o país detectado.
 - Tetos diários (globais e por IP) de roteiros, vídeos, conversas, sessões ao vivo e avatares novos,
   um freio de rajada por visitante e sessões de vídeo de no máximo 5 minutos limitam o custo.
 - Pedido recusado ou com vídeo falho fica registrado; a devolução do Pix ainda é manual (no Modo Teste nada é cobrado).
+
+## Terceiros
+
+- **MediaPipe** (Google, Apache-2.0): os modelos `face_landmarker.task` (sincronia da boca,
+  `components/studio/lipsync.ts`) e `selfie_segmenter.tflite` (recorte do fundo,
+  `components/studio/avatar-renderer.ts`) estão em `public/studio/`. O WASM do
+  `@mediapipe/tasks-vision` vem do jsDelivr
+  (`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.2/wasm`), na mesma versão do
+  `package.json`.
+- **Redução de ruído**: os worklets e o WASM em `public/studio/ruido/` são os arquivos do
+  `dist/` de `@sapphi-red/web-noise-suppressor` 0.4.1 (MIT), com o GTCRN e o RNNoise.
+- **Fundos do estúdio** (`public/studio/fundos/`): gerados uma vez com o FLUX.2 da
+  Workers AI, sem pessoas nem texto.
 
 ## Licença
 
