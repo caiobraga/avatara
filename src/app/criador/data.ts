@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { creators, type Creator } from "@/db/schema";
 import { canManageCreator } from "@/app/criador/access";
-import { listAllCreators } from "@/lib/market";
+import { canManageOrder } from "@/lib/company";
+import { listAllCreators, listOrders, type OrderView } from "@/lib/market";
 
 /**
  * A área do criador (painel, pedidos, meu avatar e perfil) lê o avatar escolhido
@@ -35,6 +36,18 @@ export async function loadCreatorArea(id: string | undefined): Promise<CreatorAr
   if (!creator) return { kind: "none" };
   const own = index >= 0 ? manageable[index] : true;
   return own ? { kind: "own", creator, listed } : { kind: "foreign", creator, listed };
+}
+
+/**
+ * Os pedidos do avatar que a área do criador mostra. O painel de um avatar de
+ * demonstração é aberto a todos: nele, só os pedidos de quem olha (feitos neste
+ * navegador ou pela empresa dele), a mesma regra de aprovar e recusar.
+ */
+export async function creatorOrders(creator: Pick<Creator, "id" | "demo">): Promise<OrderView[]> {
+  const orders = await listOrders({ creatorId: creator.id });
+  if (!creator.demo) return orders;
+  const visible = await Promise.all(orders.map((o) => canManageOrder(o)));
+  return orders.filter((_, i) => visible[i]);
 }
 
 /** Grava o perfil público e a licença de uma vez. Quem chama já conferiu o dono e os valores. */

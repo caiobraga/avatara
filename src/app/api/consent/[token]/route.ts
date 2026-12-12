@@ -1,5 +1,5 @@
-import { callerKey } from "@/lib/guard";
-import { ConsentError, submitConsent } from "@/lib/consent";
+import { callerKey, withinBurstLimit } from "@/lib/guard";
+import { CONSENT_UPLOAD_MAX_BYTES, ConsentError, submitConsent } from "@/lib/consent";
 
 /**
  * Recebe o vídeo de consentimento (multipart: video, audio, frame e, se houver, body). O link é de
@@ -7,6 +7,17 @@ import { ConsentError, submitConsent } from "@/lib/consent";
  */
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  const ipHash = await callerKey();
+  if (!(await withinBurstLimit(`consent:${ipHash ?? "anon"}`))) {
+    return Response.json({ error: "Espere alguns segundos e tente de novo." }, { status: 429, headers: { "Retry-After": "10" } });
+  }
+  // Recusa antes de ler o corpo: o Worker não carrega um arquivo enorme na memória.
+  const header = request.headers.get("content-length");
+  const length = header ? Number(header) : NaN;
+  if (!Number.isFinite(length)) return Response.json({ error: "O envio veio incompleto. Tente de novo." }, { status: 411 });
+  if (length > CONSENT_UPLOAD_MAX_BYTES) {
+    return Response.json({ error: "O vídeo precisa ter até 25 MB." }, { status: 413 });
+  }
   let form: FormData;
   try {
     form = await request.formData();
@@ -27,7 +38,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
       audio: audio instanceof Blob && audio.size > 0 ? audio : null,
       frame,
       body: body instanceof Blob && body.size > 0 ? body : null,
-      ipHash: await callerKey(),
+      ipHash,
       userAgent: request.headers.get("user-agent"),
     });
     if (result.status === "rejected") return Response.json(result);

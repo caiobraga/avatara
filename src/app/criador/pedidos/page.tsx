@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { idParam, loadCreatorArea } from "@/app/criador/data";
+import { idParam, loadCreatorArea, creatorOrders } from "@/app/criador/data";
 import { AreaSkeleton, CreatorHeader, ForeignCreator, NoCreator } from "@/components/creator/Area";
 import { CREATOR_TABS, countTabs, creatorHref, orderTab, parseTab } from "@/components/creator/orders";
 import { ApprovalCard, OrderRow } from "@/components/creator/OrderCards";
 import { EmptyState, PageShell, Panel, SubNav } from "@/components/kit";
 import type { Product } from "@/db/schema";
-import { listLiveProducts, listOrders } from "@/lib/market";
+import { listLiveProducts } from "@/lib/market";
 import { moneyFormatter } from "@/lib/region";
 
 export const metadata: Metadata = { title: "Pedidos do criador", robots: { index: false } };
@@ -34,7 +34,7 @@ async function Orders({ searchParams }: { searchParams: PageProps<"/criador/pedi
   const { creator, listed } = area;
   const tab = parseTab(params.aba);
 
-  const [orders, money] = await Promise.all([listOrders({ creatorId: creator.id }), moneyFormatter()]);
+  const [orders, money] = await Promise.all([creatorOrders(creator), moneyFormatter()]);
   const brl = money.brl;
   const counts = countTabs(orders);
   const shown = orders.filter((o) => orderTab(o) === tab);

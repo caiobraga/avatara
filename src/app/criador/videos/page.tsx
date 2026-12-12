@@ -3,14 +3,14 @@ import { DeleteRecording } from "@/components/creator/RecordingDetails";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { idParam, loadCreatorArea } from "@/app/criador/data";
+import { idParam, loadCreatorArea, creatorOrders } from "@/app/criador/data";
 import { AreaSkeleton, CreatorHeader, ForeignCreator, NoCreator } from "@/components/creator/Area";
 import { creatorHref, formatDay } from "@/components/creator/orders";
 import { VideoEditButton } from "@/components/orders/VideoTools";
 import { buttonClass, ButtonLink, EmptyState, PageShell, Panel, SubNav } from "@/components/kit";
 import { AiBadge } from "@/components/ui";
 import type { Recording } from "@/db/schema";
-import { listOrders, type OrderView } from "@/lib/market";
+import type { OrderView } from "@/lib/market";
 import { orderProvider } from "@/lib/order-edit";
 import { PROVIDERS } from "@/lib/providers";
 import { listRecordings } from "@/lib/recordings";
@@ -71,7 +71,7 @@ async function Videos({ searchParams }: { searchParams: PageProps<"/criador/vide
   const filter = parseFilter(params.de);
 
   const [orders, recs] = await Promise.all([
-    listOrders({ creatorId: creator.id }),
+    creatorOrders(creator),
     creator.demo ? Promise.resolve([] as Recording[]) : listRecordings(creator.id),
   ]);
   const items: Item[] = [
