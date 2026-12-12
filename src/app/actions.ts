@@ -1,5 +1,6 @@
 "use server";
 
+import { removeVideoPhoto, videoPhotoToLook, VideoPhotoError } from "@/lib/video-photo";
 import { refresh } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -87,6 +88,7 @@ function errorMessage(err: unknown, fallback: string): string {
     err instanceof ScriptRejectedError ||
     err instanceof UnavailableError ||
     err instanceof LookError ||
+    err instanceof VideoPhotoError ||
     err instanceof CoverError ||
     err instanceof AbacatePayError ||
     err instanceof TikTokShopError
@@ -764,6 +766,20 @@ export async function applyLookAction(creatorId: string): Promise<FormState> {
     async () => applyLook(await requireLookCreator(creatorId)),
     "Visual novo pronto: o avatar já aparece com ele.",
     "Não deu para usar este visual agora. Tente de novo.",
+  );
+}
+
+/** Tira a "Foto para os vídeos": os vídeos voltam a usar o retrato do avatar. */
+export async function removeVideoPhotoAction(creatorId: string): Promise<FormState> {
+  return run(async () => removeVideoPhoto(await requireLookCreator(creatorId)), "Foto tirada.", "Não deu agora.");
+}
+
+/** Põe a "Foto para os vídeos" como prévia do visual, para refazer o avatar ao vivo com ela. */
+export async function videoPhotoToLookAction(creatorId: string): Promise<FormState> {
+  return run(
+    async () => videoPhotoToLook(await requireLookCreator(creatorId)),
+    "A foto está na prévia do visual: confira e clique em \"Usar este visual\".",
+    "Não deu para usar a foto agora.",
   );
 }
 

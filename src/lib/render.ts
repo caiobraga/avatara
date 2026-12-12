@@ -16,6 +16,7 @@
  * Só no servidor.
  */
 
+import { videoFaceUrl } from "./video-photo";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { orders } from "@/db/schema";
@@ -154,7 +155,8 @@ async function startAvatarVoiceRender(order: RenderOrder): Promise<boolean> {
     const requestId = await falSubmit(
       VIDEO_MODELS[provider],
       videoInput(provider, {
-        sceneImageUrl: order.creator.imageUrl,
+        // A "Foto para os vídeos" (lib/video-photo.ts) se houver: é o que mais faz o vídeo se parecer com a pessoa.
+        sceneImageUrl: videoFaceUrl(order.creator) ?? order.creator.imageUrl,
         audioUrl,
         durationMs: (order.sourceSeconds ?? 60) * 1000,
         prompt: "The person talks to the camera naturally, with friendly expressions and small natural head and hand movements.",

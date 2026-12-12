@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { VideoPhotoPanel } from "@/components/creator/VideoPhotoPanel";
+import { publicUrl } from "@/lib/media";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { idParam, loadCreatorArea } from "@/app/criador/data";
@@ -107,6 +109,19 @@ async function Avatar({ searchParams }: { searchParams: PageProps<"/criador/avat
                 videoClone={Boolean(creator.falVoiceId)}
                 previewUrl={creator.voicePreviewUrl}
                 hasConsentVideo={consent?.status === "accepted" && Boolean(consent.videoKey)}
+              />
+            </Panel>
+          )}
+
+          {!creator.demo && creator.consentStatus === "accepted" && (
+            <Panel>
+              <SectionHeader
+                title="Foto para os vídeos"
+                description="Uma foto nítida do seu rosto deixa os vídeos com IA muito mais parecidos com você."
+              />
+              <VideoPhotoPanel
+                creatorId={creator.id}
+                photoUrl={creator.videoPhotoKey ? publicUrl(creator.videoPhotoKey) : null}
               />
             </Panel>
           )}

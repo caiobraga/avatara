@@ -45,6 +45,11 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   PCM 16 kHz só quando há voz). Grava o avatar sozinho ou no canto por cima da tela; a gravação (até 5 min) vai
   para Vídeos com o selo de IA. Os minutos são pacotes de 1, 3 ou 5 (grátis do mês primeiro, depois Pix com o minuto
   da Anam), reservados e medidos pela Anam como os da live (lib/live.ts, `hasLiveMinutes`).
+- **Foto para os vídeos** (lib/video-photo.ts, `creators.video_photo_key`, migração 0011): em Meu avatar o
+  criador manda uma foto nítida do rosto (reduzida no navegador para JPEG de até 2048 px, até 4,4 MB, em
+  /api/video-photo, só o dono, com o consentimento aceito). Os modelos de vídeo da fal (a cena do corpo inteiro e
+  "Com o meu avatar") partem dela, e não do retrato que a Anam refaz (pequeno e já gerado por IA).
+  "Usar também no avatar ao vivo" põe uma cópia na prévia do visual, e "Usar este visual" refaz o avatar da Anam.
   O econômico agora é o Kling AI Avatar v2 **Pro** (US$ 0,115/s, `KLING_MINUTE_CENTS`). Desde 12/12/2026 o corpo
   inteiro é subsidiado: R$ 15,00 o minuto de plataforma no premium e R$ 5,00 no econômico, abaixo do custo da fal (decisão 25).
 - **Minutos grátis do uso próprio** (`FREE_SELF_MINUTES_PER_MONTH` em lib/pricing.ts, `freeMinutesLeft` em

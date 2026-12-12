@@ -1,0 +1,1 @@
+ALTER TABLE `creators` ADD `video_photo_key` text;

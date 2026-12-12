@@ -78,6 +78,13 @@
       "when": 1797085472437,
       "tag": "0010_voz_clonada",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797085500854,
+      "tag": "0011_foto_para_os_videos",
+      "breakpoints": true
     }
   ]
 }
