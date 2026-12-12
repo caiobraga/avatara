@@ -55,8 +55,12 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
     myOrderIds().then((ids) => ids.includes(id)),
   ]);
   if (!order) notFound();
+  // Quem cadastrou o avatar. Num demo (aberto a todos), só quem fez o pedido age nele.
+  const owner = !order.creator.demo && (await canManageCreator(order.creator));
   // A mesma regra de approveOrderAction: quem fez o pedido ou o criador tentam de novo.
-  const canRetry = order.status === "failed" && (mine || (await canManageCreator(order.creator)));
+  const canRetry = order.status === "failed" && (mine || owner);
+  // A mesma regra de POST /api/orders/[id]/recording.
+  const canRecord = mine || owner;
   const s = order.script;
   // A cobrança é em reais (Pix): money.brl. Para quem é de fora, money.fmt mostra também o valor local.
   const first = firstName(order.creator.name);
@@ -148,6 +152,7 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
             pixError={pixError}
             mine={mine}
             canRetry={canRetry}
+            canRecord={canRecord}
             seconds={Math.max(5, Math.round(words / 2.5))}
           />
           <Card className="text-sm">
@@ -178,6 +183,7 @@ async function OrderDetail({ params }: { params: PageProps<"/pedidos/[id]">["par
 /**
  * O que fazer agora, por etapa. `mine`: o pedido foi feito neste navegador (só ele
  * paga e refaz o roteiro). `canRetry`: este navegador pode tentar de novo um vídeo que falhou.
+ * `canRecord`: este navegador pode gravar o vídeo aprovado (quem fez o pedido ou o criador).
  * `seconds`: duração estimada da fala, para a gravação.
  */
 function StatePanel({
@@ -186,6 +192,7 @@ function StatePanel({
   pixError,
   mine,
   canRetry,
+  canRecord,
   seconds,
 }: {
   order: OrderView;
@@ -193,6 +200,7 @@ function StatePanel({
   pixError: boolean;
   mine: boolean;
   canRetry: boolean;
+  canRecord: boolean;
   seconds: number;
 }) {
   switch (order.status) {
@@ -251,7 +259,11 @@ function StatePanel({
       return (
         <Card className="space-y-3">
           <h2 className="text-lg font-semibold">Aprovado! Hora de gravar</h2>
-          <OrderRecorder orderId={order.id} posterUrl={order.creator.imageUrl} first={first} seconds={seconds} />
+          {canRecord ? (
+            <OrderRecorder orderId={order.id} posterUrl={order.creator.imageUrl} first={first} seconds={seconds} />
+          ) : (
+            <p className="text-sm text-stone-500">Quem fez o pedido grava o vídeo nesta página.</p>
+          )}
         </Card>
       );
     case "ready": {
