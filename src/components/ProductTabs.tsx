@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { backdropStyle } from "@/components/ui";
+import { portraitSrcSet } from "@/lib/portrait";
 
 export interface TabPanel {
   key: string;
@@ -129,8 +130,10 @@ function PhoneMock({ panel, active }: { panel: TabPanel; active: boolean }) {
           {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar */}
           <img
             src={panel.image}
+            srcSet={portraitSrcSet(panel.image)}
+            sizes="230px"
             alt={panel.imageAlt}
-            loading={active ? "eager" : "lazy"}
+            loading="lazy"
             decoding="async"
             className={`absolute inset-0 size-full object-cover object-top ${active ? "animate-breathe" : ""}`}
           />
