@@ -74,6 +74,7 @@ describe("sitemap", () => {
     expect(urls).toEqual([
       `${BASE}/`,
       `${BASE}/cadastro`,
+      `${BASE}/criador/novo`,
       `${BASE}/avatares/lu`,
       `${BASE}/ao-vivo/lu`,
       `${BASE}/avatares/a%2Fb%20c`,
@@ -111,8 +112,8 @@ describe("llms.txt", () => {
     }
     expect(text).toContain(`- [Início](${BASE}/): `);
     expect(text).toContain(`- [Criar conta](${BASE}/cadastro): `);
-    // /criador/novo leva quem não tem conta para /entrar: não é página principal.
-    expect(text).not.toContain("/criador/novo");
+    // /criador/novo abre sem conta (a conta vem no envio): é página principal.
+    expect(text).toContain(`- [Licencie o seu avatar](${BASE}/criador/novo): `);
   });
 
   it("marca só as personas de demonstração, com perfil e sala ao vivo", () => {
@@ -181,7 +182,7 @@ describe("rotas", () => {
   it("sitemap sem o D1: só as páginas fixas", async () => {
     listCreators.mockRejectedValue(new Error("D1 fora"));
     const { default: sitemap } = await import("@/app/sitemap");
-    expect((await sitemap()).map((e) => e.url)).toEqual([`${BASE}/`, `${BASE}/cadastro`]);
+    expect((await sitemap()).map((e) => e.url)).toEqual([`${BASE}/`, `${BASE}/cadastro`, `${BASE}/criador/novo`]);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('"event":"sitemap.creators_failed"'));
   });
 

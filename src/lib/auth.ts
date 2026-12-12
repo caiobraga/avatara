@@ -128,7 +128,13 @@ async function claimCreators(accountId: string, browserCreatorIds: string[]): Pr
   return free.length;
 }
 
-export async function signUp(rawEmail: string, password: string, browserCreatorIds: string[]): Promise<number> {
+/** A conta em que a pessoa entrou, e quantos avatares deste navegador passaram para ela. */
+export interface Entered {
+  accountId: string;
+  claimed: number;
+}
+
+export async function signUp(rawEmail: string, password: string, browserCreatorIds: string[]): Promise<Entered> {
   const email = normalizeEmail(rawEmail);
   if (!validEmail(email)) throw new AuthError("Confira o e-mail.");
   const problem = passwordProblem(password, email);
@@ -146,10 +152,10 @@ export async function signUp(rawEmail: string, password: string, browserCreatorI
     throw err;
   }
   await openSession(id);
-  return claimCreators(id, browserCreatorIds);
+  return { accountId: id, claimed: await claimCreators(id, browserCreatorIds) };
 }
 
-export async function signIn(rawEmail: string, password: string, browserCreatorIds: string[]): Promise<number> {
+export async function signIn(rawEmail: string, password: string, browserCreatorIds: string[]): Promise<Entered> {
   const email = normalizeEmail(rawEmail);
   const [row] = validEmail(email) ? await db.select().from(accounts).where(eq(accounts.email, email)) : [];
   // Sempre um PBKDF2 inteiro: o tempo da resposta não diz se o e-mail existe.
@@ -157,7 +163,7 @@ export async function signIn(rawEmail: string, password: string, browserCreatorI
   const ok = await verifyPassword(password.slice(0, PASSWORD_MAX), row?.passwordHash ?? (await decoyHash));
   if (!row || !ok) throw new AuthError("E-mail ou senha não conferem.");
   await openSession(row.id);
-  return claimCreators(row.id, browserCreatorIds);
+  return { accountId: row.id, claimed: await claimCreators(row.id, browserCreatorIds) };
 }
 
 /** Sai neste navegador: apaga a sessão no banco e o cookie. */

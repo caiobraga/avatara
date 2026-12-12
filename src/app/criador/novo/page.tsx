@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { currentAccountId } from "@/lib/auth";
 import { Suspense } from "react";
@@ -80,8 +79,9 @@ const READY = {
 
 async function Form() {
   await connection();
-  // O avatar nasce numa conta (e-mail e senha): sem ela, primeiro entrar ou criar.
-  if (!(await currentAccountId())) redirect("/entrar?modo=criar&next=/criador/novo");
+  // O avatar nasce numa conta (e-mail e senha), mas a página fica aberta: quem não entrou
+  // vê o formulário inteiro e cria a conta (ou entra) na última etapa, no envio.
+  const signedIn = Boolean(await currentAccountId());
   const money = await moneyFormatter();
   // No cadastro nada grava ainda: o cartão só diz "indisponível" quando o serviço não está configurado.
   const providers = SELLER_PROVIDERS.map((p) => ({
@@ -89,5 +89,5 @@ async function Form() {
     enabled: p === "anam",
     missing: providerMissing(READY, p) && "Indisponível no momento.",
   }));
-  return <CreatorSignup niches={NICHES} realistic={anamConfigured()} providers={providers} />;
+  return <CreatorSignup niches={NICHES} realistic={anamConfigured()} providers={providers} signedIn={signedIn} />;
 }
