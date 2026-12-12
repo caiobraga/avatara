@@ -17,6 +17,7 @@ import {
   defaultVoice,
   deleteAvatar,
   deleteAvatarVideo,
+  deleteVoice,
 } from "./anam";
 import {
   CONSENT_LINK_TTL_MS,
@@ -32,6 +33,7 @@ import { fitsPreserve } from "./portrait";
 import { QuotaError, takeQuota } from "./guard";
 import { newId } from "./ids";
 import { copyToBlob, deleteBlobs, keyFromPublicUrl, publicUrl, putBlob } from "./media";
+import { liveVoiceAfter } from "./voice";
 
 /**
  * Consentimento em vídeo para licenciar o avatar: o cadastro fica "pending" e fora da vitrine até a própria pessoa
@@ -393,7 +395,7 @@ async function activateAvatar(creator: Creator, frame: Blob, paid: boolean): Pro
       const face = await makeRealisticFace(creator, frame);
       Object.assign(patch, {
         anamAvatarId: face.avatarId,
-        anamVoiceId: face.voiceId,
+        ...liveVoiceAfter(creator, face.voiceId),
         imageUrl: face.portraitUrl ?? patch.imageUrl,
         previewVideoUrl: face.idleUrl,
         liveAvatar: { ...creator.liveAvatar, gender },
@@ -435,7 +437,7 @@ async function replaceFace(creator: Creator, frame: Blob, paid: boolean): Promis
     .set({
       ...renewed,
       anamAvatarId: face.avatarId,
-      anamVoiceId: face.voiceId,
+      ...liveVoiceAfter(creator, face.voiceId),
       imageUrl: face.portraitUrl ?? creator.imageUrl,
       previewVideoUrl: face.idleUrl,
     })
@@ -479,6 +481,18 @@ export async function revokeConsent(creatorId: string): Promise<void> {
     }
   }
 
+  // A voz clonada é dado biométrico, como o rosto. A da Anam (live) é apagada lá. A da
+  // MiniMax (vídeos) não tem como ser apagada pela API: o id sai do banco, nada mais fala
+  // nela, e a MiniMax apaga um clone que fica 7 dias sem falar.
+  const liveClone = creator.anamStockVoiceId ? creator.anamVoiceId : null;
+  if (liveClone) {
+    try {
+      await deleteVoice(liveClone);
+    } catch (err) {
+      console.error(JSON.stringify({ event: "consent.voice_delete_failed", creatorId, voiceId: liveClone, error: String(err) }));
+    }
+  }
+
   // As gravações do criador mostram o rosto e têm a voz dele: saem do R2 e do banco.
   const recs = await db
     .select({ id: recordings.id, key: recordings.videoKey })
@@ -495,6 +509,7 @@ export async function revokeConsent(creatorId: string): Promise<void> {
     keyFromPublicUrl(creator.previewVideoUrl),
     creator.bodyPhotoKey,
     keyFromPublicUrl(creator.lookPreviewUrl),
+    keyFromPublicUrl(creator.voicePreviewUrl),
     ...attempts.flatMap((a) => [a.videoKey, a.frameKey]),
   ]);
 
@@ -514,6 +529,10 @@ export async function revokeConsent(creatorId: string): Promise<void> {
       licenseActive: false,
       anamAvatarId: null,
       anamVoiceId: null,
+      anamStockVoiceId: null,
+      falVoiceId: null,
+      voicePreviewUrl: null,
+      voiceClonedAt: null,
       imageUrl: PLACEHOLDER_PORTRAIT,
       previewVideoUrl: null,
       bodyPhotoKey: null,

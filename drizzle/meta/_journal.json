@@ -71,6 +71,13 @@
       "when": 1797085437385,
       "tag": "0009_gravacoes_e_video_proprio",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797085472437,
+      "tag": "0010_voz_clonada",
+      "breakpoints": true
     }
   ]
 }

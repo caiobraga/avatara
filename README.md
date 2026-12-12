@@ -35,6 +35,11 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   "Sair de todos os aparelhos" e trocar a senha. Cadastrar um avatar exige a conta. Um avatar com conta só é
   cuidado por quem entra nela; um avatar antigo (só o cookie do navegador) mostra "Proteja o seu avatar" e passa
   para a conta ao criar ou entrar. Ainda sem "Esqueci a senha" (falta um serviço de e-mail).
+- **Sua voz** (`/criador/avatar`, `lib/voice.ts`): o criador grava de 15 a 60 s (ou usa o áudio do vídeo de
+  consentimento), confirma que a voz é dele, e clonamos na Anam (a live; `anamStockVoiceId` guarda a padrão) e na
+  MiniMax pela fal (os vídeos; `falVoiceId`). Cada um falha sozinho e fica na voz padrão. Com o clone, a voz
+  masculina libera o corpo inteiro. Revogar a licença apaga o clone da Anam e tira o da MiniMax do banco (ela o
+  apaga depois de 7 dias sem falar).
 - **Gravar ao vivo com o meu avatar** (Vídeos, `LiveAvatarRecorder`, formato `live_record`): o criador fala e o
   avatar mexe a boca com a voz dele, na hora (Anam em áudio direto, `enableAudioPassthrough`; o microfone vai em
   PCM 16 kHz só quando há voz). Grava o avatar sozinho ou no canto por cima da tela; a gravação (até 5 min) vai
@@ -174,7 +179,7 @@ sal do IP) e o país detectado.
   gravação de tela (próximos passos em `docs/ARQUITETURA.md`).
 - O vídeo de produto é gravado no navegador de quem abre o pedido e toca em "Gravar o vídeo agora": a aba
   precisa ficar aberta e na frente durante a fala (de 20 a 60 s). Só uma aba grava por vez, e cada aprovação
-  abre no máximo 3 sessões da Anam. A voz é uma voz pt-BR padrão da Anam, não a do criador.
+  abre no máximo 3 sessões da Anam. A voz é a do avatar: a pt-BR padrão da Anam, ou o clone do criador.
 - A demo não tem login: quem cadastra um avatar recebe um cookie httpOnly assinado (HMAC) e só esse navegador aprova, recusa e muda a licença dele. Nos avatares de demonstração, qualquer visitante pode aprovar ou recusar pedidos, para testar o fluxo inteiro; a licença deles não muda.
 - Tetos diários (globais e por IP) de roteiros, vídeos, conversas, sessões ao vivo e avatares novos,
   um freio de rajada por visitante e sessões de vídeo de no máximo 5 minutos limitam o custo.

@@ -55,6 +55,7 @@ export async function saveCreator(
       | "avatarProviders"
       | "liveAvatar"
       | "anamVoiceId"
+      | "anamStockVoiceId"
     >
   >,
 ): Promise<void> {

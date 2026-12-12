@@ -76,7 +76,7 @@ export async function isHandleTaken(handle: string): Promise<boolean> {
 export async function createCreator(
   input: Omit<
     Creator,
-    "id" | "createdAt" | "consentAt" | "consentVersion" | "consentStatus" | "licenseActive" | "demo" | "bodyPhotoKey" | "avatarProviders" | "lookJobId" | "lookPreviewUrl" | "coverImageUrl"
+    "id" | "createdAt" | "consentAt" | "consentVersion" | "consentStatus" | "licenseActive" | "demo" | "bodyPhotoKey" | "avatarProviders" | "lookJobId" | "lookPreviewUrl" | "coverImageUrl" | "anamStockVoiceId" | "falVoiceId" | "voicePreviewUrl" | "voiceClonedAt" | "videoPhotoKey"
   >,
 ): Promise<Creator> {
   // Fica fora da vitrine até o vídeo de consentimento passar (lib/consent.ts).

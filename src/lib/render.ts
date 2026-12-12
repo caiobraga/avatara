@@ -116,6 +116,7 @@ async function startFullBodyRender(order: RenderOrder): Promise<boolean> {
       fala: order.script.fala,
       sceneImageUrl: order.sceneImageUrl,
       gender: order.creator.liveAvatar?.gender ?? "F",
+      voiceId: order.creator.falVoiceId,
     });
     const saved = await db
       .update(orders)

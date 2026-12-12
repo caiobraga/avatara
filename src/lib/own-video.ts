@@ -46,8 +46,8 @@ export function ownVideoReady(c: Pick<Creator, "consentStatus" | "licenseActive"
   return falConfigured() && c.consentStatus === "accepted" && c.licenseActive;
 }
 
-/** A voz pronta do avatar: a padrão do gênero; null sem nenhuma. */
-export function ownVideoStockVoice(c: Pick<Creator, "liveAvatar">): string | null {
+/** A voz pronta do avatar: o clone salvo do criador (lib/voice.ts) ou a padrão do gênero; null sem nenhuma. */
+export function ownVideoStockVoice(c: Pick<Creator, "liveAvatar"> & { falVoiceId?: string | null }): string | null {
   return creatorVoice(c);
 }
 
