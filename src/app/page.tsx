@@ -70,7 +70,7 @@ const TABS: TabConfig[] = [
     key: "license",
     label: "Licença",
     title: "O criador manda no avatar",
-    text: "Rosto e voz são do criador. Ele define quanto cobra por minuto de vídeo, o que não divulga e aprova cada roteiro, e recebe o valor no Pix.",
+    text: "Rosto e voz são do criador. Ele define quanto cobra por minuto de vídeo e o que não divulga, aprova os roteiros e fica com a licença inteira.",
     bullets: [
       "Consentimento específico para rosto e voz (LGPD)",
       "Pausa a licença com um clique",
@@ -88,7 +88,7 @@ const TRUST: { title: string; text: string }[] = [
   },
   {
     title: "Aprovação",
-    text: "Nenhum vídeo sai sem o criador aprovar o roteiro. A revisão por IA barra categorias proibidas e promessas enganosas.",
+    text: "Nenhum roteiro sai sem a regra do criador: ele aprova um a um ou pré-aprova o que passa na revisão por IA, que barra categorias proibidas e promessas enganosas.",
   },
   {
     title: "Transparência",
@@ -169,9 +169,14 @@ export default function Home({ searchParams }: PageProps<"/">) {
             <p className="mx-auto mt-3 max-w-xl text-white/80">
               Licencie seu avatar em minutos, com o seu preço e as suas regras.
             </p>
-            <Link href="/criador/novo" className="mt-8 inline-block rounded-full bg-white px-7 py-3 font-semibold text-ink transition hover:-translate-y-0.5">
-              Licenciar meu avatar
-            </Link>
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <Link href="/criador/novo" className="inline-block rounded-full bg-white px-7 py-3 font-semibold text-ink transition hover:-translate-y-0.5">
+                Licenciar meu avatar
+              </Link>
+              <Link href="/#vitrine" className="inline-block rounded-full px-7 py-3 font-semibold text-white ring-1 ring-white/60 transition hover:-translate-y-0.5 hover:bg-white/10">
+                Contratar um vídeo
+              </Link>
+            </div>
           </div>
         </Reveal>
       </section>
@@ -370,6 +375,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
     niches: c.niches,
     price: `${money.fmt(minutePrice(c))}/min`,
     bio: c.bio,
+    demo: c.demo,
   }));
 
   return (
@@ -433,6 +439,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
                   <div className="p-3">
                     <p className="font-semibold leading-tight">{c.name}</p>
                     <p className="text-xs text-muted">{c.handle}</p>
+                    {c.demo && <p className="text-[11px] font-medium text-muted">Persona de demonstração</p>}
                     <p className="mt-1 text-xs font-semibold text-brand-2">{money.fmt(minutePrice(c))}/min de vídeo</p>
                     <div className="mt-3 flex gap-1.5">
                       <Link href={`/ao-vivo/${c.id}`} className="bg-brand flex-1 rounded-full py-1.5 text-center text-xs font-semibold text-white">

@@ -65,6 +65,8 @@
 .home-primary:hover { background: var(--brand-1); }
 .home-secondary { border: 1.5px solid var(--line-strong); }
 .home-secondary:hover { background: white; }
+.home-brand-link { display: inline-block; margin-top: 1.1em; color: var(--brand-2); font-weight: 600; text-underline-offset: 3px; }
+.home-brand-link:hover { text-decoration: underline; }
 .home-hero a:focus-visible { outline: 3px solid var(--brand-1); outline-offset: 5px; }
 
 .home-fan {

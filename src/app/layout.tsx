@@ -124,8 +124,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <Logo tone="light" />
               </p>
               <p className="leading-relaxed">
-                O avatar é do criador, a licença é do criador e a maior parte do dinheiro também. Projeto do Hack
-                Brasil 2026.
+                O avatar é do criador, e a licença de cada minuto vai inteira para ele. Projeto do Hack Brasil 2026.
               </p>
             </div>
             <nav aria-label="Rodapé">
