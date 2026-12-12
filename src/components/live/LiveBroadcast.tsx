@@ -6,8 +6,8 @@ import { MAX_MESSAGE_CHARS, type ChatEvent } from "@/lib/chat-protocol";
 import { readSse } from "@/lib/sse";
 
 /**
- * Live paga por minuto, para levar ao TikTok LIVE: o palco 9:16 à esquerda é
- * o que se captura (TikTok LIVE Studio ou OBS, captura de janela recortada no
+ * Live paga por minuto, para levar a uma plataforma de live: o palco 9:16 à esquerda é
+ * o que se captura (OBS, captura de janela recortada no
  * palco); o painel à direita é do operador, que digita as perguntas do chat do
  * TikTok e mostra os produtos. O servidor reserva o tempo de cada sessão e
  * acerta a conta com a Anam ao fechar (lib/live.ts); esta tela só avisa que
@@ -272,7 +272,7 @@ export function LiveBroadcast({
   const live = state === "live";
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
-      {/* Palco: é isto que vai para o TikTok LIVE. Sem botões dentro dele. */}
+      {/* Palco: é isto que vai para a live. Sem botões dentro dele. */}
       <div
         className="relative mx-auto aspect-[9/16] w-full max-w-[420px] overflow-hidden rounded-[28px] ring-1 ring-black/5"
         style={backdropStyle(creator.backdrop)}
@@ -364,7 +364,7 @@ export function LiveBroadcast({
           className="space-y-3 card-sheen rounded-[28px] p-4 shadow-[0_10px_40px_-20px_rgba(46,52,120,0.25)] ring-1 ring-black/5 sm:p-5"
         >
           <label htmlFor={inputId} className="block font-bold tracking-tight text-ink">
-            Pergunta do chat do TikTok
+            Pergunta do chat da live
           </label>
           <div className="flex gap-2">
             <input
@@ -384,7 +384,7 @@ export function LiveBroadcast({
             </button>
           </div>
           <p className="text-xs text-muted">
-            O TikTok não entrega os comentários da live para outros apps: copie a pergunta aqui. O avatar só fala o que
+            A plataforma da live não entrega os comentários para outros apps: copie a pergunta aqui. O avatar só fala o que
             está nos produtos da live.
           </p>
         </form>

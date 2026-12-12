@@ -74,11 +74,11 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
 - **Visual do avatar** (`/criador/avatar`, `lib/look.ts`): fundo e roupa prontos; a fal
   (`nano-banana-pro/edit`, precisa de `FAL_KEY`) faz a prévia e, aprovada, ela vira um avatar novo
   na Anam com a mesma voz. A voz (feminina ou masculina) muda no Perfil.
-- **Live no TikTok** (`/avatares/[id]` → `/pedidos/[id]` → `/live/[id]`): a loja compra um pacote de
+- **Live paga** (`/avatares/[id]` → `/pedidos/[id]` → `/live/[id]`): a loja compra um pacote de
   15, 30, 60 ou 120 minutos ao vivo por Pix, o criador aprova e a transmissão abre:
-  - o palco 9:16 com o avatar realista vai para o TikTok LIVE Studio ou o OBS (captura de janela,
+  - o palco 9:16 com o avatar realista vai para o OBS (captura de janela,
     ou fonte de navegador com o link de transmissão assinado);
-  - o operador digita as perguntas do chat do TikTok (a API do TikTok não entrega os comentários da live)
+  - o operador digita as perguntas do chat da live (as plataformas não entregam os comentários a outros apps)
     e o avatar responde só com os fatos dos produtos da live;
   - o servidor mede os minutos com batidas a cada 15 s (`lib/live.ts`) e fecha a sessão quando o pacote acaba;
   - a loja conecta o **TikTok Shop** (OAuth do Partner Center) e os produtos ativos entram na vitrine da live,

@@ -192,7 +192,7 @@ export async function createOrderAction(_prev: FormState, formData: FormData): P
 /**
  * A loja (ou o criador, no uso próprio) compra um pacote de minutos ao vivo com
  * o avatar: o pedido vai para o Pix e, depois da aprovação do criador, a live
- * abre no site ou é levada ao TikTok LIVE.
+ * abre no site ou é levada a uma plataforma de live pelo OBS.
  */
 export async function createLiveOrderAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const get = (k: string) => String(formData.get(k) ?? "").trim();

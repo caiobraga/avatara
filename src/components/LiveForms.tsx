@@ -15,7 +15,7 @@ export interface LiveOption {
   price: string;
 }
 
-/** Comprar um pacote de minutos ao vivo com o avatar (no site ou no TikTok LIVE). */
+/** Comprar um pacote de minutos ao vivo com o avatar (no site ou pelo OBS). */
 export function LiveOrderForm({
   creatorId,
   creatorName,

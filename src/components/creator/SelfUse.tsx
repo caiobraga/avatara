@@ -97,7 +97,7 @@ export function SelfUsePanel({ creator, money, freeLeft }: { creator: Creator; m
               />
             </Disclosure>
           )}
-          <Disclosure title="Fazer uma live no TikTok com o meu avatar" text="Escolha os minutos; o avatar vende ao vivo.">
+          <Disclosure title="Fazer uma live com o meu avatar" text="Escolha os minutos; o avatar vende ao vivo.">
             <LiveOrderForm
               creatorId={creator.id}
               creatorName={creator.name}
