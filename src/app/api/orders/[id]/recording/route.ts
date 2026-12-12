@@ -1,8 +1,6 @@
-import { canManageCreator } from "@/app/criador/access";
 import { callerKey, rejectCrossSite, withinBurstLimit } from "@/lib/guard";
-import { getOrder } from "@/lib/market";
 import { RECORDING_MAX_BYTES, RecordingError, releaseRecording, saveRecording, startRecording } from "@/lib/recording";
-import { canManageOrder } from "@/lib/company";
+import { mayRecord } from "../may-record";
 
 /**
  * Gravação do vídeo do pedido pelo avatar da Anam (lib/recording.ts):
@@ -18,18 +16,6 @@ function fail(err: unknown, event: string, orderId: string): Response {
   if (err instanceof RecordingError) return Response.json({ error: err.message }, { status: err.status, headers: NO_STORE });
   console.error(JSON.stringify({ event, orderId, error: String(err) }));
   return Response.json({ error: "Não deu agora. Tente de novo." }, { status: 500, headers: NO_STORE });
-}
-
-/**
- * Quem pode gravar: quem fez o pedido (canManageOrder: este navegador ou a
- * empresa dona dele) ou o navegador que cadastrou o avatar. canManageCreator abre os avatares de demonstração para
- * todos, então num demo só quem fez o pedido grava.
- */
-async function mayRecord(orderId: string): Promise<boolean> {
-  const order = await getOrder(orderId);
-  if (!order) return false;
-  if (await canManageOrder(order)) return true;
-  return !order.creator.demo && (await canManageCreator(order.creator));
 }
 
 function sameOrigin(request: Request): boolean {

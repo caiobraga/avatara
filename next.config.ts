@@ -8,6 +8,8 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
  * das partes em <Suspense>.
  */
 const nextConfig: NextConfig = {
+  // Sem o cabeçalho x-powered-by: não diz a quem vê de fora qual framework roda.
+  poweredByHeader: false,
   // GEO: o <head> (canonical, descrição, Open Graph) sai completo para todo visitante, sem
   // streaming de metadados. A lista padrão do Next não tem GPTBot, ClaudeBot, PerplexityBot nem
   // o Firecrawl, que não rodam JS. Só as páginas com generateMetadata esperam a consulta (uma, em cache).
