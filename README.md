@@ -111,9 +111,11 @@ requisição é curto demais para o Next.js.
    ```
    Repita o comando para `ANAM_API_KEY`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`
    e `IP_HASH_SALT`.
-   - `IP_HASH_SALT` é o segredo do servidor: sal do hash do IP e chave do cookie que prova
-     quem é dono de um avatar. Sem ele em produção, o sal do IP é público e nenhum criador
-     cadastrado consegue aprovar ou recusar pedidos. Trocá-lo desliga o acesso de todos os criadores.
+   - `IP_HASH_SALT` é o segredo do servidor: sal do hash do IP e chave dos cookies assinados
+     que provam quem é dono de um avatar, de um pedido e de um vídeo do estúdio. Sem ele em
+     produção, o sal do IP é público, nenhum criador cadastrado consegue aprovar ou recusar
+     pedidos, e "Meus pedidos" e "Meus vídeos" ficam vazios. Trocá-lo desliga o acesso de
+     todos os criadores e esvazia essas listas em todos os navegadores.
 4. Publique **de uma cópia sem `.env.local`** (o build embute esse arquivo):
    ```bash
    pnpm run deploy

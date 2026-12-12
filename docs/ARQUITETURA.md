@@ -110,7 +110,7 @@ Páginas (`src/app/**/page.tsx`) e rotas de API (`route.ts`). As mutações das 
 | `ANAM_VOICE_FEMALE`, `ANAM_VOICE_MALE`, `ANAM_AVATAR_<SLUG>` | vars | opcional (senão: primeira voz pt-BR e rostos padrão) |
 | `AI` | binding Workers AI | sim (Whisper confere o vídeo de consentimento; sem ele, o vídeo fica para conferir à mão. FLUX.2 [klein] gera as roupas dos visuais) |
 | `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` | secrets | sim (pedidos) |
-| `IP_HASH_SALT` | secret | sim (obrigatório em produção: sal do IP e cookie de dono do criador; sem ele, nenhum criador cadastrado aprova) |
+| `IP_HASH_SALT` | secret | sim (obrigatório em produção: sal do IP e chave dos cookies de dono do criador, dos pedidos e dos vídeos do estúdio; sem ele, nenhum criador cadastrado aprova) |
 | `CHAT_*`, `LIVE_*`, `SCRIPT_*`, `VIDEO_*`, `AVATAR_*`, `IMAGE_*`, `OUTFIT_*`, `PLATFORM_FEE_BPS` | vars | opcional (tetos diários `*_DAILY_LIMIT` e `*_PER_IP_DAILY`; padrões em `lib/guard.ts`) |
 
 Serviços externos: Anthropic (Claude), Anam (avatar), AbacatePay v2 (Pix), ExchangeRate-API e, de reserva, Frankfurter (BCE) para o câmbio, Workers AI (binding `AI`: Whisper e FLUX.2) e jsDelivr (o navegador baixa de lá o WASM do `@mediapipe/tasks-vision`; os modelos ficam em `public/studio/`).
