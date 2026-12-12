@@ -7,7 +7,8 @@
  */
 
 /** Larguras geradas, além do original. */
-export const PORTRAIT_WIDTHS = [320, 480] as const;
+/** 720: o retrato grande da página do avatar no celular (343 a 380 px na tela, DPR 1,75 a 2). */
+export const PORTRAIT_WIDTHS = [320, 480, 720] as const;
 export type PortraitWidth = (typeof PORTRAIT_WIDTHS)[number];
 
 /** Largura do retrato que copyAvatarMedia guarda (o da Anam). */

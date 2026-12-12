@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
-import { cache, Suspense, type ReactNode } from "react";
+import { cache, type ReactNode } from "react";
 import { Coverflow, type CoverItem } from "@/components/Coverflow";
 import { HomeHero } from "@/components/HomeHero";
 import { CurrencyPicker } from "@/components/CurrencyPicker";
@@ -103,6 +103,12 @@ const TRUST: { title: string; text: string }[] = [
 /** Largura de um cartão da vitrine: 2, 3 ou 4 colunas no max-w-6xl, com gap-4 e o px-4 da página. */
 const VITRINE_SIZES = "(min-width: 1184px) 268px, (min-width: 1024px) 23vw, (min-width: 768px) 31vw, calc(50vw - 24px)";
 
+/**
+ * Sem <Suspense>: toda a home vai no primeiro HTML, na ordem da tela. Com streaming, os
+ * números, as abas e a vitrine chegavam escondidos (hidden) no fim do HTML e só iam para o
+ * lugar com JavaScript, e quem lê sem JS (Firecrawl, leitores de IA) os perdia. Cada parte
+ * trata a própria falha, e o câmbio tem prazo curto (localAmount), então nada segura a página.
+ */
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className="w-full overflow-x-clip">
@@ -110,9 +116,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
 
       {/* NÚMEROS */}
       <section className="mx-auto w-full max-w-6xl px-4 py-20">
-        <Suspense fallback={<div className="h-[420px] animate-pulse rounded-[32px] bg-black/5" />}>
-          <MarketNumbers />
-        </Suspense>
+        <MarketNumbers />
       </section>
 
       {/* PRODUTOS */}
@@ -124,17 +128,13 @@ export default function Home({ searchParams }: PageProps<"/">) {
           </p>
         </Reveal>
         <Reveal delay={150} className="mt-10">
-          <Suspense fallback={<div className="h-[600px]" />}>
-            <TabsWithFaces />
-          </Suspense>
+          <TabsWithFaces />
         </Reveal>
       </section>
 
       {/* VITRINE */}
       <section id="vitrine" className="relative scroll-mt-20 py-20">
-        <Suspense fallback={<div className="mx-auto h-[520px] max-w-6xl animate-pulse rounded-3xl bg-black/5" />}>
-          <Showcase searchParams={searchParams} />
-        </Suspense>
+        <Showcase searchParams={searchParams} />
       </section>
 
       {/* CONFIANÇA */}
@@ -158,7 +158,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
         </Reveal>
       </section>
 
-      {/* PERGUNTAS FREQUENTES: fora de Suspense, o texto vai no primeiro HTML. siteFaqs() lê o preço do ambiente na requisição. */}
+      {/* PERGUNTAS FREQUENTES: siteFaqs() lê o preço do ambiente na requisição. */}
       <FaqSection faqs={siteFaqs()} />
 
       {/* CHAMADA FINAL */}

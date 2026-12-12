@@ -1,7 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
-import { CURRENCY_LOCALE, currencyForCountry, formatMoney, getRates, isCurrency, type Currency } from "./currency";
+import { CURRENCIES, CURRENCY_LOCALE, currencyForCountry, FALLBACK_RATES, formatMoney, getRates, isCurrency, type Currency, type RatesCache } from "./currency";
 import { formatBRL } from "./money";
 
 /**
@@ -15,6 +15,31 @@ export const CURRENCY_COOKIE = "avatara_moeda";
 
 /** Câmbio desta requisição: uma busca só, por mais valores que a página converta. */
 const ratesForRequest = cache(getRates);
+
+/** Quanto uma página espera o câmbio externo antes de usar a tabela de reserva. */
+const RATES_BUDGET_MS = 600;
+
+/**
+ * Câmbio com prazo, para o HTML não esperar a API externa num isolate frio (até 2 x 2,5 s).
+ * Passado o prazo, a tabela de reserva; a busca segue em segundo plano e enche o cache
+ * para as próximas visitas.
+ */
+const ratesWithinBudget = cache(async (): Promise<RatesCache> => {
+  const pending = ratesForRequest();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), RATES_BUDGET_MS);
+  });
+  const fx = await Promise.race([pending, late]);
+  clearTimeout(timer);
+  if (fx) return fx;
+  try {
+    getCloudflareContext().ctx.waitUntil(pending);
+  } catch {
+    // fora do Workers: a busca segue sozinha
+  }
+  return { rates: FALLBACK_RATES, at: Date.now(), expiresAt: 0, source: "tabela de reserva", name: null, fallback: [...CURRENCIES].filter((c) => c !== "BRL") };
+});
 
 export interface Region {
   country: string | null;
@@ -56,7 +81,7 @@ export const moneyFormatter = cache(async (): Promise<MoneyFormatter> => {
     // Quem vê em reais (o caso padrão) não espera o câmbio externo.
     return { currency, converted: false, ratesLabel: "", fmt: formatBRL, brl: formatBRL };
   }
-  const fx = await ratesForRequest();
+  const fx = await ratesWithinBudget();
   return {
     currency,
     converted: true,
@@ -74,6 +99,6 @@ export async function localAmount(
   amount: number,
   from: Currency,
 ): Promise<{ value: number; currency: Currency; locale: string }> {
-  const [{ currency }, { rates }] = await Promise.all([getRegion(), ratesForRequest()]);
+  const [{ currency }, { rates }] = await Promise.all([getRegion(), ratesWithinBudget()]);
   return { value: (amount / rates[from]) * rates[currency], currency, locale: CURRENCY_LOCALE[currency] };
 }

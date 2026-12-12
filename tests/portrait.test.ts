@@ -6,7 +6,7 @@ const R2 = "https://pub-x.r2.dev/avatars/lubeleza-123.jpg";
 describe("portraitSrcSet", () => {
   it("lista as versões menores pela rota e o original com 768w", () => {
     expect(portraitSrcSet(R2)).toBe(
-      `${portraitUrl(R2, 320)} 320w, ${portraitUrl(R2, 480)} 480w, ${R2} 768w`,
+      `${portraitUrl(R2, 320)} 320w, ${portraitUrl(R2, 480)} 480w, ${portraitUrl(R2, 720)} 720w, ${R2} 768w`,
     );
     expect(portraitUrl(R2, 480)).toBe(`/api/retrato?w=480&src=${encodeURIComponent(R2)}`);
   });

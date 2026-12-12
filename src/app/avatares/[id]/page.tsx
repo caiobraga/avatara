@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
+import { preconnect } from "react-dom";
 import { IdleVideo } from "@/components/IdleVideo";
 import { LiveOrderForm } from "@/components/LiveForms";
 import { OrderForm } from "@/components/OrderForm";
@@ -117,6 +118,12 @@ async function Profile({
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const c = await loadCreator(id);
   if (!c || !c.licenseActive) notFound();
+  // A capa ou o retrato original vêm do R2 (outra origem): a conexão abre junto com o HTML.
+  try {
+    preconnect(new URL(c.coverImageUrl ?? c.imageUrl).origin);
+  } catch {
+    // retrato local (caminho relativo): mesma origem
+  }
   // Um minuto de vídeo para uma loja: minuto de plataforma + licença do criador, pelo
   // provedor mais barato que grava agora (a Anam, quando o criador a deixa ligada).
   const ready = availableProviders(c);
@@ -189,7 +196,7 @@ async function Profile({
                   alt={`Avatar de ${c.name}`}
                   backdrop={c.liveAvatar?.look?.backdrop}
                   loading="eager"
-                  sizes="(min-width: 1024px) 360px, calc(100vw - 32px)"
+                  sizes="(min-width: 1024px) 360px, min(calc(100vw - 32px), 384px)"
                   className="aspect-[3/4] w-full"
                 />
                 {/* O vídeo parado por cima, só em tela larga e depois do load. */}

@@ -5,7 +5,7 @@ import { isPortraitWidth, portraitVariantKey } from "@/lib/portrait";
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
 /**
- * O retrato do avatar numa largura menor (320 ou 480 px, em WebP), para o srcset
+ * O retrato do avatar numa largura menor (320, 480 ou 720 px, em WebP), para o srcset
  * da vitrine. Na primeira vez, o binding IMAGES reduz o original e a versão fica
  * no R2 (avatars/w<largura>/…); depois, é só leitura. Sem o binding, ou se a
  * redução falhar, devolve o original: a imagem nunca quebra.
