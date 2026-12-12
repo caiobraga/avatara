@@ -27,7 +27,7 @@ import {
   newConsentToken,
 } from "./consent-check";
 import { PLACEHOLDER_PORTRAIT } from "./looks";
-import { fitsPreserve } from "./portrait";
+import { fitsPreserve } from "./portrait-photo";
 import { QuotaError, takeQuota } from "./guard";
 import { newId } from "./ids";
 import { copyToBlob, deleteBlobs, keyFromPublicUrl, publicUrl, putBlob } from "./media";

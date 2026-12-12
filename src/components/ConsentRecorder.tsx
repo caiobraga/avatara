@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { buttonClass, eyebrowClass } from "@/components/kit";
-import { lightProblem, meanLuminance, PORTRAIT_SIZE, sharpestIndex, sharpness, squareCrop } from "@/lib/portrait";
+import { lightProblem, meanLuminance, PORTRAIT_SIZE, sharpestIndex, sharpness, squareCrop } from "@/lib/portrait-photo";
 
 /**
  * Grava o vídeo do avatar no navegador (câmera frontal + microfone): primeiro a
@@ -11,7 +11,7 @@ import { lightProblem, meanLuminance, PORTRAIT_SIZE, sharpestIndex, sharpness, s
  * (prova do consentimento), o áudio sozinho (para
  * a transcrição) e a foto do avatar: nos primeiros segundos, com a pessoa
  * olhando para a câmera e de boca fechada, o quadro mais nítido de uma rajada,
- * recortado em quadrado de 1152 px (lib/portrait.ts). Ao tocar em "Parar", a
+ * recortado em quadrado de 1152 px (lib/portrait-photo.ts). Ao tocar em "Parar", a
  * gravação segue mais alguns segundos para a foto do corpo: a pessoa dá um passo
  * para trás, com as mãos à mostra, e o quadro mais nítido vai junto (o vídeo de
  * corpo inteiro com o produto na mão parte dela, lib/full-body.ts). Nada sai do

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AiBadge, backdropStyle, LiveBadge } from "@/components/ui";
+import { portraitSrcSet } from "@/lib/portrait";
 
 export interface CoverItem {
   id: string;
@@ -107,8 +108,10 @@ export function Coverflow({ items }: { items: CoverItem[] }) {
                 {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar */}
                 <img
                   src={item.imageUrl}
+                  srcSet={portraitSrcSet(item.imageUrl)}
+                  sizes="(min-width: 640px) 300px, 260px"
                   alt={`Avatar de IA de ${item.name}`}
-                  loading={abs <= 1 ? "eager" : "lazy"}
+                  loading="lazy"
                   decoding="async"
                   className={`absolute inset-0 size-full object-cover object-top ${offset === 0 ? "animate-breathe" : ""}`}
                 />
