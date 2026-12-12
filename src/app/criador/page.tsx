@@ -14,6 +14,7 @@ import { creatorStats, listAllCreators, listOrders } from "@/lib/market";
 import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script-schema";
+import { myOrderIds } from "@/lib/visitor";
 
 export const metadata: Metadata = { title: "Painel do criador", robots: { index: false } };
 
@@ -86,12 +87,15 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
     );
   }
 
-  const [orders, money, consent] = await Promise.all([
+  const [allOrders, money, consent, mine] = await Promise.all([
     listOrders({ creatorId: creator.id }),
     moneyFormatter(),
     latestConsent(creator.id),
+    myOrderIds(),
   ]);
-  const stats = creatorStats(orders);
+  // Os totais são de todos os pedidos; a lista de um demo (aberto a todos) mostra só os feitos neste navegador.
+  const stats = creatorStats(allOrders);
+  const orders = creator.demo ? allOrders.filter((o) => mine.includes(o.id)) : allOrders;
   const canUseOwn = creator.consentStatus === "accepted" && creator.licenseActive;
   const day = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
   const license =
@@ -189,6 +193,11 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
 
           <Card className="space-y-4">
             <h2 className="text-lg font-semibold">Para aprovar ({toApprove.length})</h2>
+            {creator.demo && (
+              <p className="text-sm text-stone-500">
+                Neste avatar de demonstração, você vê e aprova só os pedidos feitos neste navegador.
+              </p>
+            )}
             {toApprove.length === 0 && <p className="text-sm text-stone-500">Nada esperando você.</p>}
             {toApprove.map((o) => (
               <div key={o.id} className="space-y-3 rounded-2xl bg-stone-50 p-4">
