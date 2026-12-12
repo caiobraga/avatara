@@ -1,50 +1,74 @@
+import { Montserrat } from "next/font/google";
 import { useId } from "react";
 
 /**
- * Marca do Avatara: duas lentes sobrepostas (a pessoa e o gêmeo digital dela)
- * em vidro iridescente, com uma faísca de IA. Desenhada em SVG, sem imagem.
+ * Marca do Avatara: um "A" de fita dobrada com um play no vão (o avatar que fala em
+ * vídeo). Desenho vetorial próprio, refeito em 12/12/2026 a partir da referência que
+ * o Caio escolheu; nenhuma imagem é usada. O mesmo desenho está em src/app/icon.svg
+ * (aba do navegador): mude os dois juntos.
  */
-export function LogoMark({ className = "size-9" }: { className?: string }) {
+
+/** Nome "avatara" em Montserrat SemiBold, como na referência. Só carrega o peso 600. */
+const wordmark = Montserrat({ subsets: ["latin"], weight: "600", display: "swap" });
+
+/** Coordenadas da referência (1576 × 1214), cortadas pelo viewBox. */
+const VIEWBOX = "528 206 634 536";
+/** A fita de trás, com o play vazado (evenodd). */
+const BACK =
+  "M548 688L742 262Q762 214 812 214L886 214Q934 214 954 260L1134 662Q1162 735 1090 735L968 735" +
+  "Q918 735 902 706L896 696Q890 688 876 688L760 688L694 727Q682 735 664 735L590 735Q530 735 548 688Z" +
+  "M765 386L966 503Q984 514 966 526L765 676Z";
+/** A dobra da perna esquerda, por cima. */
+const FRONT =
+  "M548 688Q530 735 590 735L664 735Q682 735 694 727L760 688L765 688L765 400Q762 380 738 380Q700 380 680 410Z";
+
+export function LogoMark({
+  className = "h-8 w-auto",
+  variant = "gradient",
+}: {
+  className?: string;
+  /** gradient: ciano → violeta → magenta. mono: uma cor só (currentColor), para fundos de cor chapada. */
+  variant?: "gradient" | "mono";
+}) {
   // No React 19.3 o useId já sai sem dois-pontos (_R_..._), válido em url(#id).
   const id = useId();
+  if (variant === "mono") {
+    return (
+      <svg viewBox={VIEWBOX} className={className} aria-hidden>
+        <path fill="currentColor" fillRule="evenodd" d={BACK} />
+        <path fill="currentColor" d={FRONT} />
+        {/* A dobra um tom mais escura, para o "A" continuar legível em uma cor. */}
+        <path fill="#000" fillOpacity={0.22} d={FRONT} />
+      </svg>
+    );
+  }
   return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden>
+    <svg viewBox={VIEWBOX} className={className} aria-hidden>
       <defs>
-        <linearGradient id={`${id}a`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#2e8bf5" />
-          <stop offset="0.55" stopColor="#5a6cf2" />
-          <stop offset="1" stopColor="#8257f0" />
+        <linearGradient id={`${id}b`} gradientUnits="userSpaceOnUse" x1="700" y1="260" x2="1150" y2="730">
+          <stop offset="0" stopColor="#6BE9F8" />
+          <stop offset="0.42" stopColor="#8C80F7" />
+          <stop offset="0.72" stopColor="#A866F6" />
+          <stop offset="1" stopColor="#D15DF6" />
         </linearGradient>
-        <linearGradient id={`${id}b`} x1="1" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#aee4ed" />
-          <stop offset="0.5" stopColor="#d5c9f4" />
-          <stop offset="1" stopColor="#f5dffc" />
-        </linearGradient>
-        <linearGradient id={`${id}c`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.85" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        <linearGradient id={`${id}f`} gradientUnits="userSpaceOnUse" x1="770" y1="385" x2="590" y2="735">
+          <stop offset="0" stopColor="#5A3FD8" />
+          <stop offset="0.4" stopColor="#5B8EF6" />
+          <stop offset="1" stopColor="#68F2F9" />
         </linearGradient>
       </defs>
-      {/* lente de trás: a pessoa */}
-      <rect x="6" y="7" width="20" height="34" rx="10" fill={`url(#${id}a)`} />
-      {/* lente da frente: o avatar, em vidro */}
-      <rect x="20" y="7" width="20" height="34" rx="10" fill={`url(#${id}b)`} opacity="0.92" />
-      {/* onde as duas se encontram */}
-      <path d="M20 17a10 10 0 0 1 6 -9.2V40.2A10 10 0 0 1 20 31Z" fill="#ffffff" opacity="0.55" />
-      {/* reflexo */}
-      <rect x="23" y="10" width="6" height="13" rx="3" fill={`url(#${id}c)`} />
-      {/* faísca de IA */}
-      <path d="M40.5 3.5l1.1 2.9 2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1z" fill="#8257f0" />
+      <path fill={`url(#${id}b)`} fillRule="evenodd" d={BACK} />
+      <path fill={`url(#${id}f)`} d={FRONT} />
     </svg>
   );
 }
 
 export function Logo({ tone = "dark" }: { tone?: "dark" | "light" }) {
   return (
-    <span className="flex items-center gap-2">
-      <LogoMark />
+    <span className="flex items-center gap-[0.3em] text-[length:var(--logo-size,1.4rem)]">
+      <LogoMark className="w-[1.27em] shrink-0" />
       <span
-        className={`text-[1.35rem] font-extrabold tracking-[-0.03em] ${tone === "light" ? "text-white" : "text-ink"}`}
+        className={`${wordmark.className} font-semibold leading-none tracking-[-0.035em] ${tone === "light" ? "text-white" : "text-ink"}`}
       >
         avatara
       </span>
