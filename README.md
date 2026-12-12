@@ -3,7 +3,7 @@
 **Live commerce com avatares de criadores.** O criador licencia o próprio avatar de
 IA. O público conversa ao vivo, em português, com um avatar realista e vê os
 produtos na tela. Lojistas do TikTok Shop, da Shopee e do Mercado Livre contratam
-vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o roteiro passa na revisão), identificado como IA e pago no Pix.
+vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o roteiro passa na revisão), identificado como IA e pago por Pix, cartão ou boleto.
 
 > Projeto do Hack Brasil 2026, trilha **Cultura & economia criativa**: uma forma
 > nova de remunerar quem cria. Arquitetura e pesquisa: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
@@ -17,6 +17,8 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   - legenda, cartão de produto que aparece na hora e chat por texto ou microfone;
   - sem chave ou sem créditos, a sala segue com o vídeo parado da mesma pessoa, voz do aparelho e legenda.
 - **Contratar um vídeo** (`/avatares/[id]`):
+  - a loja diz onde vende (TikTok Shop, Shopee, Mercado Livre, Amazon ou outra loja), e o roteiro convida a comprar
+    lá; no vídeo, isso é só um rótulo, sem conexão com a loja (as conexões do TikTok Shop e do Mercado Livre são da live paga);
   - a IA escreve o roteiro no jeito do criador e barra produtos proibidos e promessas enganosas;
   - o pagamento é por Pix, cartão de crédito (até 12x) ou boleto (AbacatePay, Modo Teste);
   - o criador aprova (ou pré-aprova os roteiros que passam na revisão);
@@ -84,15 +86,18 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   (`nano-banana-pro/edit`, precisa de `FAL_KEY`) faz a prévia e, aprovada, ela vira um avatar novo
   na Anam com a mesma voz. A voz (feminina ou masculina) muda no Perfil.
 - **Live paga** (`/avatares/[id]` → `/pedidos/[id]` → `/live/[id]`): a loja compra um pacote de
-  15, 30, 60 ou 120 minutos ao vivo por Pix, o criador aprova e a transmissão abre:
+  15, 30, 60 ou 120 minutos ao vivo (Pix, cartão ou boleto), o criador aprova e a transmissão abre:
   - o palco 9:16 com o avatar realista vai para o OBS (captura de janela,
-    ou fonte de navegador com o link de transmissão assinado);
+    ou fonte de navegador com o link de transmissão assinado), e do OBS para uma plataforma que aceite live com
+    avatar de IA. Não vai para o TikTok LIVE: o TikTok Shop não aceita voz de IA em LIVE. Ou fica na sala do Avatara;
   - o operador digita as perguntas do chat da live (as plataformas não entregam os comentários a outros apps)
     e o avatar responde só com os fatos dos produtos da live;
   - o servidor reserva o tempo de cada sessão, a aba avisa a cada 15 s que segue no ar, e ao fechar o servidor
     pergunta à Anam quanto a sessão durou e devolve ao pacote o que sobrou (`lib/live.ts`); o pacote acabou, a live para;
-  - a loja conecta o **TikTok Shop** (OAuth do Partner Center) e os produtos ativos entram na vitrine da live,
-    ou digita os produtos à mão.
+  - a loja conecta o **TikTok Shop** (OAuth do Partner Center) ou o **Mercado Livre** (OAuth do DevCenter), e os
+    produtos ativos entram na vitrine da live, ou digita os produtos à mão. O código das duas conexões está pronto,
+    mas elas estão desligadas na demo pública (`tiktokShop` e `mercadoLivre` são `false` em `/api/health`): cada uma
+    precisa do app aprovado na plataforma e das variáveis dele (ver "Publicar na Cloudflare").
 - **Ser criador** (`/criador`): licenciar o avatar com um **vídeo de consentimento**,
   definir a licença por minuto, aprovar ou recusar roteiros e lives, ver os ganhos (a licença inteira), pausar e revogar a licença:
   - a própria pessoa grava no navegador, de 20 a 75 s: lê o nome, a autorização e um código aleatório, e depois fala um texto de produto do seu jeito;
@@ -113,7 +118,7 @@ Lari Pets e Leo Games.
 
 - Next.js 16 em **Cloudflare Workers** (OpenNext), com **D1**, **R2** e Rate Limiting (freio de rajada no chat, nas sessões do avatar, nos envios de arquivo e no login).
 - Claude Opus 5.5 (`@anthropic-ai/sdk`): conversa em streaming com ferramenta; roteiro e revisão com saída estruturada.
-- Anam (`@anam-ai/js-sdk`) para o avatar realista: ao vivo e nos vídeos de produto (gravados no navegador com `MediaRecorder`). AbacatePay v2 para Pix (transparente) e para cartão e boleto (checkout).
+- Anam (`@anam-ai/js-sdk` e a API dela) para o avatar realista: ao vivo e nos vídeos de produto (renderizados no servidor da Anam; o navegador põe o selo com `MediaRecorder`). fal para o corpo inteiro (OmniHuman, Kling), as vozes dos vídeos (MiniMax) e o vídeo próprio (Sync Labs). AbacatePay v2 para Pix (transparente) e para cartão e boleto (checkout).
 - Drizzle ORM, Tailwind 4.
 
 ## Rodar localmente
@@ -172,16 +177,17 @@ requisição é curto demais para o Next.js.
    ```
    Repita o comando para `ANAM_API_KEY`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`
    e `IP_HASH_SALT`. Opcionais: `FAL_KEY` (corpo inteiro, visual do avatar, vídeo próprio,
-   "Com o meu avatar" e o clone da voz dos vídeos) e `TIKTOK_SHOP_APP_SECRET` (com as vars
-   `TIKTOK_SHOP_APP_KEY` e `TIKTOK_SHOP_SERVICE_ID`). As demais vars opcionais (vozes, preços
-   e tetos) estão em `docs/ARQUITETURA.md`.
+   "Com o meu avatar" e o clone da voz dos vídeos), `TIKTOK_SHOP_APP_SECRET` (com as vars
+   `TIKTOK_SHOP_APP_KEY` e `TIKTOK_SHOP_SERVICE_ID`) e `ML_CLIENT_SECRET` (com a var `ML_CLIENT_ID`;
+   no DevCenter, a URL de retorno é `https://<seu-app>/api/mercado-livre/callback`). As demais vars
+   opcionais (vozes, preços, tetos e hosts de autorização) estão em `docs/ARQUITETURA.md`.
    - `IP_HASH_SALT` é o segredo do servidor: sal do hash do IP e chave HMAC dos cookies e
      links assinados: "Meus pedidos" (`avatara_pedidos`), os avatares e as empresas de antes
      da conta com senha (`avatara_criador`, `avatara_empresa` e o link de acesso de 24 h) e o
-     link de transmissão da live (`?k=`). Também deriva a chave que cifra os tokens do TikTok
-     Shop. A sessão da conta (`avatara_sessao`) não depende dele. Sem ele em produção, o sal
+     link de transmissão da live (`?k=`). Também deriva as chaves que cifram os tokens do TikTok
+     Shop e do Mercado Livre. A sessão da conta (`avatara_sessao`) não depende dele. Sem ele em produção, o sal
      do IP é público, "Meus pedidos" fica vazio, os avatares e empresas sem conta perdem o
-     acesso, a live não tem link de transmissão e o TikTok Shop não conecta. Trocá-lo desliga
+     acesso, a live não tem link de transmissão e o TikTok Shop e o Mercado Livre não conectam. Trocá-lo desliga
      esses cookies e links em todos os navegadores.
 4. Publique **de uma cópia sem `.env.local`** (o build embute esse arquivo):
    ```bash
@@ -208,7 +214,7 @@ requisição é curto demais para o Next.js.
 
 Confira em `/api/health`: se o banco responde e tem a última migração deste build (senão,
 status 503), quais integrações estão configuradas (Anthropic, AbacatePay e o segredo do
-webhook, Anam, fal, `MEDIA_PUBLIC_URL`, o sal do IP e o TikTok Shop; só sim ou não, sem os
+webhook, Anam, fal, `MEDIA_PUBLIC_URL`, o sal do IP, o TikTok Shop e o Mercado Livre; só sim ou não, sem os
 valores) e o país detectado. Os bindings (`AI`, `MEDIA`, `IMAGES`) não entram nessa conferência.
 
 ## Ética e limites da demo
@@ -235,11 +241,13 @@ valores) e o país detectado. Os bindings (`AI`, `MEDIA`, `IMAGES`) não entram 
   pagas, corpo inteiro, visuais, clones de voz e tentativas de entrar, um freio de rajada por visitante e
   sessões de vídeo de no máximo 5 minutos (fora da live paga) limitam o custo.
 - Pedido recusado ou com vídeo falho fica registrado; a devolução do Pix ainda é manual (no Modo Teste nada é cobrado).
+- No Modo Teste, "Simular pagamento" libera o trabalho pago de verdade: o vídeo na Anam ou na fal e os minutos
+  ao vivo custam para nós. Só os tetos de `lib/guard.ts` e o tamanho do pacote da live limitam esse custo.
 
 ## Terceiros
 
-- Serviços: Anthropic (Claude), Anam (avatar e voz da live), AbacatePay (Pix), fal (OmniHuman, Kling,
-  `nano-banana-pro`, MiniMax e Sync Labs), TikTok Shop Open API, Cloudflare (Workers, D1, R2, Workers AI,
+- Serviços: Anthropic (Claude), Anam (avatar e voz da live), AbacatePay (Pix, cartão e boleto), fal (OmniHuman, Kling,
+  `nano-banana-pro`, MiniMax e Sync Labs), TikTok Shop Open API, API do Mercado Livre, Cloudflare (Workers, D1, R2, Workers AI,
   Images e Rate Limiting) e, para o câmbio, ExchangeRate-API (`open.er-api.com`), com a Frankfurter (BCE)
   de reserva. As chaves ficam só no servidor.
 - Fonte DM Sans (`src/app/fonts/dm-sans.woff2`), sob a SIL Open Font License 1.1 (`src/app/fonts/OFL.txt`).

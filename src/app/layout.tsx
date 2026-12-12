@@ -144,7 +144,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </nav>
             <div className="space-y-2 text-xs leading-relaxed">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Transparência</p>
-              <p>Cobrança em reais por Pix (AbacatePay, Modo Teste). Outras moedas: valor aproximado pelo câmbio do dia.</p>
+              <p>Cobrança em reais por Pix, cartão ou boleto (AbacatePay, Modo Teste). Outras moedas: valor aproximado pelo câmbio do dia.</p>
               <p>Câmbio: ExchangeRate-API (exchangerate-api.com), com reserva no Banco Central Europeu.</p>
               <p>Todo conteúdo dos avatares é gerado por IA e identificado como publicidade.</p>
             </div>
