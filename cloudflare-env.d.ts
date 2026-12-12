@@ -6,6 +6,7 @@ interface __BaseEnv_CloudflareEnv {
 	DB: D1Database;
 	CHAT_LIMITER: RateLimit;
 	AI: Ai;
+	IMAGES: ImagesBinding;
 	ASSETS: Fetcher;
 	APP_URL: string;
 	MEDIA_PUBLIC_URL: string;

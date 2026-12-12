@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import type { OrderStatus } from "@/db/schema";
 import { DEFAULT_LOOK } from "@/lib/looks";
+import { portraitSrcSet } from "@/lib/portrait";
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   blocked: "Bloqueado pela revisão",
@@ -70,19 +71,34 @@ export function Portrait({
   alt,
   backdrop,
   className = "",
+  imgClassName = "",
   loading = "lazy",
+  sizes,
 }: {
   src: string;
   alt: string;
   backdrop?: [string, string];
   className?: string;
-  /** "eager" só para o retrato que aparece logo no topo da página. */
+  imgClassName?: string;
+  /** "eager" só para o retrato que aparece logo no topo da página: ele também vem com prioridade alta. */
   loading?: "lazy" | "eager";
+  /** Largura na tela, para o navegador escolher no srcset (veja lib/portrait). */
+  sizes?: string;
 }) {
+  const srcSet = sizes ? portraitSrcSet(src) : undefined;
   return (
     <div className={`relative overflow-hidden ${className}`} style={backdropStyle(backdrop ?? DEFAULT_LOOK.backdrop)}>
       {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar (PNG local ou imagem externa) */}
-      <img src={src} alt={alt} loading={loading} decoding="async" className="absolute inset-0 size-full object-cover object-top" />
+      <img
+        src={src}
+        srcSet={srcSet}
+        sizes={srcSet ? sizes : undefined}
+        alt={alt}
+        loading={loading}
+        fetchPriority={loading === "eager" ? "high" : undefined}
+        decoding="async"
+        className={`absolute inset-0 size-full object-cover object-top ${imgClassName}`}
+      />
     </div>
   );
 }
