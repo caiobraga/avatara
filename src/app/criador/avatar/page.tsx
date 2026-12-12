@@ -3,13 +3,15 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { idParam, loadCreatorArea } from "@/app/criador/data";
 import { AreaSkeleton, backdropOf, CreatorHeader, ForeignCreator, licenseStatus, NoCreator } from "@/components/creator/Area";
+import { LookPanel } from "@/components/creator/LookPanel";
 import { SelfUsePanel } from "@/components/creator/SelfUse";
 import { ConsentControls, ProvidersForm } from "@/components/CreatorForms";
 import { Badge, ButtonLink, hintClass, Notice, PageShell, Panel, SectionHeader } from "@/components/kit";
 import { AiBadge, Portrait } from "@/components/ui";
 import { SELLER_PROVIDERS } from "@/db/schema";
 import { latestConsent } from "@/lib/consent";
-import { freeMinutesLeft, hasLiveVideo } from "@/lib/market";
+import { LOOK_BACKGROUNDS, LOOK_OUTFITS, lookAvailable, syncLook } from "@/lib/look";
+import { freeMinutesLeft, getCreator, hasLiveVideo } from "@/lib/market";
 import { creatorProviders, providerChoice, providerMinuteCents, providerMissing } from "@/lib/providers";
 import { moneyFormatter } from "@/lib/region";
 
@@ -33,7 +35,17 @@ async function Avatar({ searchParams }: { searchParams: PageProps<"/criador/avat
   const area = await loadCreatorArea(idParam((await searchParams).id));
   if (area.kind === "none") return <NoCreator />;
   if (area.kind === "foreign") return <ForeignCreator creator={area.creator} listed={area.listed} path={PATH} />;
-  const { listed, creator } = area;
+  const { listed } = area;
+  let { creator } = area;
+  // Uma prévia de visual na fila da fal: confere agora (a página se atualiza enquanto espera).
+  let lookNotice: string | null = null;
+  if (creator.lookJobId) {
+    lookNotice = await syncLook(creator).catch((err) => {
+      console.error(JSON.stringify({ event: "look.sync_failed", creatorId: creator.id, error: String(err) }));
+      return null;
+    });
+    creator = (await getCreator(creator.id)) ?? creator;
+  }
 
   const [money, consent] = await Promise.all([moneyFormatter(), latestConsent(creator.id)]);
   const license = licenseStatus(creator, consent);
@@ -81,6 +93,22 @@ async function Avatar({ searchParams }: { searchParams: PageProps<"/criador/avat
             )}
           </Panel>
 
+          <Panel>
+            <SectionHeader
+              title="Visual do avatar"
+              description="Troque o fundo e a roupa do seu avatar. Você vê a prévia antes de usar."
+            />
+            <LookPanel
+              creatorId={creator.id}
+              currentUrl={creator.imageUrl}
+              previewUrl={creator.lookPreviewUrl}
+              pending={Boolean(creator.lookJobId)}
+              blocked={lookAvailable(creator)}
+              notice={lookNotice}
+              backgrounds={Object.entries(LOOK_BACKGROUNDS).map(([id, b]) => ({ id, label: b.label }))}
+              outfits={Object.entries(LOOK_OUTFITS).map(([id, o]) => ({ id, label: o.label }))}
+            />
+          </Panel>
 
           <Panel>
             <SectionHeader

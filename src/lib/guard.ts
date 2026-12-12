@@ -25,6 +25,7 @@ export type QuotaKind =
   | "liveOrder"
   | "fullBody"
   | "fullBodyScene"
+  | "look"
   | "login";
 
 export const LIMITS: Record<QuotaKind, { global: number; perIp: number }> = {
@@ -49,6 +50,8 @@ export const LIMITS: Record<QuotaKind, { global: number; perIp: number }> = {
   fullBody: { global: intEnv("FULL_BODY_DAILY_LIMIT", 20), perIp: intEnv("FULL_BODY_PER_IP_DAILY", 5) },
   // Cenas com o produto na mão (edição de imagem na fal): uma por Pix, mais as que o criador pede de novo.
   fullBodyScene: { global: intEnv("FULL_BODY_SCENE_DAILY_LIMIT", 100), perIp: intEnv("FULL_BODY_SCENE_PER_IP_DAILY", 10) },
+  // Prévias de visual novo do avatar (edição de imagem na fal, lib/look.ts).
+  look: { global: intEnv("LOOK_DAILY_LIMIT", 60), perIp: intEnv("LOOK_PER_IP_DAILY", 8) },
   // Tentativas de entrar ou criar conta (lib/auth.ts): freia quem tenta adivinhar senhas.
   login: { global: intEnv("LOGIN_DAILY_LIMIT", 5000), perIp: intEnv("LOGIN_PER_IP_DAILY", 40) },
 };
@@ -64,6 +67,7 @@ const MESSAGES: Record<QuotaKind, string> = {
   liveOrder: "Limite de pedidos de live de hoje atingido nesta demo. Volte amanhã!",
   fullBody: "Limite de vídeos de corpo inteiro de hoje atingido. O pedido segue pago e aprovado: tente amanhã.",
   fullBodyScene: "Limite de cenas com o produto de hoje atingido. Tente de novo amanhã.",
+  look: "Limite de prévias de visual de hoje atingido. Tente de novo amanhã.",
   login: "Muitas tentativas de entrar hoje. Tente de novo amanhã.",
 };
 
@@ -83,6 +87,7 @@ const PER_IP_MESSAGES: Record<QuotaKind, string> = {
   liveOrder: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
   fullBody: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
   fullBodyScene: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
+  look: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
   login: "Muitas tentativas de entrar desta rede hoje. Tente de novo amanhã.",
 };
 

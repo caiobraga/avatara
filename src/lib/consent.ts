@@ -483,6 +483,7 @@ export async function revokeConsent(creatorId: string): Promise<void> {
     keyFromPublicUrl(creator.imageUrl),
     keyFromPublicUrl(creator.previewVideoUrl),
     creator.bodyPhotoKey,
+    keyFromPublicUrl(creator.lookPreviewUrl),
     ...attempts.flatMap((a) => [a.videoKey, a.frameKey]),
   ]);
 
@@ -505,6 +506,8 @@ export async function revokeConsent(creatorId: string): Promise<void> {
       imageUrl: PLACEHOLDER_PORTRAIT,
       previewVideoUrl: null,
       bodyPhotoKey: null,
+      lookJobId: null,
+      lookPreviewUrl: null,
       liveAvatar: { ...creator.liveAvatar, gender: creator.liveAvatar?.gender ?? "F" },
     })
     .where(eq(creators.id, creatorId));

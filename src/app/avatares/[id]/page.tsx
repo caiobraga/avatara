@@ -176,7 +176,10 @@ async function Profile({
         {/* Abaixo de lg o retrato fica com largura de celular, centralizado: sem ele empurrar o conteúdo para longe. */}
         <div className="mx-auto w-full max-w-sm space-y-4 lg:sticky lg:top-24 lg:mx-0 lg:max-w-none">
           <div className="relative overflow-hidden rounded-[32px] shadow-[0_24px_60px_-30px_rgba(46,52,120,0.55)] ring-1 ring-black/5">
-            {c.previewVideoUrl ? (
+            {c.coverImageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- capa escolhida pelo criador, no R2
+              <img src={c.coverImageUrl} alt={`Capa de ${c.name}`} className="aspect-[3/4] w-full object-cover" />
+            ) : c.previewVideoUrl ? (
               <video
                 src={c.previewVideoUrl}
                 poster={c.imageUrl}

@@ -3,8 +3,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { idParam, loadCreatorArea } from "@/app/criador/data";
 import { AreaSkeleton, backdropOf, CreatorHeader, ForeignCreator, NoCreator } from "@/components/creator/Area";
+import { CoverForm } from "@/components/creator/CoverForm";
 import { ProfileForm } from "@/components/CreatorForms";
-import { PageShell } from "@/components/kit";
+import { PageShell, Panel, SectionHeader } from "@/components/kit";
 import { NICHES } from "@/lib/personas";
 import { availableProviders, creatorProviders, providerMinuteCents } from "@/lib/providers";
 
@@ -43,6 +44,12 @@ async function Profile({ searchParams }: { searchParams: PageProps<"/criador/per
         title="Perfil"
         description="O que as lojas veem de você e as regras da sua licença."
       />
+      {!c.demo && (
+        <Panel>
+          <SectionHeader title="Imagem de capa" description="A foto do topo da sua página pública." />
+          <CoverForm creatorId={c.id} coverUrl={c.coverImageUrl} portraitUrl={c.imageUrl} />
+        </Panel>
+      )}
       {/* Só o que o formulário mostra: nada da foto do corpo nem do consentimento além do status. */}
       <ProfileForm
         key={c.id}
