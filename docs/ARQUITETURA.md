@@ -54,7 +54,7 @@ gravações, moeda, conta, empresa e catálogo) são Server Actions: `src/app/ac
 | `/pedidos`, `/pedidos/[id]` | página | Meus pedidos; o pedido (Pix, roteiro, aprovação, selo ou gravação, vídeo pronto, editar ou cancelar) |
 | `/cadastro`, `/entrar`, `/conta` | página | Criar conta (criador ou empresa), entrar, e a conta (senha, sair) |
 | `/criador`, `/criador/pedidos`, `/criador/avatar`, `/criador/perfil` | página | Área do criador (`?id=` escolhe o avatar): painel, pedidos, avatar (rosto, voz, visual, foto para os vídeos), perfil e licença |
-| `/criador/estudio` | página | Estúdio: "Avatar com roteiro" (o padrão), "Avatar ao vivo" e "Eu na câmera" (câmera, tela ou os dois) |
+| `/criador/estudio` | página | Estúdio: "Avatar ao vivo" (o padrão) e "Eu na câmera" (câmera, tela ou os dois) |
 | `/criador/videos`, `/criador/videos/[id]` | página | Gravações e vídeos do criador; uma gravação com o editor |
 | `/criador/novo` | página | Cadastro de um avatar (abre sem conta; quem não entrou cria a conta ou entra na etapa 3, no envio) |
 | `/criador/consentimento/[token]` | página | Gravação do vídeo de consentimento (uso único, 24 h, QR code) |
@@ -66,7 +66,7 @@ gravações, moeda, conta, empresa e catálogo) são Server Actions: `src/app/ac
 | `/api/chat` | POST | Conversa ao vivo em SSE (Claude), na sala e na live paga |
 | `/api/avatar/session` | POST | Token da Anam para a sala ao vivo |
 | `/api/live/[id]/session`, `/api/live/[id]/tick` | POST | Abre a sessão da live paga; batida de 15 s e fechamento da conta |
-| `/api/live-recording/[id]/session`, `/api/live-recording/[id]/tick` | POST | O mesmo para gravar com o avatar no Estúdio: áudio direto, ou a voz do avatar com `{ "script": true }` |
+| `/api/live-recording/[id]/session`, `/api/live-recording/[id]/tick` | POST | O mesmo para gravar com o avatar no Estúdio (áudio direto) |
 | `/api/consent/[token]` | POST | Recebe o vídeo de consentimento (multipart: `video`, `audio`, `frame` e, se houver, `body`) |
 | `/api/voice` | POST | Clona a voz do criador (WAV no corpo) |
 | `/api/voice/consent` | GET | O vídeo de consentimento aceito, só para o dono tirar a amostra da voz |

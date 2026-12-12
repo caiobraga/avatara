@@ -189,7 +189,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
           <Panel>
             <SectionHeader title="Atalhos" />
             <nav aria-label="Atalhos do criador" className="grid gap-2">
-              <Shortcut href={href("/criador/estudio")} title="Estúdio" text="Grave o seu avatar falando um roteiro, ao vivo, ou você na câmera." />
+              <Shortcut href={href("/criador/estudio")} title="Estúdio" text="Grave o seu avatar falando junto com você, ou você na câmera." />
               <Shortcut href={href("/criador/avatar")} title="Meu avatar" text="Rosto, gravação e como o avatar grava." />
               <Shortcut href={`${href("/criador/avatar")}#uso-proprio`} title="Usar o meu avatar" text="Vídeo ou live para os seus produtos." />
               <Shortcut href={href("/criador/perfil")} title="Perfil e licença" text="Bio, preço por minuto e o que não divulga." />

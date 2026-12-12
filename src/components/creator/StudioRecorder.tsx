@@ -1,11 +1,17 @@
 "use client";
 
 /**
- * O Estúdio (/criador/estudio), modo "Eu na câmera": monta a cena, mostra a
- * prévia ao vivo e grava com a voz do criador, sem IA e sem cobrança.
- * - Cena: só a câmera (em pé, 9:16), a tela com a câmera no canto, ou só a tela.
+ * O gravador do Estúdio (/criador/estudio): monta a cena, mostra a prévia ao
+ * vivo e grava com a voz do criador. Dois jeitos:
+ * - "Eu na câmera" (sem `avatar`): a câmera dele, sem IA e sem cobrança.
+ * - "Avatar ao vivo" (com `avatar`): no lugar da câmera, o avatar da Anam, que
+ *   copia a boca e a voz dele na hora (avatar-live.ts). Gasta os minutos do
+ *   pedido "live_record" enquanto o avatar está ligado, na prévia também, e o
+ *   vídeo sai com o selo de IA.
+ * - Cena: só a câmera (em pé, 9:16), a tela com a câmera no canto, ou só a tela
+ *   (esta, só sem o avatar).
  * - Antes de gravar: a câmera e o microfone (com o medidor de volume), o canto,
- *   o tamanho e o formato da câmera, e espelhar ou não.
+ *   o tamanho e o formato da câmera, e espelhar ou não (o avatar não espelha).
  * - Gravando: contagem de 3 s, pausar e continuar, o tempo até o teto de 5 min.
  * - Depois: assistir, dar um nome e salvar (abre a página do vídeo, com o
  *   editor e "Com o meu avatar"), baixar sem salvar, ou gravar de novo.
@@ -15,7 +21,18 @@
  * moram em lib/scene.ts.
  */
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
+import { createLiveRecordOrderAction } from "@/app/actions";
+import {
+  AVATAR_MIN_CREDIT_SECONDS,
+  AvatarLiveError,
+  openAvatarLive,
+  wireAvatarAudio,
+  type AvatarAudio,
+  type AvatarLive,
+  type LiveCredit,
+  type LivePack,
+} from "@/components/creator/avatar-live";
 import { buttonClass, fileInputClass, hintClass, inputClass, labelCapsClass, labelClass, selectClass } from "@/components/kit";
 import type { RecordingLayout } from "@/db/schema";
 import {
@@ -58,6 +75,11 @@ const SCENE_CHOICES: { id: Scene; title: string; text: string }[] = [
   { id: "camera", title: "Só a câmera", text: "Você em pé, como no celular." },
   { id: "screen_camera", title: "Tela e câmera", text: "Mostre a tela, com você no canto." },
   { id: "screen", title: "Só a tela", text: "A tela com a sua voz." },
+];
+
+const AVATAR_SCENE_CHOICES: { id: Scene; title: string; text: string }[] = [
+  { id: "camera", title: "Só o avatar", text: "O seu avatar em pé, como no celular." },
+  { id: "screen_camera", title: "Tela e avatar", text: "Mostre a tela, com o avatar no canto." },
 ];
 
 const CORNER_LABELS: Record<Corner, string> = { tl: "Em cima, à esquerda", tr: "Em cima, à direita", bl: "Embaixo, à esquerda", br: "Embaixo, à direita" };
@@ -108,14 +130,47 @@ function drawCover(g: CanvasRenderingContext2D, video: HTMLVideoElement, box: Bo
   g.restore();
 }
 
+/** O selo de IA, do mesmo jeito do vídeo do avatar; `scale` 1 numa largura de 720 px. */
+function drawSeal(g: CanvasRenderingContext2D, x: number, y: number, scale: number) {
+  const label = "Avatar de IA · #publi";
+  g.font = `600 ${Math.round(30 * scale)}px system-ui, -apple-system, sans-serif`;
+  const w = g.measureText(label).width + 36 * scale;
+  g.fillStyle = "rgba(0, 0, 0, 0.55)";
+  g.beginPath();
+  g.roundRect(x, y, w, 52 * scale, 26 * scale);
+  g.fill();
+  g.fillStyle = "#ffffff";
+  g.textBaseline = "middle";
+  g.fillText(label, x + 18 * scale, y + 27 * scale);
+}
+
+function mmss(s: number): string {
+  const v = Math.max(0, Math.floor(s));
+  return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
+}
+
 function bubblePath(g: CanvasRenderingContext2D, box: Box, shape: BubbleShape) {
   g.beginPath();
   if (shape === "circle") g.arc(box.x + box.w / 2, box.y + box.h / 2, box.w / 2, 0, Math.PI * 2);
   else g.roundRect(box.x, box.y, box.w, box.h, box.w * 0.08);
 }
 
-export function StudioRecorder({ creatorId }: { creatorId: string }) {
+export function StudioRecorder({
+  creatorId,
+  avatar,
+}: {
+  creatorId: string;
+  /** Com os minutos do avatar: grava o avatar ao vivo no lugar da câmera. */
+  avatar?: { credits: LiveCredit[]; packs: LivePack[] };
+}) {
   const router = useRouter();
+  const isAvatar = Boolean(avatar);
+  const avatarLive = useRef<AvatarLive | null>(null);
+  const avatarAudio = useRef<AvatarAudio | null>(null);
+  /** Quando a sessão do avatar acaba (performance.now()). */
+  const sessionEnds = useRef(0);
+  /** A sessão do avatar já acabou: um segundo aviso não desfaz a gravação guardada. */
+  const ended = useRef(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const meterRef = useRef<HTMLSpanElement>(null);
   const camVideo = useRef<HTMLVideoElement | null>(null);
@@ -129,13 +184,18 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
   const boxRef = useRef<Box | null>(null);
   const timers = useRef<number[]>([]);
   // A cena que o desenho lê a cada quadro (o estado do React chega atrasado no relógio do áudio).
-  const live = useRef({ scene: "screen_camera" as Scene, bubble: DEFAULT_BUBBLE, mirror: true });
+  const firstScene: Scene = avatar ? "camera" : "screen_camera";
+  const live = useRef<{ scene: Scene; bubble: Bubble; mirror: boolean }>({ scene: firstScene, bubble: DEFAULT_BUBBLE, mirror: !avatar });
   const clockState = useRef({ startedAt: 0, pausedAt: 0, pausedTotal: 0 });
 
   const [phase, setPhase] = useState<Phase>("idle");
-  const [scene, setScene] = useState<Scene>("screen_camera");
+  const [scene, setScene] = useState<Scene>(firstScene);
   const [bubble, setBubble] = useState<Bubble>(DEFAULT_BUBBLE);
-  const [mirror, setMirror] = useState(true);
+  const [mirror, setMirror] = useState(!avatar);
+  const [talking, setTalking] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [sessionLeft, setSessionLeft] = useState(0);
+  const [buying, startBuying] = useTransition();
   const [cameras, setCameras] = useState<Device[]>([]);
   const [mics, setMics] = useState<Device[]>([]);
   const [cameraId, setCameraId] = useState("");
@@ -149,6 +209,9 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
   const [canScreen, setCanScreen] = useState(true);
   const [frame, setFrame] = useState<{ width: number; height: number } | null>(null);
 
+  const credits = avatar?.credits ?? [];
+  const totalCredit = credits.reduce((n, c) => n + c.seconds, 0);
+  const credit = credits.find((c) => c.seconds >= AVATAR_MIN_CREDIT_SECONDS);
   const withCamera = scene !== "screen";
   const withScreen = scene !== "camera";
   const locked = phase === "countdown" || phase === "recording" || phase === "paused" || phase === "saving";
@@ -178,6 +241,12 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
   }
 
   function stopStreams() {
+    avatarAudio.current?.stop();
+    avatarAudio.current = null;
+    avatarLive.current?.close();
+    avatarLive.current = null;
+    if (isAvatar) camVideo.current = null;
+    setTalking(false);
     for (const s of [camStream.current, screenStream.current]) s?.getTracks().forEach((t) => t.stop());
     camStream.current = null;
     screenStream.current = null;
@@ -212,15 +281,16 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
     camStream.current?.getTracks().forEach((t) => t.stop());
     const audio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, ...(nextMic ? { deviceId: { exact: nextMic } } : {}) };
     const video: MediaTrackConstraints | false =
-      sceneNow === "screen"
+      sceneNow === "screen" || isAvatar
         ? false
         : { width: { ideal: 1280 }, height: { ideal: 720 }, ...(nextCamera ? { deviceId: { exact: nextCamera } } : { facingMode: "user" }) };
     const stream = await navigator.mediaDevices.getUserMedia({ video, audio });
     camStream.current = stream;
     if (video) await playInto(camVideo, stream);
-    // O medidor do microfone.
+    // O medidor do microfone (com o avatar, ele mesmo mede e manda a voz).
     const ctx = audioCtx.current;
-    if (ctx) {
+    if (avatarAudio.current) avatarAudio.current.setMic(stream);
+    else if (ctx && !isAvatar) {
       micSource.current?.disconnect();
       micSource.current = ctx.createMediaStreamSource(stream);
       const a = analyser.current ?? ctx.createAnalyser();
@@ -265,6 +335,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
     const g = c.getContext("2d");
     if (!g) return;
     const { scene: s, bubble: b, mirror: m } = live.current;
+    const seal = isAvatar;
     const cam = camVideo.current;
     const scr = screenVideo.current;
     if (s === "camera") {
@@ -275,6 +346,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
       g.fillStyle = "#0b0b12";
       g.fillRect(0, 0, c.width, c.height);
       if (cam?.videoWidth) drawCover(g, cam, { x: 0, y: 0, w: c.width, h: c.height }, m);
+      if (seal && cam?.videoWidth) drawSeal(g, c.width * 0.04, c.width * 0.04, c.width / 720);
       boxRef.current = null;
       return;
     }
@@ -300,6 +372,12 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
     g.strokeStyle = "#fff";
     bubblePath(g, box, b.shape);
     g.stroke();
+    if (seal) {
+      const scale = (box.w / 720) * 1.4;
+      // No círculo, o selo vai embaixo, por dentro da borda.
+      const y = b.shape === "circle" ? box.y + box.h * 0.72 : box.y + box.w * 0.05;
+      drawSeal(g, box.x + box.w * (b.shape === "circle" ? 0.16 : 0.05), y, scale);
+    }
   }
 
   /** Liga a prévia: a tela (se a cena pede) primeiro, porque o navegador só abre o seletor com o toque ainda "fresco". */
@@ -309,6 +387,9 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
       setError("Este navegador não grava vídeo. Use o Chrome, o Edge ou o Safari atualizado, ou mande um arquivo.");
       return;
     }
+    if (avatar && !credit) return;
+    ended.current = false;
+    setNote(null);
     setPhase("starting");
     try {
       if (withScreen) {
@@ -327,6 +408,23 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
       }
       await startClock();
       await openCamera(cameraId, micId, scene);
+      if (avatar && credit) {
+        const opened = await openAvatarLive(credit, endAvatar);
+        avatarLive.current = opened;
+        sessionEnds.current = performance.now() + (opened.maxSeconds - 2) * 1000;
+        camVideo.current = opened.video;
+        const wired = wireAvatarAudio(audioCtx.current!, opened, setTalking);
+        avatarAudio.current = wired;
+        analyser.current = wired.meter;
+        if (camStream.current) wired.setMic(camStream.current);
+        setSessionLeft(opened.maxSeconds);
+        const t = window.setInterval(() => {
+          const s = (sessionEnds.current - performance.now()) / 1000;
+          setSessionLeft(Math.max(0, s));
+          if (s <= 0) endAvatar("O tempo desta sessão do avatar acabou.");
+        }, 500);
+        timers.current.push(t);
+      }
       setPhase("ready");
       draw();
       const c = canvasRef.current;
@@ -336,14 +434,43 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
       setPhase("idle");
       const denied = err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "SecurityError");
       const missing = err instanceof DOMException && (err.name === "NotFoundError" || err.name === "OverconstrainedError");
+      if (avatar) router.refresh();
       setError(
-        denied
+        err instanceof AvatarLiveError
+          ? err.message
+          : denied
           ? "O navegador não deixou usar a câmera, o microfone ou a tela. Libere nas permissões do site e tente de novo."
           : missing
             ? "Não achamos a câmera ou o microfone. Confira se estão ligados."
             : "Não deu para ligar a prévia. Confira a câmera e o microfone.",
       );
     }
+  }
+
+  /** A sessão do avatar acabou sozinha: para a gravação (que fica salva) ou volta ao começo. */
+  function endAvatar(reason: string) {
+    if (ended.current) return;
+    ended.current = true;
+    const rec = recorder.current;
+    if (rec && rec.state !== "inactive") {
+      setNote(`${reason} O que foi gravado ficou guardado.`);
+      rec.stop();
+    } else {
+      stopEverything();
+      setFrame(null);
+      setPhase("idle");
+      setError(reason);
+    }
+    router.refresh();
+  }
+
+  function buy(minutes: number) {
+    setError(null);
+    startBuying(async () => {
+      const r = await createLiveRecordOrderAction(creatorId, minutes);
+      if (r?.error) setError(r.error);
+      else router.refresh();
+    });
   }
 
   async function changeDevice(kind: "camera" | "mic", id: string) {
@@ -393,7 +520,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
   function record() {
     const type = recorderType();
     const c = canvasRef.current;
-    const audio = camStream.current?.getAudioTracks() ?? [];
+    const audio = avatarAudio.current ? avatarAudio.current.dest.stream.getAudioTracks() : (camStream.current?.getAudioTracks() ?? []);
     if (!type || !c) return setPhase("ready");
     const stream = new MediaStream([...c.captureStream(30).getVideoTracks(), ...audio]);
     const parts: Blob[] = [];
@@ -411,8 +538,14 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
     rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
     rec.onstop = () => {
       const took = Math.min(elapsed(), STUDIO_MAX_SECONDS);
-      const layout = sceneLayout(sceneNow, boxRef.current, frameNow.width, frameNow.height);
+      // O vídeo do avatar não tem a câmera do criador para trocar depois: sai como um vídeo inteiro.
+      const layout: RecordingLayout = isAvatar ? { kind: "upload" } : sceneLayout(sceneNow, boxRef.current, frameNow.width, frameNow.height);
       stopEverything();
+      if (isAvatar) {
+        const day = new Date().toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
+        setTitle((t) => t || `Ao vivo com o avatar · ${day}`);
+        router.refresh();
+      }
       const file = new File(parts, `gravacao.${type.ext}`, { type: type.base });
       if (took < 2 || file.size === 0) {
         setPhase("idle");
@@ -446,6 +579,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
   }
 
   function stop() {
+    avatarAudio.current?.flush();
     const rec = recorder.current;
     if (!rec || rec.state === "inactive") return;
     if (rec.state === "paused") {
@@ -484,6 +618,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
   }
 
   function again() {
+    setNote(null);
     setTake(null);
     setTitle("");
     setSeconds(0);
@@ -526,8 +661,12 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
                       {phase === "starting"
                         ? withScreen
                           ? "Escolha a tela, a janela ou a aba no aviso do navegador."
-                          : "Permita a câmera e o microfone no aviso do navegador."
-                        : "A prévia aparece aqui. Escolha a cena e ligue a prévia."}
+                          : isAvatar
+                            ? "Permita o microfone e espere o seu avatar conectar."
+                            : "Permita a câmera e o microfone no aviso do navegador."
+                        : isAvatar
+                          ? "O seu avatar aparece aqui. Ligue e fale: ele copia a sua boca e a sua voz."
+                          : "A prévia aparece aqui. Escolha a cena e ligue a prévia."}
                     </p>
                   </div>
                 </div>
@@ -556,9 +695,31 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
         </div>
         {phase !== "review" && phase !== "saving" && (
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {phase === "idle" || phase === "starting" ? (
+            {avatar && !credit && phase === "idle" ? (
+              <div className="grid justify-items-center gap-2 text-center">
+                <p className="text-sm text-ink">
+                  Escolha quantos minutos quer com o avatar. Os grátis do mês entram primeiro; o que passar é pago por Pix, só o
+                  minuto de plataforma.
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {avatar.packs.map((p) => (
+                    <button key={p.minutes} type="button" disabled={buying} onClick={() => buy(p.minutes)} className={buttonClass("secondary", "sm")}>
+                      {p.label} · {p.free ? "grátis" : p.price}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : phase === "idle" || phase === "starting" ? (
               <button type="button" onClick={startPreview} disabled={phase === "starting"} className={buttonClass("brand", "lg")}>
-                {phase === "starting" ? "Ligando…" : withScreen ? "Escolher a tela e ligar a prévia" : "Ligar a câmera"}
+                {phase === "starting"
+                  ? "Ligando…"
+                  : isAvatar
+                    ? withScreen
+                      ? "Escolher a tela e ligar o avatar"
+                      : "Ligar o avatar"
+                    : withScreen
+                      ? "Escolher a tela e ligar a prévia"
+                      : "Ligar a câmera"}
               </button>
             ) : phase === "ready" ? (
               <>
@@ -604,11 +765,26 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
             )}
           </div>
         )}
+        {isAvatar && previewing && (
+          <p className="text-center text-sm text-muted">{talking ? "O avatar está falando com a sua voz." : "Fale: o avatar copia você."}</p>
+        )}
         {(phase === "recording" || phase === "paused") && (
           <p className={`text-center ${hintClass}`}>
-            {left <= 30 ? `Faltam ${Math.ceil(left)} s para o limite de 5 minutos.` : "Até 5 minutos por gravação. Pause quando precisar."}
+            {left <= 30
+              ? `Faltam ${Math.ceil(left)} s para o limite de 5 minutos.`
+              : isAvatar
+                ? "Até 5 minutos por gravação. Pausar não para o tempo do avatar."
+                : "Até 5 minutos por gravação. Pause quando precisar."}
           </p>
         )}
+        {isAvatar && phase !== "review" && phase !== "saving" && (
+          <p className={`text-center ${hintClass}`}>
+            {previewing
+              ? `O avatar fica ligado mais ${mmss(sessionLeft)} nesta sessão. Desligue quando não for gravar: o tempo conta com ele ligado.`
+              : `Você tem ${mmss(totalCredit)} com o avatar. O tempo conta com o avatar ligado, na prévia também, e cada sessão vai até 5 minutos. Use fone de ouvido se puder: o vídeo salvo sai sincronizado, com o selo de IA.`}
+          </p>
+        )}
+        {note && phase !== "saving" && <p className="text-center text-sm text-ink">{note}</p>}
         {error && phase !== "review" && phase !== "saving" && (
           <p role="alert" className="text-center text-sm text-rose-700">
             {error}
@@ -659,7 +835,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
           <>
             <Group title="Cena">
               <div role="radiogroup" aria-label="Cena" className="grid gap-2">
-                {SCENE_CHOICES.filter((c) => canScreen || c.id === "camera").map((c) => (
+                {(isAvatar ? AVATAR_SCENE_CHOICES : SCENE_CHOICES).filter((c) => canScreen || c.id === "camera").map((c) => (
                   <button
                     key={c.id}
                     type="button"
@@ -680,7 +856,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
 
             {previewing && (
               <Group title="Aparelhos">
-                {withCamera && cameras.length > 0 && (
+                {withCamera && !isAvatar && cameras.length > 0 && (
                   <label className="grid gap-1.5">
                     <span className={labelClass}>Câmera</span>
                     <select value={cameraId} disabled={locked} onChange={(e) => changeDevice("camera", e.currentTarget.value)} className={selectClass}>
@@ -714,7 +890,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
             )}
 
             {scene === "screen_camera" && (
-              <Group title="Você no canto">
+              <Group title={isAvatar ? "O avatar no canto" : "Você no canto"}>
                 <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3">
                   <span className="text-xs text-muted">Canto</span>
                   <div role="radiogroup" aria-label="Canto da câmera" className="grid w-20 grid-cols-2 gap-1">
@@ -761,7 +937,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
               </Group>
             )}
 
-            {withCamera && (
+            {withCamera && !isAvatar && (
               <label className="flex items-center justify-between gap-3 text-sm text-ink">
                 <span>
                   Espelhar a câmera
@@ -777,7 +953,7 @@ export function StudioRecorder({ creatorId }: { creatorId: string }) {
               </label>
             )}
 
-            {(phase === "idle" || phase === "starting") && (
+            {!isAvatar && (phase === "idle" || phase === "starting") && (
               <label className="grid gap-1.5">
                 <span className="text-xs text-muted">Já tem o vídeo? Mande o arquivo (MP4, WebM ou MOV, até 95 MB).</span>
                 <input

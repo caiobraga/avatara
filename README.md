@@ -46,11 +46,10 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   MiniMax pela fal (os vídeos; `falVoiceId`). Cada um falha sozinho e fica na voz padrão. Com o clone, a voz
   masculina libera o corpo inteiro. Revogar a licença apaga o clone da Anam e tira o da MiniMax do banco (ela o
   apaga depois de 7 dias sem falar).
-- **Gravar com o meu avatar** (Estúdio → "Avatar com roteiro" e "Avatar ao vivo", `LiveAvatarRecorder`, formato
-  `live_record`). Com roteiro (o modo padrão do Estúdio), o criador escreve até 4.000 caracteres e o avatar fala com
-  a voz dele (a sessão da Anam com `anamVoiceId` e `talk`; a gravação para sozinha 2,2 s depois que o avatar se
-  cala). Ao vivo, o criador fala e o avatar mexe a boca com a voz dele, na hora (Anam em áudio direto,
-  `enableAudioPassthrough`; o microfone vai em PCM 16 kHz só quando há voz). Grava o avatar sozinho ou no canto por cima da tela; a gravação (até 5 min) vai
+- **Gravar com o meu avatar** (Estúdio → "Avatar ao vivo", o modo padrão, `StudioRecorder` com `avatar` e `avatar-live.ts`, formato
+  `live_record`): o criador fala e o avatar copia, ao mesmo tempo, a boca e a voz dele (Anam em áudio direto,
+  `enableAudioPassthrough`, sem LLM nem TTS; o microfone vai em PCM 16 kHz só quando há voz). Não há roteiro
+  escrito. Grava o avatar sozinho ou no canto por cima da tela; a gravação (até 5 min) vai
   para Vídeos com o selo de IA. Os minutos são pacotes de 1, 3 ou 5 (grátis do mês primeiro, depois Pix com o minuto
   da Anam), reservados e medidos pela Anam como os da live (lib/live.ts, `hasLiveMinutes`).
 - **Foto para os vídeos** (lib/video-photo.ts, `creators.video_photo_key`, migração 0011): em Meu avatar o
@@ -71,8 +70,8 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   gravação da tela, "Montar" põe o vídeo pronto do avatar no lugar do quadro da câmera (`recordings.layout`), com
   o som da gravação, e salva como gravação nova.
 - **Estúdio** (`/criador/estudio`, `StudioRecorder`, contas da cena em `lib/scene.ts`): o lugar de gravar o avatar
-  falando, no menu do criador e no painel. Abre em "Avatar com roteiro"; depois vêm "Avatar ao vivo" (os dois são o
-  `LiveAvatarRecorder`) e "Eu na câmera", que grava só a câmera (em pé), a tela com a câmera no canto ou só a tela, com
+  falando, no menu do criador e no painel. Abre em "Avatar ao vivo" (o mesmo gravador, com o avatar no lugar da câmera); depois vem
+  "Eu na câmera", que grava só a câmera (em pé), a tela com a câmera no canto ou só a tela, com
   prévia ao vivo, escolha da câmera e do microfone, medidor de volume, canto, tamanho e formato da câmera, espelhar,
   contagem, pausar e continuar; depois, assistir, baixar ou salvar.
   A página Vídeos só lista e leva ao Estúdio.

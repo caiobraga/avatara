@@ -173,13 +173,8 @@ export async function tickLive(orderId: string, close = false): Promise<{ remain
 /**
  * Abre a sessão da Anam de uma live paga: fecha a conta de uma sessão
  * abandonada, reserva o tempo da nova e devolve o token com a reserva como teto.
- * Na gravação do Estúdio (`live_record`), `script` abre o avatar com a voz dele
- * (o roteiro vai por `talk`); sem ele, em áudio direto (a voz do microfone).
  */
-export async function startLiveSession(
-  orderId: string,
-  opts: { script?: boolean } = {},
-): Promise<{ sessionToken: string; remaining: number }> {
+export async function startLiveSession(orderId: string): Promise<{ sessionToken: string; remaining: number }> {
   let order = await getOrder(orderId);
   if (!order || !hasLiveMinutes(order)) throw new LiveError("Live não encontrada.", 404);
   const blocked = liveBlockReason(order);
@@ -203,10 +198,9 @@ export async function startLiveSession(
   if (remaining < LIVE_MIN_START_SECONDS) {
     throw new LiveError("Restam menos de 30 segundos: não dá para abrir outra sessão.", 409);
   }
-  // Gravar no Estúdio: cada sessão vira uma gravação, que vai até 5 minutos.
-  const recording = order.format === "live_record";
-  const passthrough = recording && !opts.script;
-  const reserve = Math.min(remaining, recording ? LIVE_RECORD_SESSION_SECONDS : sessionMaxSeconds());
+  // Gravar ao vivo: cada sessão vira uma gravação, que vai até 5 minutos.
+  const passthrough = order.format === "live_record";
+  const reserve = Math.min(remaining, passthrough ? LIVE_RECORD_SESSION_SECONDS : sessionMaxSeconds());
   const label = `avatara-live-${crypto.randomUUID()}`;
   // Reserva com compare-and-set: duas aberturas juntas não reservam duas vezes.
   const reserved = await db
