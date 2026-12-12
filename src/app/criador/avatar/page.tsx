@@ -5,6 +5,7 @@ import { idParam, loadCreatorArea } from "@/app/criador/data";
 import { AreaSkeleton, backdropOf, CreatorHeader, ForeignCreator, licenseStatus, NoCreator } from "@/components/creator/Area";
 import { LookPanel } from "@/components/creator/LookPanel";
 import { SelfUsePanel } from "@/components/creator/SelfUse";
+import { VoicePanel } from "@/components/creator/VoicePanel";
 import { ConsentControls, ProvidersForm } from "@/components/CreatorForms";
 import { Badge, ButtonLink, hintClass, Notice, PageShell, Panel, SectionHeader } from "@/components/kit";
 import { AiBadge, Portrait } from "@/components/ui";
@@ -14,6 +15,7 @@ import { LOOK_BACKGROUNDS, LOOK_OUTFITS, lookAvailable, syncLook } from "@/lib/l
 import { freeMinutesLeft, getCreator, hasLiveVideo } from "@/lib/market";
 import { creatorProviders, providerChoice, providerMinuteCents, providerMissing } from "@/lib/providers";
 import { moneyFormatter } from "@/lib/region";
+import { hasLiveClone } from "@/lib/voice";
 
 export const metadata: Metadata = { title: "Meu avatar", robots: { index: false } };
 
@@ -92,6 +94,22 @@ async function Avatar({ searchParams }: { searchParams: PageProps<"/criador/avat
               />
             )}
           </Panel>
+
+          {!creator.demo && creator.consentStatus === "accepted" && (
+            <Panel>
+              <SectionHeader
+                title="Sua voz"
+                description="O avatar fala com a sua voz de verdade: clone a partir de uns 30 segundos de você falando."
+              />
+              <VoicePanel
+                creatorId={creator.id}
+                liveClone={hasLiveClone(creator)}
+                videoClone={Boolean(creator.falVoiceId)}
+                previewUrl={creator.voicePreviewUrl}
+                hasConsentVideo={consent?.status === "accepted" && Boolean(consent.videoKey)}
+              />
+            </Panel>
+          )}
 
           <Panel>
             <SectionHeader

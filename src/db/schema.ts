@@ -59,6 +59,15 @@ export const creators = sqliteTable(
      */
     accountId: text("account_id"),
     /**
+     * A voz do próprio criador (lib/voice.ts), clonada de uma amostra dele. A live
+     * usa o clone na Anam (anamVoiceId passa a ser ele; anamStockVoiceId guarda a
+     * voz padrão para voltar), e os vídeos usam o clone na MiniMax (falVoiceId).
+     */
+    anamStockVoiceId: text("anam_stock_voice_id"),
+    falVoiceId: text("fal_voice_id"),
+    voicePreviewUrl: text("voice_preview_url"),
+    voiceClonedAt: text("voice_cloned_at"),
+    /**
      * Foto do corpo (do quadril para cima), tirada no fim do vídeo de consentimento.
      * Chave no R2, sem URL pública: vai à fal como data URI (lib/full-body.ts).
      */

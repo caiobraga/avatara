@@ -71,6 +71,34 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 /**
+ * Clona uma voz a partir de uma amostra (POST /v1/voices, multipart, até 4,5 MB).
+ * Devolve o id da voz nova. Pode exigir um plano da Anam com voz própria (403).
+ */
+export async function createClonedVoice(input: { name: string; audio: Blob; language: string }): Promise<string> {
+  const form = new FormData();
+  form.set("name", input.name);
+  form.set("language", input.language);
+  form.set("description", "Voz do criador no Avatara");
+  form.set("audioFile", input.audio, "amostra.wav");
+  const voice = await call<{ id?: string }>("/voices", { method: "POST", body: form, signal: AbortSignal.timeout(90_000) });
+  if (!voice.id) throw new AnamError("A Anam não devolveu o id da voz.");
+  return voice.id;
+}
+
+/** Apaga uma voz clonada. */
+export async function deleteVoice(id: string): Promise<void> {
+  const key = process.env.ANAM_API_KEY;
+  if (!key) return;
+  const res = await fetch(`${BASE_URL}/voices/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+  });
+  // 404: a voz já não existe, que é o que se queria.
+  if (!res.ok && res.status !== 404) throw new AnamError(`DELETE /voices failed: ${res.status}`, res.status);
+}
+
+/**
  * Token de uso único (1 sessão, válido por 1 min) para o navegador abrir uma
  * sessão do avatar. O cliente pede um token novo a cada abertura.
  */

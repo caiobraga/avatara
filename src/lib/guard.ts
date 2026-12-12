@@ -26,7 +26,8 @@ export type QuotaKind =
   | "fullBody"
   | "fullBodyScene"
   | "look"
-  | "login";
+  | "login"
+  | "voice";
 
 export const LIMITS: Record<QuotaKind, { global: number; perIp: number }> = {
   script: { global: intEnv("SCRIPT_DAILY_LIMIT", 100), perIp: intEnv("SCRIPT_PER_IP_DAILY", 8) },
@@ -54,6 +55,8 @@ export const LIMITS: Record<QuotaKind, { global: number; perIp: number }> = {
   look: { global: intEnv("LOOK_DAILY_LIMIT", 60), perIp: intEnv("LOOK_PER_IP_DAILY", 8) },
   // Tentativas de entrar ou criar conta (lib/auth.ts): freia quem tenta adivinhar senhas.
   login: { global: intEnv("LOGIN_DAILY_LIMIT", 5000), perIp: intEnv("LOGIN_PER_IP_DAILY", 40) },
+  // Clones da voz do criador (lib/voice.ts): Anam e MiniMax na fal (US$ 1,50 cada).
+  voice: { global: intEnv("VOICE_DAILY_LIMIT", 40), perIp: intEnv("VOICE_PER_IP_DAILY", 4) },
 };
 
 const MESSAGES: Record<QuotaKind, string> = {
@@ -69,6 +72,7 @@ const MESSAGES: Record<QuotaKind, string> = {
   fullBodyScene: "Limite de cenas com o produto de hoje atingido. Tente de novo amanhã.",
   look: "Limite de prévias de visual de hoje atingido. Tente de novo amanhã.",
   login: "Muitas tentativas de entrar hoje. Tente de novo amanhã.",
+  voice: "Limite de clones de voz de hoje atingido. Tente de novo amanhã.",
 };
 
 /**
@@ -89,6 +93,7 @@ const PER_IP_MESSAGES: Record<QuotaKind, string> = {
   fullBodyScene: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
   look: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
   login: "Muitas tentativas de entrar desta rede hoje. Tente de novo amanhã.",
+  voice: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
 };
 
 /** IPv6 conta pelo prefixo /64 (uma conexão inteira); IPv4 fica como está. */

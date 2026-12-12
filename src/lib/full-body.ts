@@ -80,14 +80,14 @@ export function fullBodyVoice(gender: "F" | "M"): string | null {
   return env?.trim() || (gender === "F" ? "Wise_Woman" : null);
 }
 
-/** A voz dos vídeos: a padrão do gênero. */
-export function creatorVoice(c: Pick<Creator, "liveAvatar">): string | null {
-  return fullBodyVoice(c.liveAvatar?.gender ?? "F");
+/** A voz dos vídeos: o clone do criador (lib/voice.ts), ou a padrão do gênero. */
+export function creatorVoice(c: Pick<Creator, "liveAvatar"> & { falVoiceId?: string | null }): string | null {
+  return c.falVoiceId || fullBodyVoice(c.liveAvatar?.gender ?? "F");
 }
 
 /** O avatar pode fazer vídeo de corpo inteiro? (fal configurada, foto do corpo, uma voz). */
 export function fullBodyReady(
-  c: Pick<Creator, "bodyPhotoKey" | "consentStatus" | "licenseActive" | "liveAvatar">,
+  c: Pick<Creator, "bodyPhotoKey" | "consentStatus" | "licenseActive" | "liveAvatar"> & { falVoiceId?: string | null },
 ): boolean {
   return (
     falConfigured() &&

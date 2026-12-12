@@ -60,6 +60,7 @@ import { ScriptConfigError, ScriptRetryError } from "@/lib/script";
 import { rememberOrder } from "@/lib/visitor";
 import { deleteRecording, getRecording, renameRecording } from "@/lib/recordings";
 import { currentAccountId } from "@/lib/auth";
+import { liveVoiceAfter, resetCreatorVoice } from "@/lib/voice";
 
 /** `field`: o campo que deu erro, para o formulário levar a pessoa até ele (opcional). */
 export type FormState = { error?: string; ok?: string; field?: string } | null;
@@ -569,6 +570,7 @@ export async function updateCreatorAction(_prev: FormState, formData: FormData):
       let voice: {
         liveAvatar: NonNullable<typeof creator.liveAvatar>;
         anamVoiceId: string | null;
+        anamStockVoiceId: string | null;
       } | null = null;
       if (sections.has("profile") && (gender === "F" || gender === "M") && gender !== (creator.liveAvatar?.gender ?? "F")) {
         const voiceId = creator.anamAvatarId ? await defaultVoice(gender) : null;
@@ -577,7 +579,8 @@ export async function updateCreatorAction(_prev: FormState, formData: FormData):
           invalid = { error: msg, field: "gender" };
           throw new ActionError(msg);
         }
-        voice = { liveAvatar: { ...creator.liveAvatar, gender }, anamVoiceId: voiceId ?? creator.anamVoiceId };
+        // Com a voz clonada em uso, ela fica: só a padrão (para voltar) troca de gênero.
+        voice = { liveAvatar: { ...creator.liveAvatar, gender }, ...liveVoiceAfter(creator, voiceId ?? creator.anamVoiceId) };
       }
       await saveCreator(id, {
         ...(voice ?? {}),
@@ -704,6 +707,11 @@ export async function setCoverAction(_prev: FormState, formData: FormData): Prom
 /** Tira a capa: a página volta a mostrar o retrato do avatar. */
 export async function removeCoverAction(creatorId: string): Promise<FormState> {
   return run(async () => removeCreatorCover(await requireLookCreator(creatorId)), "Capa tirada.", "Não deu agora.");
+}
+
+/** Volta a live e os vídeos para a voz padrão e apaga o clone (lib/voice.ts). */
+export async function resetVoiceAction(creatorId: string): Promise<FormState> {
+  return run(async () => resetCreatorVoice(await requireLookCreator(creatorId)), "Voz padrão de volta.", "Não deu agora.");
 }
 
 /** Uma gravação de um avatar deste navegador (lib/recordings.ts). */
