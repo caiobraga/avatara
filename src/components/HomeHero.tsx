@@ -1,8 +1,18 @@
-import Image from "next/image";
 import Link from "next/link";
 import "./HomeHero.css";
 
 const room = "/ao-vivo/demo-lubeleza";
+
+/** As duas versões de uma foto de public/home: a de 480 px e a original de 768 px. */
+const srcSet = (name: string) => `/home/${name}-480.webp 480w, /home/${name}.webp 768w`;
+
+/**
+ * Largura na tela das fotos do leque (HomeHero.css): a coluna tem 49% de até 1440 px e o
+ * leque, 104,58% dela; no celular, o leque tem min(114,4vw, 535px). A foto da live
+ * ocupa 56% do leque, e as fotos laterais, 42,4%.
+ */
+const PREVIEW_SIZES = "(max-width: 959px) min(64vw, 300px), min(29vw, 413px)";
+const SIDE_SIZES = "(max-width: 959px) min(49vw, 227px), min(22vw, 313px)";
 
 export function HomeHero() {
   return (
@@ -31,14 +41,21 @@ export function HomeHero() {
           o mesmo da vitrine). Ela abre a sala real. Os retratos laterais são decorativos.
         */}
         <div className="home-fan">
-          <Image unoptimized src="/home/rafa-tech.webp" alt="" width={768} height={1152} className="home-left" />
-          <Image unoptimized src="/home/bella-moda.webp" alt="" width={768} height={1152} className="home-right" />
+          {/* Fotos no primeiro quadro: sem lazy, com a versão de 480 px para telas menores. */}
+          {/* eslint-disable-next-line @next/next/no-img-element -- arquivo estático com srcSet próprio */}
+          <img src="/home/rafa-tech.webp" srcSet={srcSet("rafa-tech")} sizes={SIDE_SIZES} alt="" width={768} height={1152} decoding="async" className="home-left" />
+          {/* eslint-disable-next-line @next/next/no-img-element -- arquivo estático com srcSet próprio */}
+          <img src="/home/bella-moda.webp" srcSet={srcSet("bella-moda")} sizes={SIDE_SIZES} alt="" width={768} height={1152} decoding="async" className="home-right" />
           <Link href={room} className="home-preview" aria-label="Entrar na live da Lu Beleza, persona de demonstração">
-            <Image unoptimized preload src="/home/lu-beleza.webp" width={768} height={1152} alt="" />
+            {/* O maior elemento da tela (LCP): prioridade alta. */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- arquivo estático com srcSet próprio */}
+            <img src="/home/lu-beleza.webp" srcSet={srcSet("lu-beleza")} sizes={PREVIEW_SIZES} fetchPriority="high" width={768} height={1152} alt="" />
             <div className="home-sim" aria-hidden>
               <div className="home-sim-top">
                 <span className="home-sim-host">
-                  <Image unoptimized src="/home/lu-beleza.webp" width={768} height={1152} alt="" />
+                  {/* Os mesmos srcSet e sizes da foto grande: o navegador escolhe o mesmo arquivo e não baixa outro. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element -- arquivo estático com srcSet próprio */}
+                  <img src="/home/lu-beleza.webp" srcSet={srcSet("lu-beleza")} sizes={PREVIEW_SIZES} width={768} height={1152} alt="" />
                   Lu Beleza
                 </span>
                 <span className="home-sim-tag">Simulação</span>

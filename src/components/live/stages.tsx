@@ -362,9 +362,22 @@ function IdleVisual({
   idleVideoUrl: string | null;
   hidden: boolean;
 }) {
+  // O vídeo parado (cerca de 1,5 MB) entra só depois do load da página: até lá fica o
+  // retrato, que é leve. Com economia de dados, fica só o retrato.
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const start = () => setLoaded(true);
+    if (document.readyState === "complete") {
+      const t = window.setTimeout(start, 0);
+      return () => window.clearTimeout(t);
+    }
+    window.addEventListener("load", start, { once: true });
+    return () => window.removeEventListener("load", start);
+  }, []);
   return (
     <div className={`absolute inset-0 transition-opacity duration-700 ${hidden ? "opacity-0" : "opacity-100"}`}>
-      {idleVideoUrl ? (
+      {idleVideoUrl && loaded ? (
         <video
           src={idleVideoUrl}
           poster={posterUrl}

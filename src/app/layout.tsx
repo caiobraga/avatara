@@ -111,6 +111,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* Quem somos e o site, para buscadores e IAs (lib/structured-data.ts): uma vez, em toda página. */}
         <JsonLd data={organizationJsonLd()} />
         <JsonLd data={websiteJsonLd()} />
+        {/* GEO: aponta o resumo em texto puro para leitores de IA (o React leva o link para o <head>). */}
+        <link rel="alternate" type="text/plain" href="/llms.txt" title="Resumo do Avatara para leitores de IA" />
         <Suspense fallback={<SiteHeader currencyPicker={currencyPicker} account={null} />}>
           <HeaderWithAccount currencyPicker={currencyPicker} />
         </Suspense>
@@ -127,7 +129,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </p>
             </div>
             <nav aria-label="Rodapé">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/40">Navegar</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Navegar</p>
               <ul className="mt-4 grid gap-2.5 font-medium text-white/80">
                 {FOOTER_LINKS.map((l) => (
                   <li key={l.href}>
@@ -142,7 +144,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </ul>
             </nav>
             <div className="space-y-2 text-xs leading-relaxed">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/40">Transparência</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Transparência</p>
               <p>Cobrança em reais por Pix (AbacatePay, Modo Teste). Outras moedas: valor aproximado pelo câmbio do dia.</p>
               <p>Câmbio: ExchangeRate-API (exchangerate-api.com), com reserva no Banco Central Europeu.</p>
               <p>Todo conteúdo dos avatares é gerado por IA e identificado como publicidade.</p>
