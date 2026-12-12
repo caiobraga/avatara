@@ -5,6 +5,7 @@ import {
   creatorConsents,
   creators,
   orders,
+  recordings,
   type ConsentPurpose,
   type Creator,
   type CreatorConsent,
@@ -478,6 +479,16 @@ export async function revokeConsent(creatorId: string): Promise<void> {
     }
   }
 
+  // As gravações do criador mostram o rosto e têm a voz dele: saem do R2 e do banco.
+  const recs = await db
+    .select({ id: recordings.id, key: recordings.videoKey })
+    .from(recordings)
+    .where(eq(recordings.creatorId, creatorId));
+  if (recs.length > 0) {
+    await deleteBlobs(recs.map((r) => r.key));
+    await db.delete(recordings).where(eq(recordings.creatorId, creatorId));
+  }
+
   const attempts = await db.select().from(creatorConsents).where(eq(creatorConsents.creatorId, creatorId));
   await deleteBlobs([
     keyFromPublicUrl(creator.imageUrl),
@@ -526,6 +537,18 @@ export async function revokeConsent(creatorId: string): Promise<void> {
       .update(orders)
       .set({ sceneImageUrl: null, sceneJobId: null })
       .where(inArray(orders.id, scenes.map((o) => o.id)));
+  }
+  // Vídeos próprios ainda não entregues: o vídeo e a amostra de voz que o criador mandou saem do R2.
+  const sources = await db
+    .select({ id: orders.id, video: orders.sourceVideoKey, audio: orders.sourceAudioKey })
+    .from(orders)
+    .where(and(eq(orders.creatorId, creatorId), ne(orders.status, "ready"), isNotNull(orders.sourceVideoKey)));
+  if (sources.length > 0) {
+    await deleteBlobs(sources.flatMap((o) => [o.video, o.audio]));
+    await db
+      .update(orders)
+      .set({ sourceVideoKey: null, sourceAudioKey: null })
+      .where(inArray(orders.id, sources.map((o) => o.id)));
   }
   // Vídeos que a Anam renderizava com este rosto: o arquivo sem selo sai do R2 e da Anam.
   const renders = await db

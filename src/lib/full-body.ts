@@ -27,7 +27,7 @@ export const SCENE_MODEL = "fal-ai/nano-banana-pro/edit";
 export const VOICE_MODEL = "fal-ai/minimax/speech-02-hd";
 
 /** Os provedores de corpo inteiro: animam a cena na fal. */
-export type FullBodyProvider = Exclude<AvatarProvider, "anam">;
+export type FullBodyProvider = Exclude<AvatarProvider, "anam" | "sync">;
 
 /**
  * O modelo de vídeo de cada provedor na fal, pela fila (como a cena).

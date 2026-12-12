@@ -18,12 +18,14 @@ import {
 import { checkPix, createPix, simulatePixPayment, AbacatePayError } from "./abacatepay";
 import { refundQuota, takeQuota } from "./guard";
 import { newId } from "./ids";
-import { deleteBlobs, putBlob } from "./media";
+import { blobExists, deleteBlobs, isStoredMedia, putBlob } from "./media";
+import type { FullBodyProvider } from "./full-body";
 import { CONSENT_VERSION } from "./consent-check";
 import { FREE_SELF_MINUTES_PER_MONTH, formatMinutes, quote, videoMinutes, type LiveMinutes } from "./pricing";
 import { checkImage } from "./image-file";
 import { availableProviders, creatorProviders, hasLiveVideo, isProvider, PROVIDERS, providerMinuteCents } from "./providers";
 import { generateScript } from "./script";
+import { AI_DISCLOSURE } from "./script-schema";
 
 const PIX_EXPIRES_IN_SECONDS = 24 * 60 * 60;
 /** Intervalo mínimo entre consultas à AbacatePay para o mesmo pedido. */
@@ -475,6 +477,224 @@ export async function createSpeechEdit(fromOrderId: string, fala: string): Promi
 }
 
 /**
+ * Vídeo próprio (lib/own-video.ts): o vídeo que o criador gravou, com a boca
+ * sincronizada à fala nova. Os arquivos já estão no R2 (rota de envio, com o
+ * começo de chave deste criador). Só no uso próprio: sem roteiro da IA nem
+ * aprovação; paga o minuto do provedor "sync" pelos minutos da fala.
+ */
+export async function createOwnVideoOrder(input: {
+  creatorId: string;
+  videoKey: string;
+  /** O WAV para clonar a voz; null usa a voz padrão do avatar. */
+  audioKey: string | null;
+  fala: string;
+  productName: string;
+}): Promise<string> {
+  const { ownVideoPrefix, ownVideoReady, ownVideoStockVoice } = await import("./own-video");
+  const creator = await getCreator(input.creatorId);
+  if (!creator || creator.demo || !ownVideoReady(creator)) throw new UnavailableError("O seu avatar não pode fazer este vídeo agora.");
+  const prefix = ownVideoPrefix(creator.id);
+  const keys = [input.videoKey, input.audioKey].filter((k): k is string => k !== null);
+  if (keys.some((k) => !k.startsWith(prefix))) throw new UnavailableError("Mande o vídeo de novo.");
+  if (!(await Promise.all(keys.map(blobExists))).every(Boolean)) throw new UnavailableError("O vídeo não chegou. Mande de novo.");
+  if (!input.audioKey && !ownVideoStockVoice(creator)) {
+    throw new UnavailableError("Sem a sua voz no vídeo, não há voz para este avatar. Mande um vídeo com você falando.");
+  }
+  const text = input.fala.replace(/\s+/g, " ").trim();
+  const words = text ? text.split(" ").length : 0;
+  if (words < SPEECH_EDIT_MIN_WORDS) throw new UnavailableError("Escreva o que você vai falar no vídeo.");
+  if (words > SPEECH_EDIT_MAX_WORDS) {
+    throw new UnavailableError(`A fala passa de ${SPEECH_EDIT_MAX_WORDS} palavras (uns 4 minutos). Encurte o texto.`);
+  }
+  const productName = input.productName.replace(/\s+/g, " ").trim().slice(0, 120) || "Vídeo próprio";
+  const script: Script = {
+    categoria: "vídeo próprio",
+    bloqueado: false,
+    motivo_bloqueio: null,
+    gancho: text.match(/^[^.!?]*[.!?]?/)?.[0].trim() || text,
+    fala: text,
+    legenda: AI_DISCLOSURE,
+    hashtags: [],
+    alertas: [],
+  };
+  const price = quote({
+    minutes: videoMinutes(text),
+    licenseMinuteCents: 0,
+    selfUse: true,
+    minuteCents: providerMinuteCents("sync"),
+    freeMinutesLeft: await freeMinutesLeft(creator.id),
+  });
+  const id = newId();
+  await db.insert(orders).values({
+    id,
+    kind: "video",
+    creatorId: creator.id,
+    sellerName: creator.name,
+    marketplace: "outro",
+    productName,
+    productUrl: null,
+    productPriceCents: null,
+    productDetails: "Vídeo gravado pelo criador, com a fala nova.",
+    format: "own_video",
+    provider: "sync",
+    productImageKey: null,
+    sourceVideoKey: input.videoKey,
+    sourceAudioKey: input.audioKey,
+    companyId: null,
+    script,
+    status: "awaiting_payment",
+    statusReason: null,
+    selfUse: true,
+    billedMinutes: price.minutes,
+    freeMinutes: price.freeMinutes,
+    amountCents: price.amountCents,
+    platformFeeCents: price.platformFeeCents,
+    creatorShareCents: price.creatorShareCents,
+  });
+  await ensureOrderPix(id).catch((err) =>
+    console.error(JSON.stringify({ event: "pix.create_failed", orderId: id, error: String(err) })),
+  );
+  return id;
+}
+
+/** "Com o meu avatar": até 59 s (o teto do OmniHuman e do Kling num vídeo). */
+export const AVATAR_VOICE_MAX_SECONDS = 59;
+
+/**
+ * "Com o meu avatar" (uso próprio): o avatar fala o áudio de uma gravação do
+ * criador, com a boca em sincronia (OmniHuman ou Kling na fal, a partir do
+ * retrato). O áudio (WAV, tirado da gravação no navegador) já está no R2. Paga por
+ * Pix por minuto, como "Pedir um vídeo para mim"; aprova sozinho depois do Pix.
+ */
+export async function createAvatarVoiceOrder(input: {
+  recordingId: string;
+  audioKey: string;
+  seconds: number;
+  provider: FullBodyProvider;
+}): Promise<string> {
+  const { ownVideoPrefix, ownVideoReady } = await import("./own-video");
+  const { getRecording } = await import("./recordings");
+  const rec = await getRecording(input.recordingId);
+  const creator = rec ? await getCreator(rec.creatorId) : null;
+  if (!rec || !creator || creator.demo || !ownVideoReady(creator)) {
+    throw new UnavailableError("O seu avatar não pode fazer este vídeo agora.");
+  }
+  if (!isStoredMedia(creator.imageUrl)) throw new UnavailableError("O seu avatar ainda não tem o retrato pronto.");
+  if (!input.audioKey.startsWith(ownVideoPrefix(creator.id)) || !(await blobExists(input.audioKey))) {
+    throw new UnavailableError("O áudio não chegou. Tente de novo.");
+  }
+  const seconds = Math.round(input.seconds);
+  if (!(seconds >= 2)) throw new UnavailableError("A gravação é curta demais.");
+  if (seconds > AVATAR_VOICE_MAX_SECONDS) {
+    throw new UnavailableError(`Com o avatar, vai até ${AVATAR_VOICE_MAX_SECONDS} segundos. Corte a gravação no editor e salve.`);
+  }
+  const script: Script = {
+    categoria: "gravação com o avatar",
+    bloqueado: false,
+    motivo_bloqueio: null,
+    gancho: rec.title,
+    fala: "",
+    legenda: AI_DISCLOSURE,
+    hashtags: [],
+    alertas: [],
+  };
+  const price = quote({
+    minutes: Math.max(1, Math.ceil(seconds / 60)),
+    licenseMinuteCents: 0,
+    selfUse: true,
+    minuteCents: providerMinuteCents(input.provider),
+    freeMinutesLeft: await freeMinutesLeft(creator.id),
+  });
+  const id = newId();
+  await db.insert(orders).values({
+    id,
+    kind: "video",
+    creatorId: creator.id,
+    sellerName: creator.name,
+    marketplace: "outro",
+    productName: rec.title.slice(0, 120),
+    productUrl: null,
+    productPriceCents: null,
+    productDetails: "Gravação do criador, falada pelo avatar dele.",
+    format: "avatar_voice",
+    provider: input.provider,
+    productImageKey: null,
+    sourceVideoKey: null,
+    sourceAudioKey: input.audioKey,
+    sourceRecordingId: rec.id,
+    sourceSeconds: seconds,
+    companyId: null,
+    script,
+    status: "awaiting_payment",
+    statusReason: null,
+    selfUse: true,
+    billedMinutes: price.minutes,
+    freeMinutes: price.freeMinutes,
+    amountCents: price.amountCents,
+    platformFeeCents: price.platformFeeCents,
+    creatorShareCents: price.creatorShareCents,
+  });
+  await ensureOrderPix(id).catch((err) =>
+    console.error(JSON.stringify({ event: "pix.create_failed", orderId: id, error: String(err) })),
+  );
+  return id;
+}
+
+/** Pacotes de "Gravar ao vivo com o meu avatar", em minutos. */
+export const LIVE_RECORD_PACKS = [1, 3, 5] as const;
+
+/**
+ * Minutos para gravar ao vivo com o avatar: o criador fala e o avatar mexe a boca
+ * com a voz dele, na hora (Anam, áudio direto). Uso próprio: sai dos minutos
+ * grátis do mês e, depois, do Pix com o minuto de plataforma da Anam. Pago, vira
+ * "ready" e os minutos são medidos como os da live (lib/live.ts).
+ */
+export async function createLiveRecordOrder(input: { creatorId: string; minutes: number }): Promise<string> {
+  const creator = await getCreator(input.creatorId);
+  if (!creator || creator.demo || !creator.licenseActive || creator.consentStatus !== "accepted") {
+    throw new UnavailableError("O seu avatar não está ativo agora.");
+  }
+  if (!hasLiveVideo(creator)) throw new UnavailableError("O seu avatar ainda não tem o rosto realista ao vivo.");
+  if (!(LIVE_RECORD_PACKS as readonly number[]).includes(input.minutes)) throw new UnavailableError("Escolha um pacote.");
+  const price = quote({
+    minutes: input.minutes,
+    licenseMinuteCents: 0,
+    selfUse: true,
+    minuteCents: providerMinuteCents("anam"),
+    freeMinutesLeft: await freeMinutesLeft(creator.id),
+  });
+  const id = newId();
+  await db.insert(orders).values({
+    id,
+    kind: "video",
+    creatorId: creator.id,
+    sellerName: creator.name,
+    marketplace: "outro",
+    productName: `Gravar ao vivo · ${formatMinutes(price.minutes)}`,
+    productUrl: null,
+    productPriceCents: null,
+    productDetails: "Minutos para gravar ao vivo com o próprio avatar.",
+    format: "live_record",
+    provider: "anam",
+    productImageKey: null,
+    companyId: null,
+    script: null,
+    status: "awaiting_payment",
+    statusReason: null,
+    selfUse: true,
+    billedMinutes: price.minutes,
+    freeMinutes: price.freeMinutes,
+    amountCents: price.amountCents,
+    platformFeeCents: price.platformFeeCents,
+    creatorShareCents: price.creatorShareCents,
+  });
+  await ensureOrderPix(id).catch((err) =>
+    console.error(JSON.stringify({ event: "pix.create_failed", orderId: id, error: String(err) })),
+  );
+  return id;
+}
+
+/**
  * Um pacote de minutos ao vivo com o avatar: a loja (ou o próprio criador, no uso
  * próprio) paga os minutos por Pix e, depois da aprovação do criador, abre a live
  * no site ou leva para o TikTok LIVE (lib/live.ts). Sem roteiro: o avatar responde
@@ -539,6 +759,8 @@ export class ScriptRejectedError extends Error {}
 export async function regenerateScript(orderId: string): Promise<boolean> {
   const order = await getOrder(orderId);
   if (!order || order.status !== "awaiting_payment" || order.kind !== "video") return false;
+  // Vídeo próprio e "Com o meu avatar": a fala é do criador, não há roteiro da IA para refazer.
+  if (order.format === "own_video" || order.format === "avatar_voice" || order.format === "live_record") return false;
   // Licença pausada: o Pix não é renovado, e um roteiro novo seria pago à toa.
   if (!order.creator.licenseActive) throw new UnavailableError("Este avatar foi pausado pelo criador.");
   const script = await generateScript(
@@ -820,7 +1042,7 @@ export async function approveOrder(
   if (!order.creator.licenseActive) return "unchanged";
   // Sem consentimento válido, nenhum vídeo nem live novos.
   if (order.creator.consentStatus !== "accepted") return "unchanged";
-  if (order.kind === "live") {
+  if (order.kind === "live" || order.format === "live_record") {
     // A live não grava nada agora: a aprovação libera os minutos, medidos quando a sessão abre.
     if (order.status !== "awaiting_creator") return "unchanged";
     const moved = await setStatus(orderId, ["awaiting_creator"], {
@@ -834,8 +1056,14 @@ export async function approveOrder(
   if (order.status !== "awaiting_creator" && order.status !== "failed") return "unchanged";
   // Sem o avatar realista, nenhuma gravação daria certo: responde sem gastar cota nem mudar o pedido.
   const fullBody = order.format === "full_body";
+  // O vídeo próprio sincroniza a boca do vídeo do criador na fal (lib/own-video.ts), sem a Anam.
+  const ownVideo = order.format === "own_video";
+  if (ownVideo && !order.sourceVideoKey) return { failed: "O vídeo que você mandou não está mais aqui. Faça um pedido novo." };
+  // "Com o meu avatar": o áudio da gravação anima o retrato na fal, sem a Anam.
+  const avatarVoice = order.format === "avatar_voice";
+  if (avatarVoice && !order.sourceAudioKey) return { failed: "O áudio da gravação não está mais aqui. Faça um pedido novo." };
   // O corpo inteiro anima a cena na fal (OmniHuman ou Kling), sem a Anam.
-  if (!fullBody && !hasLiveVideo(order.creator)) {
+  if (!fullBody && !ownVideo && !avatarVoice && !hasLiveVideo(order.creator)) {
     return { failed: "Este avatar ainda não tem o rosto realista para gravar vídeos." };
   }
   // Corpo inteiro: o criador aprova o roteiro e a cena com o produto na mão juntos.
@@ -865,7 +1093,7 @@ export async function approveOrder(
   // Cota antes de mudar o pedido: sem cota, o QuotaError sobe, o pedido fica onde
   // estava e a tela mostra o limite. Com ipKey null (autoaprovação) só o teto
   // global vale; na aprovação manual cobra de quem clicou.
-  const quotaKind = fullBody ? "fullBody" : "video";
+  const quotaKind = fullBody || ownVideo || avatarVoice ? "fullBody" : "video";
   await takeQuota(quotaKind, ipKey);
   const moved = await setStatus(orderId, ["awaiting_creator", "failed"], {
     status: "generating",

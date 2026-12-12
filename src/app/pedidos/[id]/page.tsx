@@ -55,7 +55,7 @@ import {
 import { broadcastPath, canRunLive } from "@/lib/live-access";
 import { canManageOrder } from "@/lib/company";
 import { canCancelOrder, canEditOrder,
-  orderProvider, switchableProviders } from "@/lib/order-edit";
+  hasCreatorSource, orderProvider, switchableProviders } from "@/lib/order-edit";
 import { PROVIDERS, providerMinuteCents, providerReady } from "@/lib/providers";
 import { firstName } from "@/lib/names";
 import { formatMinutes, speechSeconds } from "@/lib/pricing";
@@ -77,7 +77,7 @@ export default function OrderPage({ params, searchParams }: PageProps<"/pedidos/
 }
 
 /** Formatos que a fal grava no servidor: nunca o gravador do navegador. */
-const FAL_FORMATS = new Set<string>(["full_body"]);
+const FAL_FORMATS = new Set<string>(["full_body", "own_video", "avatar_voice"]);
 
 function OrderSkeleton() {
   return (
@@ -163,6 +163,9 @@ function nextStep(order: OrderView, first: string, manage: boolean): string {
       if (!order.creator.licenseActive) {
         return `${first} pausou este avatar. Não pague o Pix${manage ? ": cancele o pedido ou escolha outro avatar" : ""}.`;
       }
+      if (manage && order.format === "live_record") {
+        return "Próximo passo: pague o Pix. Depois, os minutos ficam prontos para gravar ao vivo em Vídeos.";
+      }
       if (manage && order.selfUse) {
         return `Próximo passo: pague o Pix. Depois, ${live ? "a live fica liberada" : "o vídeo começa"} na hora, sem aprovação.`;
       }
@@ -179,6 +182,7 @@ function nextStep(order: OrderView, first: string, manage: boolean): string {
         ? "Aprovado. O vídeo está sendo feito; esta página atualiza sozinha."
         : "Aprovado. Deixe esta página aberta para gravar o vídeo.";
     case "ready":
+      if (order.format === "live_record") return "Minutos prontos: grave ao vivo com o seu avatar em Vídeos.";
       return live
         ? "Live liberada: abra a transmissão quando quiser. Os minutos só contam com o avatar no ar."
         : "Pronto! Baixe o vídeo e poste com a legenda e o selo de IA.";
@@ -283,7 +287,7 @@ async function OrderDetail({
         eyebrow={`${isLive ? "Live" : "Vídeo"} com ${order.creator.name}`}
         title={order.productName}
         description={`${MARKETPLACE_LABEL[order.marketplace]} · ${PROVIDERS[provider].label}`}
-        actions={<StatusPill status={order.status} kind={order.kind} />}
+        actions={<StatusPill status={order.status} kind={order.kind} minutes={order.format === "live_record"} />}
       />
 
       {orderNote && <Notice tone={orderNote.ok ? "success" : "warning"}>{orderNote.text}</Notice>}
@@ -302,6 +306,14 @@ async function OrderDetail({
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         {isLive ? (
           <LiveSetup order={order} />
+        ) : order.format === "live_record" ? (
+          <Panel className="space-y-3">
+            <h2 className={sectionTitleClass}>Gravar ao vivo com o meu avatar</h2>
+            <p className={bodyClass}>
+              {formatMinutes(order.billedMinutes)} para gravar ao vivo: você fala e o seu avatar fala junto, com a sua voz. Cada
+              gravação vai para Vídeos, com o selo de IA.
+            </p>
+          </Panel>
         ) : (
           <Panel className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -324,6 +336,15 @@ async function OrderDetail({
                   <p className="text-brand text-xs font-semibold uppercase tracking-[0.18em]">Gancho (0–3 s)</p>
                   <p className="mt-2 text-pretty text-lg font-bold leading-snug tracking-tight text-ink sm:text-xl">{s.gancho}</p>
                 </div>
+                {order.format === "avatar_voice" ? (
+                  <div className="space-y-2">
+                    <p className={labelCapsClass}>Fala do avatar</p>
+                    <p className="text-pretty leading-relaxed text-ink">
+                      O áudio da sua gravação ({order.sourceSeconds ?? "?"} s): o avatar fala com a sua voz, do jeito que você
+                      falou.
+                    </p>
+                  </div>
+                ) : (
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className={labelCapsClass}>Fala do avatar</p>
@@ -333,6 +354,7 @@ async function OrderDetail({
                     </div>
                     <p className="whitespace-pre-wrap text-pretty leading-relaxed text-ink">{s.fala}</p>
                   </div>
+                )}
                 <div className="space-y-2 rounded-3xl bg-white p-5 ring-1 ring-black/5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className={labelCapsClass}>Legenda do post</p>
@@ -364,7 +386,7 @@ async function OrderDetail({
             mine={mine}
             manage={manage}
             canRetry={canRetry}
-            seconds={s ? speechSeconds(s.fala) : 5}
+            seconds={order.sourceSeconds ?? (s ? speechSeconds(s.fala) : 5)}
             editing={editing}
           />
           <Panel as="aside">
@@ -484,7 +506,7 @@ function StatePanel({
           ) : (
             <Notice tone="warning">Não deu para gerar o Pix agora. Recarregue a página em alguns instantes.</Notice>
           )}
-          {mine && order.creator.licenseActive && order.kind === "video" && (
+          {mine && order.creator.licenseActive && order.kind === "video" && !hasCreatorSource(order) && (
             <div className="border-t border-black/5 pt-4">
               <ActionButton action={regenerateScriptAction.bind(null, order.id)} label="Gerar outro roteiro" />
             </div>
@@ -571,6 +593,25 @@ function StatePanel({
       );
     case "ready": {
       if (order.kind === "live") return <LiveReady order={order} first={first} />;
+      if (order.format === "live_record") {
+        const left = displayRemaining(order, new Date());
+        return (
+          <Panel className="space-y-4">
+            {title(left > 0 ? "Minutos prontos" : "Minutos usados")}
+            <p className={bodyClass}>
+              {left > 0
+                ? `Restam ${Math.floor(left / 60)} min ${String(left % 60).padStart(2, "0")} s para gravar ao vivo com o seu avatar.`
+                : "Os minutos deste pacote acabaram. As gravações estão em Vídeos."}
+            </p>
+            <Link
+              href={`/criador/videos?id=${encodeURIComponent(order.creatorId)}#ao-vivo`}
+              className={buttonClass("primary", "sm")}
+            >
+              {left > 0 ? "Gravar ao vivo agora" : "Ver os vídeos"}
+            </Link>
+          </Panel>
+        );
+      }
       const url = order.videoUrl;
       return (
         <Panel className="space-y-4">

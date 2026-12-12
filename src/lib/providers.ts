@@ -19,6 +19,7 @@ import { anamConfigured } from "./anam";
 import { intEnv } from "./env";
 import { falConfigured } from "./fal";
 import { creatorVoice, fullBodyReady } from "./full-body";
+import { ownVideoReady } from "./own-video";
 import { platformMinuteCents } from "./pricing";
 
 export interface ProviderInfo {
@@ -69,6 +70,17 @@ export const PROVIDERS: Record<AvatarProvider, ProviderInfo> = {
     // Subsidiado (12/12/2026): R$ 5,00, abaixo do custo, para a empresa experimentar.
     minuteDefault: 500,
   },
+  sync: {
+    id: "sync",
+    label: "Seu vídeo, fala nova",
+    description: "O vídeo que você gravou, com a boca sincronizada à fala nova na sua voz. Só para você.",
+    format: "own_video",
+    live: false,
+    minuteEnv: "OWN_VIDEO_MINUTE_CENTS",
+    // Sync Labs lipsync-2 na fal: US$ 3 o minuto (~R$ 17,30), mais o clone da voz
+    // (US$ 1,50 por pedido) e a fala (~US$ 0,10). Ajuste com OWN_VIDEO_MINUTE_CENTS.
+    minuteDefault: 2990,
+  },
 };
 
 const isSellerProvider = (v: unknown): v is AvatarProvider =>
@@ -118,6 +130,7 @@ export type ReadyCreator = Pick<
  * consentimento, da licença e da voz do gênero.
  */
 export function providerReady(c: ReadyCreator, p: AvatarProvider): boolean {
+  if (p === "sync") return ownVideoReady(c);
   return PROVIDERS[p].format === "full_body" ? fullBodyReady(c) : hasLiveVideo(c);
 }
 

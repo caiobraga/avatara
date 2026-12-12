@@ -11,6 +11,8 @@
  * O vídeo de corpo inteiro (lib/full-body.ts) usa o mesmo caminho com o
  * OmniHuman ou o Kling na fal (pelo `provider` do pedido): o id do trabalho fica
  * em `render_job_id` com o prefixo "fal:". Sem reserva no navegador: ele gravaria só o rosto, não o que foi pago.
+ * O vídeo próprio (lib/own-video.ts) tem dois trabalhos na fal: o clone da voz
+ * ("clone:") e, com a voz pronta, a sincronia da boca ("sync:").
  * Só no servidor.
  */
 
@@ -18,10 +20,11 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { orders } from "@/db/schema";
 import { AnamError, createAvatarVideo, deleteAvatarVideo, getAvatarVideo, type AnamAvatarVideo } from "./anam";
-import { FalError, falPoll } from "./fal";
-import { FullBodyError, startFullBodyVideo, VIDEO_MODELS, videoProvider, videoUrl } from "./full-body";
+import { FalError, falPoll, falSubmit } from "./fal";
+import { FullBodyError, startFullBodyVideo, VIDEO_MODELS, videoInput, videoProvider, videoUrl } from "./full-body";
 import { getOrder, hasLiveVideo } from "./market";
-import { copyToBlob } from "./media";
+import { copyToBlob, deleteBlobs, publicUrl } from "./media";
+import { CLONE_MODEL, clonedVoiceId, LIPSYNC_MODEL, OwnVideoError, ownVideoStockVoice, startLipsync, startVoiceClone } from "./own-video";
 
 function log(event: string, data: Record<string, unknown>) {
   console.log(JSON.stringify({ event, ...data }));
@@ -55,6 +58,8 @@ export async function startRender(orderId: string): Promise<boolean> {
   const order = await getOrder(orderId);
   if (!order || order.kind !== "video" || order.status !== "generating" || !order.script) return false;
   if (order.format === "full_body") return startFullBodyRender(order);
+  if (order.format === "own_video") return startOwnVideoRender(order);
+  if (order.format === "avatar_voice") return startAvatarVoiceRender(order);
   if (!hasLiveVideo(order.creator)) return false;
   try {
     const job = await createAvatarVideo({
@@ -133,9 +138,119 @@ async function startFullBodyRender(order: RenderOrder): Promise<boolean> {
   }
 }
 
+/**
+ * "Com o meu avatar": o retrato do avatar fala o áudio da gravação do criador
+ * (OmniHuman ou Kling na fal). Grava o trabalho "fal:"; o resto segue como o corpo inteiro.
+ */
+async function startAvatarVoiceRender(order: RenderOrder): Promise<boolean> {
+  const audioUrl = order.sourceAudioKey ? publicUrl(order.sourceAudioKey) : null;
+  if (!audioUrl) {
+    await failRender(order, "O áudio da gravação não está mais aqui. Faça um pedido novo.");
+    return false;
+  }
+  const provider = videoProvider(order);
+  try {
+    const requestId = await falSubmit(
+      VIDEO_MODELS[provider],
+      videoInput(provider, {
+        sceneImageUrl: order.creator.imageUrl,
+        audioUrl,
+        durationMs: (order.sourceSeconds ?? 60) * 1000,
+        prompt: "The person talks to the camera naturally, with friendly expressions and small natural head and hand movements.",
+      }),
+    );
+    const saved = await saveJob(order, `${FAL_PREFIX}${requestId}`);
+    log("render.started", { orderId: order.id, job: requestId, model: VIDEO_MODELS[provider], saved });
+    return saved;
+  } catch (err) {
+    console.error(JSON.stringify({ event: "render.avatar_voice_start_failed", orderId: order.id, error: String(err) }));
+    await failRender(order, err instanceof FullBodyError ? err.message : "Não deu para começar o vídeo com o seu avatar. Tente de novo.");
+    return false;
+  }
+}
+
+/** Os prefixos dos trabalhos do vídeo próprio em `render_job_id`. */
+const CLONE_PREFIX = "clone:";
+const SYNC_PREFIX = "sync:";
+
+/** Grava o próximo trabalho do pedido, se ele ainda está gerando nesta tentativa. */
+async function saveJob(order: RenderOrder, jobId: string, from?: string): Promise<boolean> {
+  const where = [eq(orders.id, order.id), eq(orders.status, "generating"), eq(orders.videoAttempts, order.videoAttempts)];
+  if (from) where.push(eq(orders.renderJobId, from));
+  const saved = await db
+    .update(orders)
+    .set({ renderJobId: jobId })
+    .where(and(...where))
+    .returning({ id: orders.id });
+  return saved.length > 0;
+}
+
+/** O pedido falhou nesta tentativa ("Tentar de novo" refaz do começo). */
+async function failRender(order: RenderOrder, statusReason: string): Promise<void> {
+  await db
+    .update(orders)
+    .set({ status: "failed", statusReason })
+    .where(and(eq(orders.id, order.id), eq(orders.status, "generating"), eq(orders.videoAttempts, order.videoAttempts)));
+}
+
+/** A fala na voz escolhida e a sincronia da boca na fila; grava o trabalho "sync:". */
+async function queueLipsync(order: RenderOrder, voiceId: string, from?: string): Promise<boolean> {
+  if (!order.script || !order.sourceVideoKey) throw new OwnVideoError("O vídeo que você mandou não está mais aqui.");
+  const requestId = await startLipsync({ fala: order.script.fala, voiceId, videoKey: order.sourceVideoKey });
+  const saved = await saveJob(order, `${SYNC_PREFIX}${requestId}`, from);
+  log("render.lipsync_started", { orderId: order.id, job: requestId, saved });
+  return saved;
+}
+
+/**
+ * Vídeo próprio: com o trecho do áudio, põe o clone da voz na fila (a página
+ * segue com syncRender); sem ele, já vai para a fala e a boca com a voz padrão.
+ */
+async function startOwnVideoRender(order: RenderOrder): Promise<boolean> {
+  try {
+    if (order.sourceAudioKey) {
+      const requestId = await startVoiceClone(order.sourceAudioKey);
+      const saved = await saveJob(order, `${CLONE_PREFIX}${requestId}`);
+      log("render.clone_started", { orderId: order.id, job: requestId, saved });
+      return saved;
+    }
+    const voice = ownVideoStockVoice(order.creator);
+    if (!voice) throw new OwnVideoError("Não há voz para este avatar. Mande um vídeo com você falando.");
+    return await queueLipsync(order, voice);
+  } catch (err) {
+    console.error(JSON.stringify({ event: "render.own_video_start_failed", orderId: order.id, error: String(err) }));
+    await failRender(order, err instanceof OwnVideoError ? err.message : "Não deu para começar o seu vídeo. Tente de novo.");
+    return false;
+  }
+}
+
+/** O clone da voz voltou: com a voz, segue para a fala e a boca; sem ela, o pedido falha. */
+async function advanceClone(order: RenderOrder, jobId: string): Promise<void> {
+  const job = await falPoll<unknown>(CLONE_MODEL, jobId.slice(CLONE_PREFIX.length));
+  if (job.kind === "wait") return;
+  const voiceId = job.kind === "done" ? clonedVoiceId(job.output) : null;
+  if (!voiceId) {
+    console.error(JSON.stringify({ event: "render.clone_failed", orderId: order.id, reason: job.kind === "failed" ? job.reason : "sem voz" }));
+    await failRender(order, "Não deu para copiar a sua voz: o vídeo precisa de uns 10 segundos de você falando, sem música. Tente de novo.");
+    return;
+  }
+  try {
+    await queueLipsync(order, voiceId, jobId);
+  } catch (err) {
+    console.error(JSON.stringify({ event: "render.lipsync_start_failed", orderId: order.id, error: String(err) }));
+    await failRender(order, err instanceof OwnVideoError ? err.message : "Não deu para gerar a fala na sua voz. Tente de novo.");
+  }
+}
+
+/** O modelo na fal de um trabalho em `render_job_id`. */
+function falModel(order: RenderOrder, jobId: string): string {
+  return jobId.startsWith(SYNC_PREFIX) ? LIPSYNC_MODEL : VIDEO_MODELS[videoProvider(order)];
+}
+
 /** O estado de um trabalho da fal, no mesmo formato do da Anam; o modelo vem do provedor do pedido. */
 async function falOutcome(order: RenderOrder, jobId: string): Promise<ReturnType<typeof renderOutcome>> {
-  const job = await falPoll<unknown>(VIDEO_MODELS[videoProvider(order)], jobId.slice(FAL_PREFIX.length));
+  const prefix = jobId.startsWith(SYNC_PREFIX) ? SYNC_PREFIX : FAL_PREFIX;
+  const job = await falPoll<unknown>(falModel(order, jobId), jobId.slice(prefix.length));
   if (job.kind === "wait") return { kind: "wait" };
   const url = job.kind === "done" ? videoUrl(job.output) : null;
   if (!url) {
@@ -147,7 +262,15 @@ async function falOutcome(order: RenderOrder, jobId: string): Promise<ReturnType
         reason: job.kind === "failed" ? job.reason : "sem vídeo",
       }),
     );
-    return { kind: "failed", reason: "O vídeo de corpo inteiro não saiu. Tente de novo." };
+    return {
+      kind: "failed",
+      reason:
+        prefix === SYNC_PREFIX
+          ? "A sincronia da boca não saiu: confira se o seu rosto aparece bem no vídeo e tente de novo."
+          : order.format === "avatar_voice"
+            ? "O vídeo com o seu avatar não saiu. Tente de novo."
+            : "O vídeo de corpo inteiro não saiu. Tente de novo.",
+    };
   }
   return { kind: "done", url };
 }
@@ -170,13 +293,15 @@ export async function syncRender(orderId: string): Promise<void> {
     return res.length > 0;
   };
 
-  const onFal = jobId.startsWith(FAL_PREFIX);
+  const onFal = jobId.startsWith(FAL_PREFIX) || jobId.startsWith(SYNC_PREFIX) || jobId.startsWith(CLONE_PREFIX);
   if (!order.creator.licenseActive || order.creator.consentStatus !== "accepted") {
     await finish({ status: "failed", statusReason: "O criador pausou a licença do avatar." });
     if (!onFal) await deleteAvatarVideo(jobId).catch(() => undefined);
     return;
   }
 
+  // O clone da voz é só o primeiro passo do vídeo próprio: pronto, a sincronia vai para a fila.
+  if (jobId.startsWith(CLONE_PREFIX)) return advanceClone(order, jobId);
   const outcome = onFal ? await falOutcome(order, jobId) : renderOutcome(await getAvatarVideo(jobId));
   if (outcome.kind === "wait") return;
   if (outcome.kind === "failed") {
@@ -186,8 +311,12 @@ export async function syncRender(orderId: string): Promise<void> {
   const key = renderSourceKey(orderId, order.videoAttempts);
   // Sem a cópia, tenta de novo na próxima consulta (a Anam guarda o vídeo por 1 dia).
   if (!(await copyToBlob(key, outcome.url))) return;
-  if (await finish({ renderSourceKey: key })) {
+  // O vídeo próprio: os arquivos que o criador mandou saem do R2 (o resultado já está copiado).
+  const fromCreator = order.format === "own_video" || order.format === "avatar_voice";
+  const sources = fromCreator ? { sourceVideoKey: null, sourceAudioKey: null } : {};
+  if (await finish({ renderSourceKey: key, ...sources })) {
     log("render.done", { orderId, job: jobId });
+    if (fromCreator) await deleteBlobs([order.sourceVideoKey, order.sourceAudioKey]);
     if (!onFal) await deleteAvatarVideo(jobId).catch(() => undefined);
   }
 }

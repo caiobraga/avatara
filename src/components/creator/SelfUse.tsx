@@ -4,6 +4,7 @@
  * servidor: os preços saem daqui prontos para os formulários.
  */
 import { EmptyState, hintClass, Panel, SectionHeader } from "@/components/kit";
+import { OwnVideoForm } from "@/components/creator/OwnVideoForm";
 import { LiveOrderForm } from "@/components/LiveForms";
 import { OrderForm } from "@/components/OrderForm";
 import type { Creator } from "@/db/schema";
@@ -15,6 +16,7 @@ import {
   platformMinuteCents,
   quote,
 } from "@/lib/pricing";
+import { ownVideoReady, ownVideoStockVoice } from "@/lib/own-video";
 import { availableProviders, providerChoice, providerMinuteCents } from "@/lib/providers";
 import type { MoneyFormatter } from "@/lib/region";
 
@@ -82,6 +84,18 @@ export function SelfUsePanel({ creator, money, freeLeft }: { creator: Creator; m
             </Disclosure>
           ) : (
             <p className={hintClass}>O vídeo fica disponível quando o rosto realista estiver pronto.</p>
+          )}
+          {ownVideoReady(creator) && !creator.demo && (
+            <Disclosure
+              title="Meu vídeo, com a fala nova"
+              text={`Mande um vídeo seu e escreva outra fala: a IA troca a fala e mexe a boca. ${brl(providerMinuteCents("sync"))} por minuto.`}
+            >
+              <OwnVideoForm
+                creatorId={creator.id}
+                perMinuteCents={providerMinuteCents("sync")}
+                stockVoice={ownVideoStockVoice(creator) !== null}
+              />
+            </Disclosure>
           )}
           <Disclosure title="Fazer uma live no TikTok com o meu avatar" text="Escolha os minutos; o avatar vende ao vivo.">
             <LiveOrderForm

@@ -64,6 +64,13 @@
       "when": 1797085404936,
       "tag": "0008_visual_do_avatar_e_capa",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797085437385,
+      "tag": "0009_gravacoes_e_video_proprio",
+      "breakpoints": true
     }
   ]
 }

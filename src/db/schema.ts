@@ -23,11 +23,13 @@ export type ConsentStatus = (typeof CONSENT_STATUSES)[number];
 /**
  * Provedores do avatar (lib/providers.ts): "anam" (rosto e ombros, ao vivo e em
  * vídeo), "omnihuman" (corpo inteiro com o produto na mão, fal), "kling" (meio
- * corpo, mais barato, fal). Cada um tem o seu minuto de plataforma.
+ * corpo, mais barato, fal), "sync" (o vídeo gravado pelo próprio criador com a
+ * fala nova na voz dele, Sync Labs na fal; só no uso próprio). Cada um tem o seu
+ * minuto de plataforma.
  */
-export const AVATAR_PROVIDERS = ["anam", "omnihuman", "kling"] as const;
+export const AVATAR_PROVIDERS = ["anam", "omnihuman", "kling", "sync"] as const;
 export type AvatarProvider = (typeof AVATAR_PROVIDERS)[number];
-/** Os provedores que uma loja pode pedir e o criador libera. */
+/** Os provedores que uma loja pode pedir e o criador libera: o "sync" precisa do vídeo do próprio criador. */
 export const SELLER_PROVIDERS = ["anam", "omnihuman", "kling"] as const satisfies readonly AvatarProvider[];
 
 export const creators = sqliteTable(
@@ -200,10 +202,12 @@ export type { Script };
 export const ORDER_KINDS = ["video", "live"] as const;
 export type OrderKind = (typeof ORDER_KINDS)[number];
 /**
- * O vídeo: "head" (rosto e ombros, Anam) ou "full_body" (corpo, mãos e o produto na
- * mão, OmniHuman).
+ * O vídeo: "head" (rosto e ombros, Anam), "full_body" (corpo, mãos e o produto na
+ * mão, OmniHuman) ou "own_video" (o vídeo que o criador gravou, com a boca
+ * sincronizada à fala nova: lib/own-video.ts).
  */
-export const VIDEO_FORMATS = ["head", "full_body"] as const;
+/** live_record: minutos para gravar ao vivo, o avatar mexendo a boca com a voz do criador (lib/live.ts). */
+export const VIDEO_FORMATS = ["head", "full_body", "own_video", "avatar_voice", "live_record"] as const;
 export type VideoFormat = (typeof VIDEO_FORMATS)[number];
 
 /**
@@ -281,6 +285,16 @@ export const orders = sqliteTable(
     renderJobId: text("render_job_id"),
     /** O MP4 da Anam no R2, sem o selo: a página do pedido põe o selo e manda o vídeo final. */
     renderSourceKey: text("render_source_key"),
+    /**
+     * "own_video": o vídeo que o criador mandou e um trecho do áudio dele (WAV,
+     * para clonar a voz; null usa a voz padrão do avatar), no R2. Saem quando o
+     * vídeo fica pronto.
+     */
+    sourceVideoKey: text("source_video_key"),
+    sourceAudioKey: text("source_audio_key"),
+    /** "Com o meu avatar": a gravação (lib/recordings.ts) de onde veio o áudio, e quantos segundos ele tem. */
+    sourceRecordingId: text("source_recording_id"),
+    sourceSeconds: integer("source_seconds"),
     videoUrl: text("video_url"),
     thumbnailUrl: text("thumbnail_url"),
     /** Última consulta à AbacatePay, para não martelar a API. */
@@ -432,6 +446,42 @@ export const accountSessions = sqliteTable(
   (t) => [index("account_sessions_account_idx").on(t.accountId)],
 );
 
+/**
+ * Gravações do criador (lib/recordings.ts): vídeos que ele grava no site (câmera
+ * ou tela com câmera) com a própria voz, sem IA e sem cobrança. Ficam no R2,
+ * privadas: só o navegador do criador vê, pela rota /api/recordings/[id]/video.
+ */
+export type RecordingLayout =
+  | { kind: "camera" }
+  | { kind: "upload" }
+  | { kind: "screen"; box: { x: number; y: number; w: number; h: number } };
+
+export const recordings = sqliteTable(
+  "recordings",
+  {
+    id: text("id").primaryKey(),
+    creatorId: text("creator_id")
+      .notNull()
+      .references(() => creators.id),
+    title: text("title").notNull(),
+    /** O vídeo no R2 (chave). A versão editada no site troca o arquivo. */
+    videoKey: text("video_key").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    durationSeconds: integer("duration_seconds"),
+    /**
+     * Como foi gravada: "camera", "screen" (a tela com a câmera num quadro; `box` é
+     * esse quadro em frações do vídeo) ou "upload". O avatar entra no lugar do quadro.
+     */
+    layout: text("layout", { mode: "json" }).$type<RecordingLayout>(),
+    /** Quantas vezes o criador salvou uma versão editada. */
+    edits: integer("edits").notNull().default(0),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [index("recordings_creator_idx").on(t.creatorId)],
+);
+
 /** Tetos diários (globais e por IP com hash) para a demo pública não virar custo sem fim. */
 export const usage = sqliteTable("usage", {
   key: text("key").primaryKey(), // ex.: "chat:2026-11-28" ou "chat:ip:<hash>:2026-11-28"
@@ -440,6 +490,7 @@ export const usage = sqliteTable("usage", {
 
 export type Creator = typeof creators.$inferSelect;
 export type Product = typeof products.$inferSelect;
+export type Recording = typeof recordings.$inferSelect;
 export type Account = typeof accounts.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type Company = typeof companies.$inferSelect;

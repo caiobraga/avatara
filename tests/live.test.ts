@@ -197,6 +197,7 @@ describe("abrir e fechar uma sessão", () => {
 describe("minutos medidos pela Anam", () => {
   it("valem para a live e para gravar ao vivo com o avatar, não para os outros vídeos", () => {
     expect(hasLiveMinutes({ kind: "live", format: "head" })).toBe(true);
-    expect(hasLiveMinutes({ kind: "video", format: "head" })).toBe(false);
+    expect(hasLiveMinutes({ kind: "video", format: "live_record" })).toBe(true);
+    expect(hasLiveMinutes({ kind: "video", format: "avatar_voice" })).toBe(false);
   });
 });
