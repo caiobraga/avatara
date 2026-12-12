@@ -3,13 +3,17 @@ import { LiveError, startLiveSession } from "@/lib/live";
 import { NO_STORE, ownLiveRecord } from "../owner";
 
 /**
- * Abre a sessão do avatar em áudio direto para "Gravar ao vivo com o meu avatar":
- * reserva os segundos do pacote (lib/live.ts) e devolve o token da Anam. Só o dono.
+ * Abre a sessão do avatar para gravar no Estúdio: em áudio direto (a voz do
+ * microfone) ou, com `{ "script": true }`, com a voz do avatar falando o
+ * roteiro. Reserva os segundos do pacote (lib/live.ts) e devolve o token da
+ * Anam. Só o dono.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/live-recording/[id]/session">) {
   const blocked = rejectCrossSite(request);
   if (blocked) return blocked;
   const { id } = await ctx.params;
+  const body = (await request.json().catch(() => ({}))) as { script?: unknown };
+  const script = body?.script === true;
   const ip = await callerKey();
   if (!(await withinBurstLimit(`live-record:${ip ?? "anon"}`))) {
     return Response.json({ error: "Espere alguns segundos e tente de novo." }, { status: 429, headers: { ...NO_STORE, "Retry-After": "10" } });
@@ -22,7 +26,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/live-record
     throw err;
   }
   try {
-    return Response.json(await startLiveSession(id), { headers: NO_STORE });
+    return Response.json(await startLiveSession(id, { script }), { headers: NO_STORE });
   } catch (err) {
     await refundQuota("paidLive", ip).catch(() => undefined);
     if (err instanceof LiveError) return Response.json({ error: err.message }, { status: err.status, headers: NO_STORE });

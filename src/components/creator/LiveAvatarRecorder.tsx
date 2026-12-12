@@ -1,10 +1,13 @@
 "use client";
 
 /**
- * "Gravar ao vivo com o meu avatar": enquanto o criador fala, o avatar dele
- * mexe a boca com a voz dele, na hora (Anam em áudio direto, lib/anam.ts
- * `passthrough`), e esta página grava o avatar (sozinho, ou no canto por cima
- * da tela). O microfone vai à Anam em PCM de 16 kHz, só quando há voz; o som
+ * Gravar com o avatar no Estúdio, de dois jeitos (`source`):
+ * - "script": o criador escreve o roteiro e o avatar fala com a voz dele (a
+ *   clonada, `anamVoiceId`), pela sessão da Anam com `talk`; a gravação para
+ *   sozinha quando o avatar termina de falar.
+ * - "mic": enquanto o criador fala, o avatar mexe a boca com a voz dele, na
+ *   hora (Anam em áudio direto, lib/anam.ts `passthrough`).
+ * Esta página grava o avatar (sozinho, ou no canto por cima da tela). O microfone vai à Anam em PCM de 16 kHz, só quando há voz; o som
  * gravado é o que a Anam devolve, em sincronia com a boca (sem ele, a voz do
  * microfone com um atraso). Os minutos são do pedido "live_record", reservados
  * e medidos pela Anam como os da live (lib/live.ts). A gravação vai para
@@ -13,7 +16,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createLiveRecordOrderAction } from "@/app/actions";
-import { buttonClass, hintClass } from "@/components/kit";
+import { buttonClass, hintClass, inputClass, labelClass } from "@/components/kit";
 import { drawCover } from "@/components/creator/AvatarVoice";
 import { OUT_H, OUT_W, drawFrame, pickMimeType } from "@/components/video-frame";
 
@@ -32,6 +35,15 @@ const CONNECT_TIMEOUT_MS = 25_000;
 const TICK_MS = 15_000;
 /** O quadro do avatar por cima da tela: largura em fração da tela, em pé (2:3, como a Anam). */
 const BOX_SHARE = 0.28;
+/** O roteiro: o mínimo e o máximo de caracteres (uns 5 min de fala no máximo). */
+export const SCRIPT_MIN = 10;
+export const SCRIPT_MAX = 4000;
+/** O som do avatar acima deste nível (RMS) conta como fala. */
+const AVATAR_VOICE_LEVEL = 0.01;
+/** Silêncio do avatar, depois de falar, por este tempo: o roteiro acabou. */
+const SCRIPT_END_SILENCE_MS = 2200;
+/** Sem som do avatar por este tempo depois do `talk`: algo deu errado. */
+const SCRIPT_START_TIMEOUT_MS = 20_000;
 
 export interface LiveCredit {
   orderId: string;
@@ -46,6 +58,7 @@ export interface LivePack {
 }
 
 type Mode = "avatar" | "screen";
+export type LiveSource = "script" | "mic";
 
 function mmss(s: number): string {
   const v = Math.max(0, Math.floor(s));
@@ -72,11 +85,14 @@ export function LiveAvatarRecorder({
   creatorId,
   credits,
   packs,
+  source = "mic",
 }: {
   creatorId: string;
   credits: LiveCredit[];
   packs: LivePack[];
+  source?: LiveSource;
 }) {
+  const scripted = source === "script";
   const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stopRef = useRef<((reason?: string) => void) | null>(null);
@@ -87,6 +103,7 @@ export function LiveAvatarRecorder({
   const [talking, setTalking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [script, setScript] = useState("");
   const [buying, startBuying] = useTransition();
   const total = credits.reduce((n, c) => n + c.seconds, 0);
   const credit = credits.find((c) => c.seconds >= 30);
@@ -104,6 +121,11 @@ export function LiveAvatarRecorder({
 
   async function start() {
     if (!credit) return;
+    const text = script.trim();
+    if (scripted && text.length < SCRIPT_MIN) {
+      setError("Escreva o que o avatar vai falar (pelo menos uma frase).");
+      return;
+    }
     setError(null);
     setNote(null);
     setElapsed(0);
@@ -129,10 +151,13 @@ export function LiveAvatarRecorder({
     };
     let opened = false;
     try {
-      const mic = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      cleanups.push(() => mic.getTracks().forEach((t) => t.stop()));
+      // No roteiro, a voz é a do avatar: sem microfone.
+      const mic = scripted
+        ? null
+        : await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+      if (mic) cleanups.push(() => mic.getTracks().forEach((t) => t.stop()));
       let screen: MediaStream | null = null;
       if (mode === "screen") {
         screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
@@ -144,7 +169,7 @@ export function LiveAvatarRecorder({
       const res = await fetch(`/api/live-recording/${credit.orderId}/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: "{}",
+        body: JSON.stringify(scripted ? { script: true } : {}),
       });
       const data = (await res.json().catch(() => ({}))) as { sessionToken?: string; remaining?: number; error?: string };
       if (!res.ok || !data.sessionToken) throw new StopError(data.error ?? "Não deu para abrir o avatar agora.");
@@ -169,13 +194,15 @@ export function LiveAvatarRecorder({
       const videoTrack = streams.flatMap((s) => s.getVideoTracks())[0];
       const avatarAudio = streams.flatMap((s) => s.getAudioTracks())[0] ?? null;
       if (!videoTrack) throw new StopError("O avatar não mandou vídeo.");
-      const input = client.createAgentAudioInputStream({ encoding: "pcm_s16le", sampleRate: PCM_RATE, channels: 1 });
+      if (scripted && !avatarAudio) throw new StopError("O avatar não mandou som. Tente de novo.");
+      const input = mic ? client.createAgentAudioInputStream({ encoding: "pcm_s16le", sampleRate: PCM_RATE, channels: 1 }) : null;
 
       const avatar = document.createElement("video");
       avatar.muted = true;
       avatar.playsInline = true;
       avatar.srcObject = new MediaStream([videoTrack]);
       // O som da Anam fica mudo na sala (o microfone ouviria e mandaria de volta), mas segue para a gravação.
+      // No roteiro também: a prévia é o vídeo salvo, que tem o som.
       const audioEl = document.createElement("audio");
       audioEl.muted = true;
       if (avatarAudio) audioEl.srcObject = new MediaStream([avatarAudio]);
@@ -220,25 +247,32 @@ export function LiveAvatarRecorder({
       cleanups.push(() => void ac.close());
       await ac.resume();
       const dest = ac.createMediaStreamDestination();
-      const micSrc = ac.createMediaStreamSource(mic);
+      const micSrc = mic ? ac.createMediaStreamSource(mic) : null;
       const micGain = ac.createGain();
-      const delay = ac.createDelay(2);
-      delay.delayTime.value = MIC_DELAY_S;
-      micSrc.connect(delay).connect(micGain).connect(dest);
+      if (micSrc) {
+        const delay = ac.createDelay(2);
+        delay.delayTime.value = MIC_DELAY_S;
+        micSrc.connect(delay).connect(micGain).connect(dest);
+      }
       let avatarAnalyser: AnalyserNode | null = null;
       let avatarGain: GainNode | null = null;
+      let avatarSrc: MediaStreamAudioSourceNode | null = null;
       if (avatarAudio) {
         avatarGain = ac.createGain();
         avatarAnalyser = ac.createAnalyser();
-        const src = ac.createMediaStreamSource(new MediaStream([avatarAudio]));
-        src.connect(avatarGain).connect(dest);
-        src.connect(avatarAnalyser);
+        avatarSrc = ac.createMediaStreamSource(new MediaStream([avatarAudio]));
+        avatarSrc.connect(avatarGain).connect(dest);
+        avatarSrc.connect(avatarAnalyser);
         micGain.gain.value = 0;
       }
       const levels = new Float32Array(2048);
       let avatarPeak = 0;
       let spokenSamples = 0;
-      let decided = !avatarAudio;
+      let decided = !avatarAudio || scripted;
+      // O roteiro: quando o avatar começou e parou de falar.
+      let talkSentAt = 0;
+      let heardAt = 0;
+      let lastAvatarVoice = 0;
 
       const ratio = ac.sampleRate / PCM_RATE;
       let pos = 0;
@@ -251,16 +285,38 @@ export function LiveAvatarRecorder({
       const send = (flush = false) => {
         while (pending.length >= CHUNK_SAMPLES || (flush && pending.length > 0)) {
           const part = pending.splice(0, CHUNK_SAMPLES);
-          input.sendAudioChunk(new Uint8Array(Int16Array.from(part).buffer));
+          input?.sendAudioChunk(new Uint8Array(Int16Array.from(part).buffer));
         }
       };
       const proc = ac.createScriptProcessor(1024, 1, 1);
       const mute = ac.createGain();
       mute.gain.value = 0;
-      micSrc.connect(proc);
+      (micSrc ?? avatarSrc)?.connect(proc);
       proc.connect(mute).connect(ac.destination);
+      /** No roteiro: acompanha a fala do avatar e para a gravação quando ela acaba. */
+      const followScript = () => {
+        if (!avatarAnalyser || !talkSentAt) return;
+        avatarAnalyser.getFloatTimeDomainData(levels);
+        let sum = 0;
+        for (const v of levels) sum += v * v;
+        const now = performance.now();
+        if (Math.sqrt(sum / levels.length) > AVATAR_VOICE_LEVEL) {
+          lastAvatarVoice = now;
+          if (!heardAt) {
+            heardAt = now;
+            setTalking(true);
+          }
+        }
+        if (heardAt && now - lastAvatarVoice > SCRIPT_END_SILENCE_MS) {
+          setTalking(false);
+          stopRef.current?.("O avatar terminou o roteiro.");
+        } else if (!heardAt && now - talkSentAt > SCRIPT_START_TIMEOUT_MS) {
+          stopRef.current?.("O avatar não começou a falar. Tente de novo.");
+        }
+      };
       proc.onaudioprocess = (e) => {
         draw();
+        if (!input) return followScript();
         const data = e.inputBuffer.getChannelData(0);
         let sum = 0;
         for (const v of data) sum += v * v;
@@ -334,6 +390,12 @@ export function LiveAvatarRecorder({
       rec.start(1000);
       const began = performance.now();
       setPhase("recording");
+      if (scripted) {
+        // Um instante de avatar parado antes da fala, como numa gravação de verdade.
+        await new Promise((r) => setTimeout(r, 600));
+        talkSentAt = performance.now();
+        client.talk(text).catch(() => stopRef.current?.("O avatar não recebeu o roteiro. Tente de novo."));
+      }
 
       const clock = setInterval(() => {
         const s = (performance.now() - began) / 1000;
@@ -361,7 +423,7 @@ export function LiveAvatarRecorder({
           resolve(reason);
         };
       }).then((reason) => reason && setNote(reason));
-      if (speaking) {
+      if (speaking && input) {
         send(true);
         input.endSequence();
       }
@@ -371,7 +433,8 @@ export function LiveAvatarRecorder({
       await stopped;
       stopRef.current = null;
       cleanup();
-      if (seconds < 2) {
+      // No roteiro, sem a fala do avatar não há o que salvar.
+      if (seconds < 2 || (scripted && !heardAt)) {
         setPhase("idle");
         router.refresh();
         return;
@@ -382,7 +445,7 @@ export function LiveAvatarRecorder({
       const day = new Date().toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
       const q = new URLSearchParams({
         creatorId,
-        title: `Ao vivo com o avatar · ${day}`,
+        title: `${scripted ? "Roteiro com o avatar" : "Ao vivo com o avatar"} · ${day}`,
         seconds: String(seconds),
         layout: JSON.stringify({ kind: "upload" }),
       });
@@ -414,9 +477,25 @@ export function LiveAvatarRecorder({
       {credit || busy ? (
         <>
           <p className="text-sm text-ink">
-            Você tem <strong className="tabular-nums">{mmss(total)}</strong> para gravar ao vivo. Cada gravação vai até 5
+            Você tem <strong className="tabular-nums">{mmss(total)}</strong> para gravar com o avatar. Cada gravação vai até 5
             minutos; o tempo só conta com o avatar no ar.
           </p>
+          {scripted && !busy && (
+            <label className="grid gap-1.5">
+              <span className={labelClass}>O que o avatar vai falar</span>
+              <textarea
+                value={script}
+                onChange={(e) => setScript(e.target.value.slice(0, SCRIPT_MAX))}
+                rows={6}
+                maxLength={SCRIPT_MAX}
+                placeholder="Oi, pessoal! Hoje eu vou mostrar…"
+                className={inputClass}
+              />
+              <span className={hintClass}>
+                {script.trim().length}/{SCRIPT_MAX} caracteres. Escreva como você fala: o avatar lê com a sua voz.
+              </span>
+            </label>
+          )}
           {!busy && (
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Como gravar">
               {(
@@ -450,12 +529,25 @@ export function LiveAvatarRecorder({
                   {mmss(elapsed)} / {mmss(limit)}
                 </span>
               </span>
-              <span className="text-muted">{talking ? "O avatar está falando com a sua voz" : "Fale: o avatar acompanha"}</span>
+              <span className="text-muted">
+                {scripted
+                  ? talking
+                    ? "O avatar está falando o roteiro"
+                    : "O avatar vai começar a falar"
+                  : talking
+                    ? "O avatar está falando com a sua voz"
+                    : "Fale: o avatar acompanha"}
+              </span>
             </div>
           )}
           {phase === "idle" ? (
-            <button type="button" onClick={start} disabled={!credit} className={buttonClass("primary", "sm")}>
-              Começar a gravar ao vivo
+            <button
+              type="button"
+              onClick={start}
+              disabled={!credit || (scripted && script.trim().length < SCRIPT_MIN)}
+              className={buttonClass("primary", "sm")}
+            >
+              {scripted ? "Gravar o avatar falando" : "Começar a gravar ao vivo"}
             </button>
           ) : phase === "recording" ? (
             <button type="button" onClick={() => stopRef.current?.()} className={buttonClass("primary", "sm")}>
@@ -465,8 +557,9 @@ export function LiveAvatarRecorder({
             <p className="text-sm text-muted">{phase === "connecting" ? "Abrindo o seu avatar…" : "Salvando o vídeo…"}</p>
           )}
           <p className={hintClass}>
-            Use fone de ouvido se puder. O avatar acompanha a sua voz com meio segundo de atraso; o vídeo salvo já sai
-            sincronizado, com o selo de IA, em Vídeos.
+            {scripted
+              ? "A gravação para sozinha quando o avatar termina o roteiro. O vídeo sai com o selo de IA, em Vídeos."
+              : "Use fone de ouvido se puder. O avatar acompanha a sua voz com meio segundo de atraso; o vídeo salvo já sai sincronizado, com o selo de IA, em Vídeos."}
           </p>
         </>
       ) : (
