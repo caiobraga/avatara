@@ -9,7 +9,7 @@ import { AbacatePayError } from "@/lib/abacatepay";
 import { normalizeBlocked } from "@/lib/blocked";
 import { ConsentError, consentPath, restartConsent, revokeConsent, startConsent } from "@/lib/consent";
 import { isCurrency, type Currency } from "@/lib/currency";
-import { callerKey, QuotaError } from "@/lib/guard";
+import { callerKey, QuotaError, withinBurstLimit } from "@/lib/guard";
 import { DEFAULT_LOOK, PLACEHOLDER_PORTRAIT } from "@/lib/looks";
 import {
   approveOrder,
@@ -250,6 +250,10 @@ export async function rejectOrderAction(orderId: string, reason: string): Promis
  * vídeo de consentimento (lib/consent.ts). A foto do avatar sai desse vídeo.
  */
 export async function createCreatorAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  // Freio de rajada por rede: cada cadastro abre um link de consentimento no banco.
+  if (!(await withinBurstLimit(`creator:${(await callerKey()) ?? "anon"}`))) {
+    return { error: "Muitos cadastros seguidos desta rede. Espere um minuto e tente de novo." };
+  }
   const get = (k: string) => String(formData.get(k) ?? "").trim();
   const niches = formData.getAll("niches").map(String).filter(isNiche);
   const price = parseBRLToCents(get("price"));
