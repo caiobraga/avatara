@@ -45,6 +45,8 @@ import {
   UnavailableError,
 } from "@/lib/market";
 import { pickedFile } from "@/lib/image-file";
+import { CoverError, removeCreatorCover, setCreatorCover } from "@/lib/cover";
+import { applyLook, discardLook, isLookBackground, isLookOutfit, LookError, startLook } from "@/lib/look";
 import { parseBRLToCents } from "@/lib/money";
 import { canRunLive } from "@/lib/live-access";
 import { deleteConnection, importShopProducts, removeShopProducts, TikTokShopError } from "@/lib/tiktok-shop";
@@ -79,6 +81,8 @@ function errorMessage(err: unknown, fallback: string): string {
     err instanceof ScriptRetryError ||
     err instanceof ScriptRejectedError ||
     err instanceof UnavailableError ||
+    err instanceof LookError ||
+    err instanceof CoverError ||
     err instanceof AbacatePayError ||
     err instanceof TikTokShopError
   ) {
@@ -654,6 +658,59 @@ export async function addLiveProductAction(_prev: FormState, formData: FormData)
     "Produto na live.",
     "Não deu para adicionar agora.",
   );
+}
+
+/** O criador deste navegador, para mexer no visual do avatar. */
+async function requireLookCreator(creatorId: string) {
+  const creator = await getCreator(creatorId);
+  if (!creator || !(await canManageCreator(creator))) throw new ActionError("Só quem cadastrou este avatar pode mudar isso.");
+  return creator;
+}
+
+/** Troca a imagem de capa da página pública do avatar. */
+export async function setCoverAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return run(
+    async () => {
+      const image = pickedFile(formData.get("image"));
+      if (!image) throw new ActionError("Escolha uma foto.");
+      await setCreatorCover(await requireLookCreator(String(formData.get("creatorId") ?? "")), image);
+    },
+    "Capa nova salva: já aparece na sua página.",
+    "Não deu para salvar a capa agora.",
+  );
+}
+
+/** Tira a capa: a página volta a mostrar o retrato do avatar. */
+export async function removeCoverAction(creatorId: string): Promise<FormState> {
+  return run(async () => removeCreatorCover(await requireLookCreator(creatorId)), "Capa tirada.", "Não deu agora.");
+}
+
+/** Gera a prévia de um visual novo (fundo e roupa) para o criador aprovar. */
+export async function startLookAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const background = String(formData.get("background") ?? "");
+  const outfit = String(formData.get("outfit") ?? "");
+  return run(
+    async () => {
+      if (!isLookBackground(background) || !isLookOutfit(outfit)) throw new ActionError("Escolha o fundo e a roupa.");
+      await startLook(await requireLookCreator(String(formData.get("creatorId") ?? "")), background, outfit);
+    },
+    "Gerando a prévia: leva uns segundos.",
+    "Não deu para gerar a prévia agora.",
+  );
+}
+
+/** Usa a prévia: o avatar passa a ter este visual na vitrine, na live e nos vídeos. */
+export async function applyLookAction(creatorId: string): Promise<FormState> {
+  return run(
+    async () => applyLook(await requireLookCreator(creatorId)),
+    "Visual novo pronto: o avatar já aparece com ele.",
+    "Não deu para usar este visual agora. Tente de novo.",
+  );
+}
+
+/** Descarta a prévia do visual. */
+export async function discardLookAction(creatorId: string): Promise<FormState> {
+  return run(async () => discardLook(await requireLookCreator(creatorId)), "Prévia descartada.", "Não deu agora.");
 }
 
 /** "Mudar a fala": refaz um vídeo pronto com o texto do criador, num pedido novo (paga os minutos novos). */

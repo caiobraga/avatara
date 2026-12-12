@@ -41,6 +41,9 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   lib/market.ts, `orders.free_minutes`): cada avatar tem 3 minutos grátis por mês (UTC) nos vídeos de si mesmo, em
   qualquer formato (lives não). O que passa paga só o minuto de plataforma. Um pedido todo grátis não tem Pix: vira
   pago na hora. Pedido cancelado, recusado, barrado ou que falhou devolve os minutos.
+- **Visual do avatar** (`/criador/avatar`, `lib/look.ts`): fundo e roupa prontos; a fal
+  (`nano-banana-pro/edit`, precisa de `FAL_KEY`) faz a prévia e, aprovada, ela vira um avatar novo
+  na Anam com a mesma voz. A voz (feminina ou masculina) muda no Perfil.
 - **Live no TikTok** (`/avatares/[id]` → `/pedidos/[id]` → `/live/[id]`): a loja compra um pacote de
   15, 30, 60 ou 120 minutos ao vivo por Pix, o criador aprova e a transmissão abre:
   - o palco 9:16 com o avatar realista vai para o TikTok LIVE Studio ou o OBS (captura de janela,

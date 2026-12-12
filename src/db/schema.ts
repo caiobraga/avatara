@@ -44,6 +44,8 @@ export const creators = sqliteTable(
     greeting: text("greeting"),
     imageUrl: text("image_url").notNull(),
     previewVideoUrl: text("preview_video_url"),
+    /** Imagem de capa que o criador escolhe para a página pública (R2); null mostra o retrato ou o vídeo parado. */
+    coverImageUrl: text("cover_image_url"),
     liveAvatar: text("live_avatar", { mode: "json" }).$type<LiveAvatarConfig>(),
     // Anam: o avatar realista do criador. Fala ao vivo na sala e grava os vídeos de produto.
     anamAvatarId: text("anam_avatar_id"),
@@ -59,6 +61,12 @@ export const creators = sqliteTable(
      * Chave no R2, sem URL pública: vai à fal como data URI (lib/full-body.ts).
      */
     bodyPhotoKey: text("body_photo_key"),
+    /**
+     * Visual novo (lib/look.ts): o trabalho na fal que faz a foto com o fundo e a
+     * roupa escolhidos, e a prévia pronta (URL no R2) esperando o criador aprovar.
+     */
+    lookJobId: text("look_job_id"),
+    lookPreviewUrl: text("look_preview_url"),
     /** Legado: o preço por vídeo de antes da cobrança por minuto. Não é mais usado. */
     priceCents: integer("price_cents").notNull(),
     /** Licença de imagem por minuto de vídeo (gravado ou ao vivo), em centavos: o criador define. */
