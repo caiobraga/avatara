@@ -43,6 +43,13 @@
       "when": 1795992189241,
       "tag": "0005_videos_do_estudio",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797085008076,
+      "tag": "0006_remove_o_estudio",
+      "breakpoints": true
     }
   ]
 }

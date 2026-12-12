@@ -172,18 +172,6 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
                   />
                 </div>
               </details>
-              <Link
-                href={`/criador/gravar?id=${creator.id}`}
-                className="flex items-center justify-between gap-3 rounded-2xl bg-stone-50 p-4 hover:bg-stone-100"
-              >
-                <span>
-                  <span className="block text-sm font-medium">Abrir o estúdio: gravar a tela com a minha voz</span>
-                  <span className="block text-xs text-stone-500">
-                    O avatar fala junto com a sua voz, no canto, enquanto você mostra a tela. Depois, corte e troque o fundo e a roupa. Grátis, no navegador.
-                  </span>
-                </span>
-                <span aria-hidden>→</span>
-              </Link>
             </Card>
           )}
 
