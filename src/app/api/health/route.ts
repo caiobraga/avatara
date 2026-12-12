@@ -4,6 +4,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { db } from "@/db";
 import { claudeConfigured } from "@/lib/claude";
 import journal from "../../../../drizzle/meta/_journal.json";
+import { tiktokShopConfigured } from "@/lib/tiktok-shop";
 
 /** A última migração que este build conhece (o wrangler grava o nome do arquivo em d1_migrations). */
 const LAST_MIGRATION = journal.entries.at(-1)?.tag ?? "";
@@ -29,10 +30,13 @@ export async function GET() {
       abacatepay: has("ABACATEPAY_API_KEY"),
       abacatepayWebhook: has("ABACATEPAY_WEBHOOK_SECRET"),
       anam: has("ANAM_API_KEY"),
+      fal: has("FAL_KEY"),
       // O R2 guarda os retratos e os vídeos gravados pelo avatar.
       media: has("MEDIA_PUBLIC_URL"),
       // Sem IP_HASH_SALT, o sal do IP é público e nenhum criador cadastrado consegue aprovar.
       ipHashSalt: has("IP_HASH_SALT"),
+      // O app do TikTok Shop Partner Center (as três variáveis), para levar os produtos à live.
+      tiktokShop: tiktokShopConfigured(),
     },
     country: getCloudflareContext().cf?.country ?? null,
   };

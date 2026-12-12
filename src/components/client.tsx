@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import type { FormState } from "@/app/actions";
+import { buttonClass } from "@/components/kit";
 import type { OrderStatus } from "@/db/schema";
 import { useDialog, type ConfirmOptions } from "./dialog";
 
@@ -25,11 +26,14 @@ export function submitWith(action: (data: FormData) => void) {
 export function FormError({ message }: { message?: string }) {
   if (!message) return null;
   return (
-    <span role="alert" className="text-sm text-red-700">
+    <span role="alert" className="text-sm font-medium text-red-700">
       {message}
     </span>
   );
 }
+
+/** As variantes do ActionButton nos botões do kit. */
+const ACTION_VARIANT = { primary: "primary", ghost: "secondary", danger: "danger" } as const;
 
 /** Botão que chama uma Server Action já ligada ao pedido (action.bind(null, id)). */
 export function ActionButton({
@@ -47,11 +51,7 @@ export function ActionButton({
   const [pending, start] = useTransition();
   const dialog = useDialog();
   const [result, setResult] = useState<FormState>(null);
-  const cls = {
-    primary: "bg-ink text-white hover:bg-black",
-    ghost: "bg-white ring-1 ring-black/10 hover:bg-stone-50",
-    danger: "bg-white text-red-700 ring-1 ring-red-200 hover:bg-red-50",
-  }[variant];
+  const cls = buttonClass(ACTION_VARIANT[variant], "sm");
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <button
@@ -62,7 +62,7 @@ export function ActionButton({
           if (confirm && !(await dialog.confirm(confirm))) return;
           start(async () => setResult(await action()));
         }}
-        className={`rounded-full px-4 py-2 text-sm font-medium disabled:opacity-50 ${cls}`}
+        className={cls}
       >
         {pending ? "Aguarde…" : label}
       </button>
@@ -76,14 +76,14 @@ export function ActionButton({
 function ActionResult({ result }: { result: FormState }) {
   if (result?.error) {
     return (
-      <span role="alert" className="text-sm text-red-700">
+      <span role="alert" className="text-sm font-medium text-red-700">
         {result.error}
       </span>
     );
   }
   if (result?.ok) {
     return (
-      <span role="status" className="text-sm text-emerald-700">
+      <span role="status" className="text-sm font-medium text-emerald-700">
         {result.ok}
       </span>
     );
@@ -114,7 +114,7 @@ export function RejectButton({ action }: { action: (reason: string) => Promise<F
           if (reason === null) return;
           start(async () => setResult(await action(reason)));
         }}
-        className="rounded-full bg-white px-4 py-2 text-sm font-medium text-red-700 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-50"
+        className={buttonClass("danger", "sm")}
       >
         {pending ? "Aguarde…" : "Recusar"}
       </button>
@@ -146,11 +146,11 @@ export function CopyButton({ text, label = "Copiar" }: { text: string; label?: s
           setStatus(next);
           setTimeout(() => setStatus("idle"), next === "failed" ? 5000 : 2000);
         }}
-        className="rounded-full bg-white px-3 py-1.5 text-sm ring-1 ring-black/10 hover:bg-stone-50"
+        className={buttonClass("secondary", "sm")}
       >
         {label}
       </button>
-      <span role="status" className="text-sm">
+      <span role="status" className="text-sm text-muted">
         {status === "copied" ? "Copiado!" : status === "failed" ? "Não deu para copiar: toque e segure o código acima." : ""}
       </span>
     </span>
@@ -170,19 +170,32 @@ const POLLING: Partial<Record<OrderStatus, number>> = {
  * atualiza a página quando ele muda. Com a aba oculta, não consulta; ao voltar
  * para a aba, consulta na hora.
  */
-export function LiveStatus({ orderId, status }: { orderId: string; status: OrderStatus }) {
+export function LiveStatus({
+  orderId,
+  status,
+  step = null,
+  every: everyMs,
+}: {
+  orderId: string;
+  status: OrderStatus;
+  step?: string | null;
+  /** Intervalo próprio (ms), para uma etapa que anda mais rápido que o status (a cena). */
+  every?: number;
+}) {
   const router = useRouter();
-  const last = useRef(status);
+  const last = useRef(`${status}/${step ?? ""}`);
   useEffect(() => {
-    last.current = status;
-    const every = POLLING[status];
+    last.current = `${status}/${step ?? ""}`;
+    const every = everyMs ?? POLLING[status];
     if (!every) return;
     const tick = async () => {
       if (document.hidden) return;
       try {
         const res = await fetch(`/api/orders/${orderId}/status`, { cache: "no-store" });
         if (!res.ok) return;
-        const { status: next } = (await res.json()) as { status: OrderStatus };
+        // A etapa muda dentro de "gerando" (a Anam terminou e falta o selo): a página também atualiza.
+        const body = (await res.json()) as { status: OrderStatus; step?: string | null };
+        const next = `${body.status}/${body.step ?? ""}`;
         if (next !== last.current) {
           last.current = next;
           router.refresh();
@@ -200,6 +213,6 @@ export function LiveStatus({ orderId, status }: { orderId: string; status: Order
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [orderId, status, router]);
+  }, [orderId, status, step, everyMs, router]);
   return null;
 }

@@ -7,12 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const mocks = vi.hoisted(() => ({
   myOrderIds: vi.fn(),
+  companyOwns: vi.fn(),
   canManageCreator: vi.fn(),
   getOrder: vi.fn(),
   startRecording: vi.fn(),
   saveRecording: vi.fn(),
 }));
-vi.mock("@/lib/visitor", () => ({ myOrderIds: mocks.myOrderIds }));
+// canManageOrder: o pedido foi feito neste navegador, ou é da empresa deste navegador.
+vi.mock("@/lib/company", () => ({
+  canManageOrder: async (o: { id: string }) => (await mocks.myOrderIds()).includes(o.id) || (await mocks.companyOwns()),
+}));
 vi.mock("@/app/criador/access", () => ({ canManageCreator: mocks.canManageCreator }));
 vi.mock("@/lib/market", () => ({ getOrder: mocks.getOrder }));
 vi.mock("@/lib/recording", async (orig) => ({
@@ -44,6 +48,7 @@ function order(demo: boolean) {
 
 beforeEach(() => {
   mocks.myOrderIds.mockResolvedValue([]);
+  mocks.companyOwns.mockResolvedValue(false);
   mocks.canManageCreator.mockResolvedValue(false);
   mocks.getOrder.mockResolvedValue(order(false));
   mocks.startRecording.mockResolvedValue({ sessionToken: "s", recordingToken: "r", script: "Oi" });
@@ -57,6 +62,11 @@ describe("POST /api/orders/[id]/recording", () => {
     const res = await POST(start(), ctx);
     expect(res.status).toBe(200);
     expect(mocks.startRecording).toHaveBeenCalledWith("p1");
+  });
+
+  it("a empresa dona do pedido grava de outro navegador dela", async () => {
+    mocks.companyOwns.mockResolvedValue(true);
+    expect((await POST(start(), ctx)).status).toBe(200);
   });
 
   it("o criador do avatar (não demo) grava, inclusive no uso próprio", async () => {

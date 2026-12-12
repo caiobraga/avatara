@@ -1,8 +1,23 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { creatorConsents, creators, orders, type Creator, type CreatorConsent } from "@/db/schema";
-import { AnamError, anamConfigured, createAvatarFromPhoto, defaultVoice, deleteAvatar } from "./anam";
+import {
+  creatorConsents,
+  creators,
+  orders,
+  recordings,
+  type ConsentPurpose,
+  type Creator,
+  type CreatorConsent,
+} from "@/db/schema";
+import {
+  AnamError,
+  anamConfigured,
+  createAvatarFromPhoto,
+  defaultVoice,
+  deleteAvatar,
+  deleteAvatarVideo,
+} from "./anam";
 import {
   CONSENT_LINK_TTL_MS,
   CONSENT_VERSION,
@@ -13,6 +28,7 @@ import {
   newConsentToken,
 } from "./consent-check";
 import { PLACEHOLDER_PORTRAIT } from "./looks";
+import { fitsPreserve } from "./portrait-photo";
 import { QuotaError, takeQuota } from "./guard";
 import { newId } from "./ids";
 import { copyToBlob, deleteBlobs, keyFromPublicUrl, publicUrl, putBlob } from "./media";
@@ -21,7 +37,10 @@ import { copyToBlob, deleteBlobs, keyFromPublicUrl, publicUrl, putBlob } from ".
  * Consentimento em vídeo para licenciar o avatar: o cadastro fica "pending" e fora da vitrine até a própria pessoa
  * gravar um vídeo curto lendo o nome, a autorização e um código aleatório.
  * A foto do avatar sai de um quadro desse mesmo vídeo, então o rosto do avatar
- * é o de quem consentiu. Revogar apaga o rosto (Anam e R2), não só pausa.
+ * é o de quem consentiu. Um criador já licenciado pode gravar de novo para
+ * refazer o rosto (purpose "new_face"): a mesma frase e o mesmo código, e o
+ * rosto antigo só sai quando o novo fica pronto. Revogar apaga o rosto (Anam e
+ * R2), não só pausa.
  * Só no servidor.
  */
 
@@ -29,8 +48,8 @@ const WHISPER = "@cf/openai/whisper-large-v3-turbo";
 const MAX_VIDEO_BYTES = 25_000_000;
 const MAX_AUDIO_BYTES = 6_000_000;
 const MAX_FRAME_BYTES = 4_500_000; // limite da Anam para a foto
-/** Teto do envio inteiro (vídeo, áudio, foto e 1 MB para o multipart), conferido antes de ler o corpo. */
-export const CONSENT_UPLOAD_MAX_BYTES = MAX_VIDEO_BYTES + MAX_AUDIO_BYTES + MAX_FRAME_BYTES + 1_000_000;
+/** Teto do envio inteiro (vídeo, áudio, foto, foto do corpo e 1 MB para o multipart), conferido antes de ler o corpo. */
+export const CONSENT_UPLOAD_MAX_BYTES = MAX_VIDEO_BYTES + MAX_AUDIO_BYTES + 2 * MAX_FRAME_BYTES + 1_000_000;
 
 export class ConsentError extends Error {}
 
@@ -39,7 +58,11 @@ export function consentPath(token: string): string {
 }
 
 /** Abre um link novo (24 h, uso único). Links anteriores ainda abertos deixam de valer. */
-export async function startConsent(creatorId: string, fullName: string): Promise<string> {
+export async function startConsent(
+  creatorId: string,
+  fullName: string,
+  purpose: ConsentPurpose = "license",
+): Promise<string> {
   await db
     .update(creatorConsents)
     .set({ status: "rejected", statusReason: "Trocado por um link novo." })
@@ -52,9 +75,36 @@ export async function startConsent(creatorId: string, fullName: string): Promise
     code: newConsentCode(),
     fullName: fullName.slice(0, 120),
     termsVersion: CONSENT_VERSION,
+    purpose,
     expiresAt: new Date(Date.now() + CONSENT_LINK_TTL_MS).toISOString(),
   });
   return token;
+}
+
+/**
+ * Link para um criador licenciado gravar de novo e refazer o rosto do avatar.
+ * O avatar segue no ar com o rosto antigo até o novo ficar pronto.
+ */
+export async function startNewFace(creatorId: string): Promise<string> {
+  const [creator] = await db.select().from(creators).where(eq(creators.id, creatorId));
+  if (!creator || !canRefreshFace(creator)) throw new ConsentError("Este avatar não pode refazer o rosto agora.");
+  const [last] = await db
+    .select()
+    .from(creatorConsents)
+    .where(and(eq(creatorConsents.creatorId, creatorId), eq(creatorConsents.status, "accepted")))
+    .orderBy(desc(creatorConsents.createdAt))
+    .limit(1);
+  return startConsent(creatorId, last?.fullName ?? creator.name, "new_face");
+}
+
+/** Só um avatar licenciado, de uma pessoa real (não de demonstração), refaz o rosto. */
+export function canRefreshFace(c: Pick<Creator, "demo" | "consentStatus" | "licenseActive">): boolean {
+  return !c.demo && c.consentStatus === "accepted" && c.licenseActive;
+}
+
+/** O link ainda serve para este criador? */
+function linkFits(purpose: ConsentPurpose, creator: Creator): boolean {
+  return purpose === "new_face" ? canRefreshFace(creator) : creator.consentStatus === "pending";
 }
 
 /** Link novo para quem ainda não consentiu (o anterior expirou ou não passou). */
@@ -83,7 +133,7 @@ export async function getConsentLink(token: string): Promise<ConsentLink> {
     .innerJoin(creators, eq(creators.id, creatorConsents.creatorId))
     .where(eq(creatorConsents.tokenHash, hashConsentToken(token)));
   if (!row) return { state: "not_found" };
-  if (row.consent.status !== "waiting" || row.creator.consentStatus !== "pending") {
+  if (row.consent.status !== "waiting" || !linkFits(row.consent.purpose, row.creator)) {
     return { state: "used", creator: row.creator };
   }
   if (new Date(row.consent.expiresAt).getTime() <= Date.now()) return { state: "expired", creator: row.creator };
@@ -129,16 +179,29 @@ async function transcribe(audio: Blob): Promise<string | null> {
  */
 export async function submitConsent(
   token: string,
-  input: { video: Blob; audio: Blob | null; frame: Blob; ipHash: string | null; userAgent: string | null },
+  input: {
+    video: Blob;
+    audio: Blob | null;
+    frame: Blob;
+    /** A foto do corpo, do fim do vídeo; opcional (a gravação pode acabar antes). */
+    body?: Blob | null;
+    ipHash: string | null;
+    userAgent: string | null;
+  },
 ): Promise<ConsentResult> {
   const { video, audio, frame } = input;
+  // Uma foto do corpo fora do formato só fica de fora: o consentimento vale sem ela.
+  const body =
+    input.body && input.body.type === "image/jpeg" && input.body.size > 0 && input.body.size <= MAX_FRAME_BYTES
+      ? input.body
+      : null;
   if (video.size === 0 || video.size > MAX_VIDEO_BYTES || !video.type.startsWith("video/")) {
     throw new ConsentError("O vídeo precisa ter até 25 MB.");
   }
   if (audio && (audio.size > MAX_AUDIO_BYTES || !audio.type.startsWith("audio/"))) {
     throw new ConsentError("O áudio veio num formato que não conseguimos ler.");
   }
-  if (frame.size === 0 || frame.size > MAX_FRAME_BYTES || frame.type !== "image/jpeg") {
+  if (frame.size === 0 || frame.size > MAX_FRAME_BYTES || (frame.type !== "image/jpeg" && frame.type !== "image/png")) {
     throw new ConsentError("Não conseguimos tirar a foto do vídeo. Grave de novo.");
   }
 
@@ -156,7 +219,7 @@ export async function submitConsent(
     .returning();
   if (!consent) throw new ConsentError("Este link já foi usado ou expirou. Peça um novo no painel.");
   try {
-    return await checkAndStore(consent, { video, audio, frame });
+    return await checkAndStore(consent, { video, audio, frame, body });
   } catch (err) {
     // Uma falha nossa (R2, banco) não gasta o link: ele volta a esperar o vídeo.
     await db
@@ -169,10 +232,10 @@ export async function submitConsent(
 
 async function checkAndStore(
   consent: CreatorConsent,
-  { video, audio, frame }: { video: Blob; audio: Blob | null; frame: Blob },
+  { video, audio, frame, body }: { video: Blob; audio: Blob | null; frame: Blob; body: Blob | null },
 ): Promise<ConsentResult> {
   const [creator] = await db.select().from(creators).where(eq(creators.id, consent.creatorId));
-  if (!creator || creator.consentStatus !== "pending") {
+  if (!creator || !linkFits(consent.purpose, creator)) {
     throw new ConsentError("Este avatar não está esperando consentimento.");
   }
 
@@ -188,7 +251,7 @@ async function checkAndStore(
     const base = `consents/${creator.id}/${consent.id}-${newId()}`;
     const [videoKey, frameKey] = await Promise.all([
       putBlob(`${base}.${ext(video.type)}`, video, video.type),
-      putBlob(`${base}.jpg`, frame, "image/jpeg"),
+      putBlob(`${base}.${frame.type === "image/png" ? "png" : "jpg"}`, frame, frame.type),
     ]);
     return { videoKey, frameKey };
   };
@@ -210,7 +273,7 @@ async function checkAndStore(
       .update(creatorConsents)
       .set({ status: "rejected", statusReason: reason, transcript: transcript.slice(0, 2000) })
       .where(eq(creatorConsents.id, consent.id));
-    const next = await startConsent(creator.id, consent.fullName);
+    const next = await startConsent(creator.id, consent.fullName, consent.purpose);
     return { status: "rejected", reason, retryPath: consentPath(next) };
   }
 
@@ -221,8 +284,25 @@ async function checkAndStore(
     .where(eq(creatorConsents.id, consent.id));
   // Cada rosto realista (Anam) é pago: o teto diário de avatares novos vale aqui.
   const paid = anamConfigured() ? await takeAvatarQuota(creator.id) : false;
-  const notice = await activateAvatar(creator, frame, paid);
+  const notice =
+    consent.purpose === "new_face" ? await replaceFace(creator, frame, paid) : await activateAvatar(creator, frame, paid);
+  if (body) await saveBodyPhoto(creator, body);
   return { status: "accepted", creatorId: creator.id, notice };
+}
+
+/**
+ * A foto do corpo vira a base dos vídeos de corpo inteiro (lib/full-body.ts).
+ * Fica no R2 sem URL pública; a anterior é apagada.
+ */
+async function saveBodyPhoto(creator: Creator, body: Blob): Promise<void> {
+  try {
+    const key = await putBlob(`bodies/${creator.id}-${newId()}.jpg`, body, "image/jpeg");
+    if (!key) return;
+    await db.update(creators).set({ bodyPhotoKey: key }).where(eq(creators.id, creator.id));
+    if (creator.bodyPhotoKey && creator.bodyPhotoKey !== key) await deleteBlobs([creator.bodyPhotoKey]);
+  } catch (err) {
+    console.error(JSON.stringify({ event: "consent.body_photo_failed", creatorId: creator.id, error: String(err) }));
+  }
 }
 
 /**
@@ -242,16 +322,59 @@ async function takeAvatarQuota(creatorId: string): Promise<boolean> {
   }
 }
 
-/** Chave da foto tirada do vídeo de consentimento: a revogação apaga a mesma chave. */
-function consentPhotoKey(creator: Pick<Creator, "id" | "handle">): string {
+/** O rosto realista novo na Anam: o avatar, a voz e as cópias no R2 do retrato e do vídeo parado. */
+interface RealisticFace {
+  avatarId: string;
+  voiceId: string | null;
+  portraitUrl: string | null;
+  idleUrl: string | null;
+}
+
+/**
+ * Cria o avatar na Anam a partir da foto. Uma foto PNG de 1152×1152 vai no
+ * modo "preserve" (a Anam usa os pixels como estão); se a Anam recusar, tenta
+ * de novo no "auto", em que ela recorta e ajusta a foto.
+ */
+async function makeRealisticFace(creator: Creator, frame: Blob): Promise<RealisticFace> {
   const slug = creator.handle.replace(/^@/, "").toLowerCase();
-  return `avatars/${slug}-${creator.id}-foto.jpg`;
+  const preserve = fitsPreserve(frame.type, new Uint8Array(await frame.arrayBuffer()));
+  let avatar;
+  try {
+    avatar = await createAvatarFromPhoto({
+      displayName: creator.name,
+      photo: frame,
+      imageProcessing: preserve ? "preserve" : "auto",
+    });
+  } catch (err) {
+    if (!preserve || !(err instanceof AnamError) || !err.status || err.status >= 500 || err.status === 429) throw err;
+    console.error(JSON.stringify({ event: "consent.preserve_refused", creatorId: creator.id, error: String(err) }));
+    avatar = await createAvatarFromPhoto({ displayName: creator.name, photo: frame, imageProcessing: "auto" });
+  }
+  const voiceId = await defaultVoice(creator.liveAvatar?.gender ?? "F");
+  const image = avatar.portraitImageUrl ?? avatar.imageUrl;
+  const [portraitUrl, idleUrl] = await Promise.all([
+    image ? copyToBlob(`avatars/${slug}-${avatar.id}.jpg`, image) : null,
+    avatar.idleVideoUrl ? copyToBlob(`avatars/${slug}-${avatar.id}-idle.mp4`, avatar.idleVideoUrl) : null,
+  ]);
+  return { avatarId: avatar.id, voiceId, portraitUrl, idleUrl };
+}
+
+async function savePhoto(creator: Creator, frame: Blob): Promise<string | null> {
+  const slug = creator.handle.replace(/^@/, "").toLowerCase();
+  const png = frame.type === "image/png";
+  const key = await putBlob(`avatars/${slug}-${creator.id}-foto-${newId()}.${png ? "png" : "jpg"}`, frame, frame.type);
+  return key ? publicUrl(key) : null;
+}
+
+/** A mensagem quando a Anam não fez o rosto. */
+function faceFailedNotice(err: unknown, fallback: string): string {
+  return err instanceof AnamError && err.status && err.status < 500
+    ? `A foto do vídeo não serviu para o rosto realista. ${fallback}`
+    : `O rosto realista não ficou pronto agora. ${fallback}`;
 }
 
 async function activateAvatar(creator: Creator, frame: Blob, paid: boolean): Promise<string | undefined> {
-  const slug = creator.handle.replace(/^@/, "").toLowerCase();
-  const photoKey = await putBlob(consentPhotoKey(creator), frame, "image/jpeg");
-  const photoUrl = photoKey ? publicUrl(photoKey) : null;
+  const photoUrl = await savePhoto(creator, frame);
   const gender = creator.liveAvatar?.gender ?? "F";
   const patch: Partial<Creator> = {
     consentStatus: "accepted",
@@ -269,26 +392,17 @@ async function activateAvatar(creator: Creator, frame: Blob, paid: boolean): Pro
       "foto com voz e ainda não grava vídeos.";
   } else if (anamConfigured()) {
     try {
-      const avatar = await createAvatarFromPhoto({ displayName: creator.name, photo: frame });
-      const voice = await defaultVoice(gender);
-      const image = avatar.portraitImageUrl ?? avatar.imageUrl;
-      const [portrait, idle] = await Promise.all([
-        image ? copyToBlob(`avatars/${slug}-${avatar.id}.jpg`, image) : null,
-        avatar.idleVideoUrl ? copyToBlob(`avatars/${slug}-${avatar.id}-idle.mp4`, avatar.idleVideoUrl) : null,
-      ]);
+      const face = await makeRealisticFace(creator, frame);
       Object.assign(patch, {
-        anamAvatarId: avatar.id,
-        anamVoiceId: voice,
-        imageUrl: portrait ?? patch.imageUrl,
-        previewVideoUrl: idle,
+        anamAvatarId: face.avatarId,
+        anamVoiceId: face.voiceId,
+        imageUrl: face.portraitUrl ?? patch.imageUrl,
+        previewVideoUrl: face.idleUrl,
         liveAvatar: { ...creator.liveAvatar, gender },
       });
     } catch (err) {
       console.error(JSON.stringify({ event: "consent.avatar_failed", creatorId: creator.id, error: String(err) }));
-      notice =
-        err instanceof AnamError && err.status && err.status < 500
-          ? "O consentimento valeu, mas a foto do vídeo não serviu para o rosto realista. O avatar usa a foto com voz."
-          : "O consentimento valeu. O rosto realista não ficou pronto agora; o avatar usa a foto com voz.";
+      notice = `O consentimento valeu. ${faceFailedNotice(err, "O avatar usa a foto com voz.")}`;
     }
   }
 
@@ -296,104 +410,176 @@ async function activateAvatar(creator: Creator, frame: Blob, paid: boolean): Pro
   return notice;
 }
 
-const REVOKED_ORDER_REASON = "O criador revogou a licença do avatar.";
-
-/** A revogação já apagou tudo o que o criador e as tentativas de consentimento guardavam. */
-function revokeCleanedUp(creator: Creator, attempts: CreatorConsent[]): boolean {
-  return (
-    creator.consentStatus === "revoked" &&
-    !creator.anamAvatarId &&
-    !creator.previewVideoUrl &&
-    creator.imageUrl === PLACEHOLDER_PORTRAIT &&
-    attempts.every((a) => !a.videoKey && !a.frameKey)
-  );
-}
-
-/** Roda um passo da limpeza; uma falha vai para o log e não para os outros passos. */
-async function cleanupStep(event: string, creatorId: string, fn: () => Promise<unknown>): Promise<void> {
-  try {
-    await fn();
-  } catch (err) {
-    console.error(JSON.stringify({ event, creatorId, error: String(err) }));
+/**
+ * Rosto novo para um avatar já licenciado. O consentimento é renovado; o rosto
+ * só troca quando a Anam faz o novo, e então o antigo é apagado (Anam e R2).
+ * Se não der, o avatar segue com o rosto antigo.
+ */
+async function replaceFace(creator: Creator, frame: Blob, paid: boolean): Promise<string | undefined> {
+  const renewed = { consentAt: new Date().toISOString(), consentVersion: CONSENT_VERSION };
+  const keep = "O avatar segue com o rosto de antes.";
+  if (!anamConfigured() || !paid) {
+    await db.update(creators).set(renewed).where(eq(creators.id, creator.id));
+    return anamConfigured()
+      ? `O limite de rostos novos de hoje acabou. ${keep} Tente de novo amanhã.`
+      : `O rosto realista não está configurado neste site. ${keep}`;
   }
+  let face: RealisticFace;
+  try {
+    face = await makeRealisticFace(creator, frame);
+  } catch (err) {
+    console.error(JSON.stringify({ event: "consent.new_face_failed", creatorId: creator.id, error: String(err) }));
+    await db.update(creators).set(renewed).where(eq(creators.id, creator.id));
+    return faceFailedNotice(err, keep);
+  }
+  await db
+    .update(creators)
+    .set({
+      ...renewed,
+      anamAvatarId: face.avatarId,
+      anamVoiceId: face.voiceId,
+      imageUrl: face.portraitUrl ?? creator.imageUrl,
+      previewVideoUrl: face.idleUrl,
+    })
+    .where(eq(creators.id, creator.id));
+  // O rosto antigo sai da Anam e do R2 (as fotos que vieram dele).
+  if (creator.anamAvatarId && creator.anamAvatarId !== face.avatarId) {
+    await deleteAvatar(creator.anamAvatarId).catch((err) =>
+      console.error(
+        JSON.stringify({ event: "consent.old_face_delete_failed", creatorId: creator.id, avatarId: creator.anamAvatarId, error: String(err) }),
+      ),
+    );
+  }
+  await deleteBlobs([
+    face.portraitUrl && creator.imageUrl !== face.portraitUrl ? keyFromPublicUrl(creator.imageUrl) : null,
+    face.idleUrl ? keyFromPublicUrl(creator.previewVideoUrl) : null,
+  ]);
+  return "Rosto novo pronto: o avatar já aparece com ele na vitrine e na live.";
 }
 
 /**
  * Revoga a licença de vez (diferente de pausar): apaga o rosto na Anam, a foto,
  * o vídeo parado e os vídeos de consentimento no R2, e recusa os pedidos que
- * esperavam aprovação ou gravação. Fica só o registro de que houve consentimento
- * e revogação, com as datas (LGPD art. 8, § 5º, e art. 11). Os vídeos já
+ * esperavam aprovação. Fica só o registro de que houve consentimento e
+ * revogação, com as datas (LGPD art. 8, § 5º, e art. 11). Os vídeos já
  * entregues aos vendedores não são apagados.
- *
- * Primeiro desliga a licença e recusa os pedidos numa escrita só: se algo falhar
- * depois, o avatar já não grava nem vende. Depois apaga o rosto, e só então
- * limpa os campos. Chamar de novo num avatar revogado termina a limpeza que
- * ficou pela metade; com tudo limpo, não faz nada.
  */
 export async function revokeConsent(creatorId: string): Promise<void> {
-  const [found] = await db.select().from(creators).where(eq(creators.id, creatorId));
-  if (!found) throw new ConsentError("Criador não encontrado.");
-  if (found.demo) throw new ConsentError("Este é um avatar de demonstração: a licença dele não pode ser revogada.");
-  const attempts = await db.select().from(creatorConsents).where(eq(creatorConsents.creatorId, creatorId));
-  if (revokeCleanedUp(found, attempts)) return;
+  const [creator] = await db.select().from(creators).where(eq(creators.id, creatorId));
+  if (!creator) throw new ConsentError("Criador não encontrado.");
+  if (creator.demo) throw new ConsentError("Este é um avatar de demonstração: a licença dele não pode ser revogada.");
+  if (creator.consentStatus === "revoked") return;
 
-  // 1. Licença desligada (compare-and-set no status lido) e pedidos recusados, na mesma transação.
-  // Os pedidos só mudam se o avatar ficou mesmo revogado.
-  const revoked = sql`exists (select 1 from ${creators} where ${creators.id} = ${creatorId} and ${creators.consentStatus} = 'revoked')`;
-  const [switched] = await db.batch([
-    db
-      .update(creators)
-      .set({ consentStatus: "revoked", licenseActive: false })
-      .where(and(eq(creators.id, creatorId), eq(creators.consentStatus, found.consentStatus)))
-      .returning({ id: creators.id }),
-    db
-      .update(orders)
-      .set({ status: "rejected", statusReason: REVOKED_ORDER_REASON, recordingStartedAt: null, recordingTokenHash: null })
-      .where(and(eq(orders.creatorId, creatorId), inArray(orders.status, ["awaiting_creator", "generating"]), revoked)),
-  ]);
-  let creator = found;
-  if (switched.length === 0) {
-    // Outra escrita mudou o status entre a leitura e a revogação: só segue se ela também revogou.
-    const [fresh] = await db.select().from(creators).where(eq(creators.id, creatorId));
-    if (fresh?.consentStatus !== "revoked") throw new ConsentError("O avatar mudou agora. Tente de novo.");
-    creator = fresh;
+  if (creator.anamAvatarId) {
+    try {
+      await deleteAvatar(creator.anamAvatarId);
+    } catch (err) {
+      // O resto da revogação segue; o id fica no log para apagar à mão.
+      console.error(
+        JSON.stringify({ event: "consent.anam_delete_failed", creatorId, avatarId: creator.anamAvatarId, error: String(err) }),
+      );
+    }
   }
 
-  // 2. Apaga o rosto. O id da Anam fica no log para apagar à mão.
-  const avatarId = creator.anamAvatarId;
-  if (avatarId) await cleanupStep("consent.anam_delete_failed", creatorId, () => deleteAvatar(avatarId));
-  await cleanupStep("consent.blobs_delete_failed", creatorId, () =>
-    deleteBlobs([
-      keyFromPublicUrl(creator.imageUrl),
-      keyFromPublicUrl(creator.previewVideoUrl),
-      // A foto do quadro do consentimento fica no R2 mesmo depois de o retrato da Anam tomar o lugar dela.
-      consentPhotoKey(creator),
-      ...attempts.flatMap((a) => [a.videoKey, a.frameKey]),
-    ]),
-  );
+  // As gravações do criador mostram o rosto e têm a voz dele: saem do R2 e do banco.
+  const recs = await db
+    .select({ id: recordings.id, key: recordings.videoKey })
+    .from(recordings)
+    .where(eq(recordings.creatorId, creatorId));
+  if (recs.length > 0) {
+    await deleteBlobs(recs.map((r) => r.key));
+    await db.delete(recordings).where(eq(recordings.creatorId, creatorId));
+  }
 
-  // 3. Limpa os campos. Uma nova tentativa (revoked com campos ainda cheios) refaz os passos 2 e 3.
-  const now = new Date().toISOString();
-  await db.batch([
-    db
-      .update(creatorConsents)
-      .set({ videoKey: null, frameKey: null, revokedAt: sql`coalesce(${creatorConsents.revokedAt}, ${now})` })
-      .where(eq(creatorConsents.creatorId, creatorId)),
-    db
-      .update(creatorConsents)
-      .set({ status: "rejected", statusReason: "Licença revogada." })
-      .where(
-        and(eq(creatorConsents.creatorId, creatorId), inArray(creatorConsents.status, ["waiting", "checking", "review"])),
-      ),
-    db
-      .update(creators)
-      .set({
-        anamAvatarId: null,
-        anamVoiceId: null,
-        imageUrl: PLACEHOLDER_PORTRAIT,
-        previewVideoUrl: null,
-        liveAvatar: { ...creator.liveAvatar, gender: creator.liveAvatar?.gender ?? "F" },
-      })
-      .where(and(eq(creators.id, creatorId), eq(creators.consentStatus, "revoked"))),
+  const attempts = await db.select().from(creatorConsents).where(eq(creatorConsents.creatorId, creatorId));
+  await deleteBlobs([
+    keyFromPublicUrl(creator.imageUrl),
+    keyFromPublicUrl(creator.previewVideoUrl),
+    creator.bodyPhotoKey,
+    keyFromPublicUrl(creator.lookPreviewUrl),
+    ...attempts.flatMap((a) => [a.videoKey, a.frameKey]),
   ]);
+
+  const now = new Date().toISOString();
+  await db
+    .update(creatorConsents)
+    .set({ videoKey: null, frameKey: null, revokedAt: now })
+    .where(eq(creatorConsents.creatorId, creatorId));
+  await db
+    .update(creatorConsents)
+    .set({ status: "rejected", statusReason: "Licença revogada." })
+    .where(and(eq(creatorConsents.creatorId, creatorId), inArray(creatorConsents.status, ["waiting", "checking", "review"])));
+  await db
+    .update(creators)
+    .set({
+      consentStatus: "revoked",
+      licenseActive: false,
+      anamAvatarId: null,
+      anamVoiceId: null,
+      imageUrl: PLACEHOLDER_PORTRAIT,
+      previewVideoUrl: null,
+      bodyPhotoKey: null,
+      lookJobId: null,
+      lookPreviewUrl: null,
+      liveAvatar: { ...creator.liveAvatar, gender: creator.liveAvatar?.gender ?? "F" },
+    })
+    .where(eq(creators.id, creatorId));
+  await db
+    .update(orders)
+    .set({ status: "rejected", statusReason: "O criador revogou a licença do avatar." })
+    .where(and(eq(orders.creatorId, creatorId), eq(orders.status, "awaiting_creator")));
+  // Cenas com o produto na mão (corpo inteiro) de pedidos não entregues: têm o rosto e saem do R2.
+  const scenes = await db
+    .select({ id: orders.id, url: orders.sceneImageUrl })
+    .from(orders)
+    .where(and(eq(orders.creatorId, creatorId), isNotNull(orders.sceneImageUrl), ne(orders.status, "ready")));
+  if (scenes.length > 0) {
+    await deleteBlobs(scenes.map((o) => keyFromPublicUrl(o.url)));
+    await db
+      .update(orders)
+      .set({ sceneImageUrl: null, sceneJobId: null })
+      .where(inArray(orders.id, scenes.map((o) => o.id)));
+  }
+  // Vídeos próprios ainda não entregues: o vídeo e a amostra de voz que o criador mandou saem do R2.
+  const sources = await db
+    .select({ id: orders.id, video: orders.sourceVideoKey, audio: orders.sourceAudioKey })
+    .from(orders)
+    .where(and(eq(orders.creatorId, creatorId), ne(orders.status, "ready"), isNotNull(orders.sourceVideoKey)));
+  if (sources.length > 0) {
+    await deleteBlobs(sources.flatMap((o) => [o.video, o.audio]));
+    await db
+      .update(orders)
+      .set({ sourceVideoKey: null, sourceAudioKey: null })
+      .where(inArray(orders.id, sources.map((o) => o.id)));
+  }
+  // Vídeos que a Anam renderizava com este rosto: o arquivo sem selo sai do R2 e da Anam.
+  const renders = await db
+    .select({ id: orders.id, job: orders.renderJobId, key: orders.renderSourceKey })
+    .from(orders)
+    .where(and(eq(orders.creatorId, creatorId), eq(orders.status, "generating"), isNotNull(orders.renderJobId)));
+  if (renders.length > 0) {
+    await deleteBlobs(renders.map((r) => r.key));
+    // Só os da Anam: os do OmniHuman (prefixo "fal:") somem sozinhos da fal em 1 dia.
+    await Promise.all(
+      renders.map((r) => (r.job && !r.job.startsWith("fal:") ? deleteAvatarVideo(r.job).catch(() => undefined) : undefined)),
+    );
+    await db
+      .update(orders)
+      .set({ status: "failed", statusReason: "O criador revogou a licença do avatar.", renderSourceKey: null })
+      .where(inArray(orders.id, renders.map((r) => r.id)));
+  }
+  // Lives liberadas com minutos sobrando não vão mais ao ar: a parte não usada é devolvida.
+  await db
+    .update(orders)
+    .set({
+      statusReason: "O criador revogou a licença do avatar. Vamos devolver o valor dos minutos que sobraram.",
+    })
+    .where(
+      and(
+        eq(orders.creatorId, creatorId),
+        eq(orders.kind, "live"),
+        eq(orders.status, "ready"),
+        sql`${orders.billedMinutes} * 60 > ${orders.liveUsedSeconds}`,
+      ),
+    );
 }

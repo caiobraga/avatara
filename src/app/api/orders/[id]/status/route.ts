@@ -1,4 +1,4 @@
-import { getOrderStatus, syncOrder } from "@/lib/market";
+import { getOrderStep, syncOrder } from "@/lib/market";
 
 /**
  * A página do pedido consulta aqui. As APIs externas (Pix e vídeo) são
@@ -9,8 +9,8 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/orders/[id]
   await syncOrder(id).catch((err) =>
     console.error(JSON.stringify({ event: "order.sync_failed", orderId: id, error: String(err) })),
   );
-  const status = await getOrderStatus(id);
+  const now = await getOrderStep(id);
   const headers = { "Cache-Control": "no-store" };
-  if (!status) return Response.json({ error: "not_found" }, { status: 404, headers });
-  return Response.json({ status }, { headers });
+  if (!now) return Response.json({ error: "not_found" }, { status: 404, headers });
+  return Response.json(now, { headers });
 }

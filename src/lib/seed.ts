@@ -84,6 +84,8 @@ export async function seedDemoData(): Promise<void> {
       anamAvatarId: anam ? avatarId : null,
       anamVoiceId: realtime ? voiceId : null,
       priceCents: p.priceCents,
+      // Licença por minuto: o antigo preço por vídeo dividido por 30, em dezenas de centavos (R$ 4,30 a R$ 6,60).
+      licenseMinuteCents: Math.round(p.priceCents / 300) * 10,
       blockedCategories: p.blocked,
       demo: true,
     };

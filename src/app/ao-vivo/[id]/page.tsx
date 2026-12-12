@@ -1,33 +1,43 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
+import { ButtonLink, PageHeader, PageShell } from "@/components/kit";
 import { LiveRoom } from "@/components/live/LiveRoom";
 import { DEFAULT_LOOK } from "@/lib/looks";
 import { getCreator, hasLiveVideo, listProducts } from "@/lib/market";
 import { firstName } from "@/lib/names";
+import { quote } from "@/lib/pricing";
 import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script-schema";
-import { asSentence, creatorMetadata } from "@/lib/site";
+import { SITE_NAME } from "@/lib/site";
+import { withSentence } from "@/lib/structured-data";
 
 /** Os metadados e a página leem o mesmo criador: uma consulta só por requisição. */
 const loadCreator = cache(getCreator);
 
 export async function generateMetadata({ params }: PageProps<"/ao-vivo/[id]">): Promise<Metadata> {
-  const c = await loadCreator((await params).id);
-  return c?.licenseActive
-    ? creatorMetadata(c, `/ao-vivo/${c.id}`, `Ao vivo com ${c.name}`)
-    : { title: "Sala ao vivo", robots: { index: false } };
+  const { id } = await params;
+  const c = await loadCreator(id);
+  // Sem criador, ou com a licença pausada ou revogada, a página é um 404: fora dos buscadores.
+  if (!c?.licenseActive) return { title: "Sala ao vivo", robots: { index: false } };
+  return {
+    title: `Ao vivo com ${c.name}`,
+    description: withSentence(
+      c.bio,
+      `Sala ao vivo no ${SITE_NAME}: converse em português, por texto ou voz, com o avatar de IA de ${c.name} e veja os produtos da sala.`,
+    ),
+    alternates: { canonical: `/ao-vivo/${encodeURIComponent(id)}` },
+  };
 }
 
 export default function LivePage({ params }: PageProps<"/ao-vivo/[id]">) {
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-10">
-      <Suspense fallback={<div className="mx-auto aspect-[9/16] max-w-[440px] animate-pulse rounded-[32px] bg-stone-200/60" />}>
+    <PageShell>
+      <Suspense fallback={<div className="mx-auto aspect-[9/16] max-h-[70svh] w-full max-w-[440px] animate-pulse rounded-[32px] bg-black/5" />}>
         <Room params={params} />
       </Suspense>
-    </main>
+    </PageShell>
   );
 }
 
@@ -39,41 +49,26 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
   const [products, money] = await Promise.all([listProducts(creator.id), moneyFormatter()]);
   const live = creator.liveAvatar;
   const first = firstName(creator.name);
-  const realtime = hasLiveVideo(creator);
-  const showcase =
-    products.length === 0 ? "" : products.length === 1 ? ", e mostra o produto da sala" : `, e mostra os ${products.length} produtos da sala`;
-  const about = [
-    `${creator.name} (${creator.handle}) é um avatar de IA${creator.demo ? " de uma persona de demonstração" : ""}.`,
-    asSentence(creator.bio),
-    `Na sala, você conversa com ${first} em português, por texto ou, se o navegador permitir, pelo microfone. ${first} responde ${
-      realtime ? "com rosto e voz em tempo real" : "com a voz do aparelho e legenda"
-    }${showcase}.`,
-    "Todo o conteúdo é gerado por IA e identificado como publicidade (#publi).",
-  ]
-    .filter(Boolean)
-    .join(" ");
 
-  // A descrição da sala sai no HTML do servidor: quem não clica em "Entrar na sala" (buscadores,
-  // leitores de tela, IAs) sabe quem é o avatar, como conversar e o que está à venda.
   return (
-    <article className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="max-w-2xl">
-          <Link href="/" className="text-sm text-muted hover:text-foreground">
-            ← Vitrine
-          </Link>
-          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+    <div className="space-y-6">
+      <PageHeader
+        back={{ href: "/#vitrine", label: "Vitrine" }}
+        eyebrow="Sala ao vivo · avatar de IA"
+        title={
+          <>
             Ao vivo com <span className="text-brand">{first}</span>
-          </h1>
-          <p className="mt-2 text-sm text-muted">{about}</p>
-        </div>
-        <Link
-          href={`/avatares/${creator.id}`}
-          className="rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white"
-        >
-          Contratar {first} · {money.fmt(creator.priceCents)}/vídeo
-        </Link>
-      </div>
+          </>
+        }
+        actions={
+          <ButtonLink href={`/avatares/${creator.id}`} variant="primary">
+            Contratar {first}
+            <span className="font-normal text-white/70 tabular-nums">
+              {money.fmt(quote({ minutes: 1, licenseMinuteCents: creator.licenseMinuteCents, selfUse: false }).amountCents)}/min
+            </span>
+          </ButtonLink>
+        }
+      />
       <LiveRoom
         creator={{
           id: creator.id,
@@ -88,7 +83,7 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
           backdrop: (live?.look ?? DEFAULT_LOOK).backdrop,
           pitch: live?.pitch ?? 1,
           rate: live?.rate ?? 1,
-          realtime,
+          realtime: hasLiveVideo(creator),
         }}
         products={products.map((p) => ({
           id: p.id,
@@ -99,6 +94,6 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
           url: p.url,
         }))}
       />
-    </article>
+    </div>
   );
 }

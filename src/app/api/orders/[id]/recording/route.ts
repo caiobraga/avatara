@@ -2,14 +2,14 @@ import { canManageCreator } from "@/app/criador/access";
 import { callerKey, rejectCrossSite, withinBurstLimit } from "@/lib/guard";
 import { getOrder } from "@/lib/market";
 import { RECORDING_MAX_BYTES, RecordingError, releaseRecording, saveRecording, startRecording } from "@/lib/recording";
-import { myOrderIds } from "@/lib/visitor";
+import { canManageOrder } from "@/lib/company";
 
 /**
  * Gravação do vídeo do pedido pelo avatar da Anam (lib/recording.ts):
  * - POST abre a gravação e devolve o token da sessão, o token do envio e o roteiro;
  * - PUT recebe o vídeo (multipart: `video` e `thumbnail`), com o token no cabeçalho;
  * - DELETE desiste da gravação, para outra tentativa começar logo.
- * Só abre a gravação quem fez o pedido neste navegador ou quem cadastrou o avatar.
+ * Só abre a gravação quem fez o pedido (este navegador ou a empresa dona dele) ou quem cadastrou o avatar.
  */
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -21,14 +21,15 @@ function fail(err: unknown, event: string, orderId: string): Response {
 }
 
 /**
- * Quem pode gravar: o navegador que fez o pedido (cookie assinado) ou o que
- * cadastrou o avatar. canManageCreator abre os avatares de demonstração para
+ * Quem pode gravar: quem fez o pedido (canManageOrder: este navegador ou a
+ * empresa dona dele) ou o navegador que cadastrou o avatar. canManageCreator abre os avatares de demonstração para
  * todos, então num demo só quem fez o pedido grava.
  */
 async function mayRecord(orderId: string): Promise<boolean> {
-  if ((await myOrderIds()).includes(orderId)) return true;
   const order = await getOrder(orderId);
-  return Boolean(order && !order.creator.demo && (await canManageCreator(order.creator)));
+  if (!order) return false;
+  if (await canManageOrder(order)) return true;
+  return !order.creator.demo && (await canManageCreator(order.creator));
 }
 
 function sameOrigin(request: Request): boolean {

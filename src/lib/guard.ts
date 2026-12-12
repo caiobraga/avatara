@@ -14,7 +14,19 @@ import { intEnv } from "./env";
 
 export class QuotaError extends Error {}
 
-export type QuotaKind = "script" | "video" | "chat" | "live" | "avatar";
+export type QuotaKind =
+  | "script"
+  | "video"
+  | "chat"
+  | "live"
+  | "avatar"
+  | "paidLive"
+  | "paidLiveChat"
+  | "liveOrder"
+  | "fullBody"
+  | "fullBodyScene"
+  | "look"
+  | "login";
 
 export const LIMITS: Record<QuotaKind, { global: number; perIp: number }> = {
   script: { global: intEnv("SCRIPT_DAILY_LIMIT", 100), perIp: intEnv("SCRIPT_PER_IP_DAILY", 8) },
@@ -26,6 +38,22 @@ export const LIMITS: Record<QuotaKind, { global: number; perIp: number }> = {
   live: { global: intEnv("LIVE_DAILY_LIMIT", 150), perIp: intEnv("LIVE_PER_IP_DAILY", 20) },
   // Avatares novos a partir da foto do criador (cada um é pago na Anam).
   avatar: { global: intEnv("AVATAR_DAILY_LIMIT", 20), perIp: intEnv("AVATAR_PER_IP_DAILY", 2) },
+  // Live paga por minuto (lib/live.ts): aberturas de sessão. Os minutos já são pagos (e
+  // reservados a cada abertura); o teto protege o plano da Anam de um abuso.
+  paidLive: { global: intEnv("PAID_LIVE_DAILY_LIMIT", 1000), perIp: intEnv("PAID_LIVE_PER_IP_DAILY", 200) },
+  // Perguntas de uma live paga no ar (cada uma é um turno do Claude). Separadas das
+  // aberturas: um chat agitado não impede a live de voltar ao ar.
+  paidLiveChat: { global: intEnv("PAID_LIVE_CHAT_DAILY_LIMIT", 3000), perIp: intEnv("PAID_LIVE_CHAT_PER_IP_DAILY", 600) },
+  // Pedidos de live novos: cada um cria uma cobrança Pix.
+  liveOrder: { global: intEnv("LIVE_ORDER_DAILY_LIMIT", 200), perIp: intEnv("LIVE_ORDER_PER_IP_DAILY", 10) },
+  // Vídeos de corpo inteiro (OmniHuman ou Kling na fal, US$ 0,16 ou 0,056 por segundo): já pagos, mas caros.
+  fullBody: { global: intEnv("FULL_BODY_DAILY_LIMIT", 20), perIp: intEnv("FULL_BODY_PER_IP_DAILY", 5) },
+  // Cenas com o produto na mão (edição de imagem na fal): uma por Pix, mais as que o criador pede de novo.
+  fullBodyScene: { global: intEnv("FULL_BODY_SCENE_DAILY_LIMIT", 100), perIp: intEnv("FULL_BODY_SCENE_PER_IP_DAILY", 10) },
+  // Prévias de visual novo do avatar (edição de imagem na fal, lib/look.ts).
+  look: { global: intEnv("LOOK_DAILY_LIMIT", 60), perIp: intEnv("LOOK_PER_IP_DAILY", 8) },
+  // Tentativas de entrar ou criar conta (lib/auth.ts): freia quem tenta adivinhar senhas.
+  login: { global: intEnv("LOGIN_DAILY_LIMIT", 5000), perIp: intEnv("LOGIN_PER_IP_DAILY", 40) },
 };
 
 const MESSAGES: Record<QuotaKind, string> = {
@@ -34,6 +62,13 @@ const MESSAGES: Record<QuotaKind, string> = {
   chat: "Os avatares já conversaram muito hoje nesta demo. Volte amanhã!",
   live: "Limite de lives em vídeo de hoje atingido. A conversa segue com voz e legenda.",
   avatar: "Limite de avatares novos de hoje atingido nesta demo. Volte amanhã!",
+  paidLive: "Limite de lives pagas de hoje atingido. Os minutos que sobraram continuam no seu pedido.",
+  paidLiveChat: "Limite de perguntas das lives de hoje atingido. Os minutos que sobraram continuam no seu pedido.",
+  liveOrder: "Limite de pedidos de live de hoje atingido nesta demo. Volte amanhã!",
+  fullBody: "Limite de vídeos de corpo inteiro de hoje atingido. O pedido segue pago e aprovado: tente amanhã.",
+  fullBodyScene: "Limite de cenas com o produto de hoje atingido. Tente de novo amanhã.",
+  look: "Limite de prévias de visual de hoje atingido. Tente de novo amanhã.",
+  login: "Muitas tentativas de entrar hoje. Tente de novo amanhã.",
 };
 
 /**
@@ -47,6 +82,13 @@ const PER_IP_MESSAGES: Record<QuotaKind, string> = {
   chat: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
   live: `${PER_IP_NOTE} A conversa segue com voz e legenda.`,
   avatar: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
+  paidLive: "Limite desta rede atingido hoje. Os minutos que sobraram continuam no seu pedido.",
+  paidLiveChat: "Limite de perguntas desta rede atingido hoje. Os minutos que sobraram continuam no seu pedido.",
+  liveOrder: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
+  fullBody: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
+  fullBodyScene: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
+  look: `${PER_IP_NOTE} Tente de outra conexão ou volte amanhã.`,
+  login: "Muitas tentativas de entrar desta rede hoje. Tente de novo amanhã.",
 };
 
 /** IPv6 conta pelo prefixo /64 (uma conexão inteira); IPv4 fica como está. */

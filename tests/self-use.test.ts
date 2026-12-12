@@ -37,6 +37,7 @@ const input = {
   productUrl: null,
   productPriceCents: null,
   productDetails: "Um sérum leve para o dia a dia.",
+  provider: "anam" as const,
 };
 
 afterEach(() => vi.clearAllMocks());

@@ -9,12 +9,16 @@ import {
 } from "@/lib/chat";
 import { claudeConfigured } from "@/lib/claude";
 import { callerKey, QuotaError, rejectCrossSite, takeQuota, withinBurstLimit } from "@/lib/guard";
-import { getCreator, listProducts } from "@/lib/market";
+import { liveOnAir } from "@/lib/live";
+import { canRunLive } from "@/lib/live-access";
+import { getCreator, getOrder, listProducts, liveShowcase } from "@/lib/market";
 
 const Body = z.object({
   creatorId: z.string().min(1).max(60),
   conversationId: z.string().max(60).nullable().optional(),
   message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
+  /** Live paga: a pergunta é da live desse pedido (produtos e teto da live). A chave vem em `x-live-key`. */
+  liveOrderId: z.string().max(60).optional(),
 });
 
 /** O turno termina dentro do waitUntil (até 30 s), mesmo se o visitante sair. */
@@ -29,7 +33,18 @@ export async function POST(request: Request) {
   if (blocked) return blocked;
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Mensagem inválida." }, { status: 400 });
-  const { creatorId, conversationId, message } = parsed.data;
+  const { creatorId, conversationId, message, liveOrderId } = parsed.data;
+
+  // Live paga: só quem pôs a live no ar pergunta por ela, e só com uma sessão aberta.
+  const liveOrder = liveOrderId ? await getOrder(liveOrderId) : null;
+  if (liveOrderId) {
+    const mine =
+      liveOrder?.kind === "live" &&
+      liveOrder.creatorId === creatorId &&
+      (await canRunLive(liveOrder, request.headers.get("x-live-key")));
+    if (!mine) return Response.json({ error: "Live não encontrada." }, { status: 404 });
+    if (!liveOnAir(liveOrder)) return Response.json({ error: "Ponha o avatar no ar primeiro." }, { status: 409 });
+  }
 
   const creator = await getCreator(creatorId);
   if (!creator || !creator.licenseActive) {
@@ -51,13 +66,14 @@ export async function POST(request: Request) {
     );
   }
   try {
-    await takeQuota("chat", visitor);
+    // A live paga tem teto próprio: uma live de 2 h passa das perguntas diárias de um visitante.
+    await takeQuota(liveOrder ? "paidLiveChat" : "chat", visitor);
   } catch (err) {
     if (err instanceof QuotaError) return Response.json({ error: err.message }, { status: 429 });
     throw err;
   }
   const [products, conv] = await Promise.all([
-    listProducts(creator.id),
+    liveOrder ? liveShowcase(liveOrder) : listProducts(creator.id),
     getOrCreateConversation(creator.id, visitor, conversationId ?? null),
   ]);
 

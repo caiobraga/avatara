@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import QRCode from "qrcode";
 import { ConsentRecorder } from "@/components/ConsentRecorder";
-import { Card } from "@/components/ui";
+import { ButtonLink, EmptyState, hintClass, PageHeader, PageShell, Panel } from "@/components/kit";
 import { consentPath, getConsentLink } from "@/lib/consent";
 import { CONSENT_MAX_SECONDS, CONSENT_MIN_SECONDS, consentStatement, freeTalk } from "@/lib/consent-check";
 import { appUrl } from "@/lib/market";
@@ -16,18 +15,18 @@ import { appUrl } from "@/lib/market";
 
 // O token está na URL: nada de mandá-lo para outro site nem para buscadores.
 export const metadata: Metadata = {
-  title: "Vídeo de consentimento",
+  title: "Vídeo de consentimento · Avatara",
   referrer: "no-referrer",
   robots: { index: false, follow: false },
 };
 
 export default function ConsentPage({ params }: PageProps<"/criador/consentimento/[token]">) {
   return (
-    <main className="mx-auto w-full max-w-4xl space-y-4 px-4 py-8">
-      <Suspense fallback={<div className="h-[600px] animate-pulse rounded-3xl bg-stone-200/60" />}>
+    <PageShell>
+      <Suspense fallback={<div className="h-[600px] animate-pulse rounded-[28px] bg-black/5" />}>
         <Consent params={params} />
       </Suspense>
-    </main>
+    </PageShell>
   );
 }
 
@@ -43,16 +42,18 @@ async function Consent({ params }: { params: PageProps<"/criador/consentimento/[
       used: "Este link já foi usado.",
     }[link.state];
     return (
-      <Card className="space-y-3 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">{message}</h1>
-        <p className="text-stone-600">Peça um link novo no painel do criador.</p>
-        <Link
-          href={link.creator ? `/criador?id=${link.creator.id}` : "/criador"}
-          className="inline-block rounded-full bg-ink px-5 py-2.5 text-white"
-        >
-          Ir para o painel
-        </Link>
-      </Card>
+      <Panel>
+        <h1 className="sr-only">{message}</h1>
+        <EmptyState
+          title={message}
+          description="Peça um link novo em Meu avatar, na área do criador."
+          action={
+            <ButtonLink href={link.creator ? `/criador/avatar?id=${link.creator.id}` : "/criador"} variant="primary">
+              Ir para Meu avatar
+            </ButtonLink>
+          }
+        />
+      </Panel>
     );
   }
 
@@ -67,17 +68,23 @@ async function Consent({ params }: { params: PageProps<"/criador/consentimento/[
 
   return (
     <>
-      <div>
-        <p className="text-sm text-stone-500">Licença do avatar de {creator.name} · passo 2 de 2</p>
-        <h1 className="text-3xl font-semibold tracking-tight">Grave o vídeo do seu avatar</h1>
-        <p className="mt-1 max-w-2xl text-stone-600">
-          Só você pode licenciar o seu rosto. Olhando para a câmera, leia a frase de autorização e depois o texto
-          abaixo, do seu jeito, entre {CONSENT_MIN_SECONDS} e {CONSENT_MAX_SECONDS} segundos. Com esse vídeo nós fazemos
-          o seu avatar ao vivo e o seu avatar dos vídeos, com o seu rosto. A voz é uma voz padrão em português, não a sua.
-        </p>
-      </div>
-      <div className="grid gap-4 md:grid-cols-[1fr_240px]">
-        <Card>
+      <PageHeader
+        eyebrow={
+          consent.purpose === "new_face"
+            ? `Rosto novo do avatar de ${creator.name}`
+            : `Licença do avatar de ${creator.name} · etapa 3 de 3`
+        }
+        title={consent.purpose === "new_face" ? "Grave de novo para refazer o rosto" : "Grave o vídeo do seu avatar"}
+        description={
+          <>
+            Só você pode licenciar o seu rosto. Olhando para a câmera, leia a frase de autorização e depois o texto
+            abaixo, do seu jeito, entre {CONSENT_MIN_SECONDS} e {CONSENT_MAX_SECONDS} segundos. Com esse vídeo nós
+            fazemos o seu avatar ao vivo e o seu avatar dos vídeos, com a sua voz.
+          </>
+        }
+      />
+      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_260px] lg:gap-8">
+        <Panel className="min-w-0">
           <ConsentRecorder
             token={token}
             statement={consentStatement(consent.fullName, consent.code)}
@@ -85,21 +92,21 @@ async function Consent({ params }: { params: PageProps<"/criador/consentimento/[
             maxSeconds={CONSENT_MAX_SECONDS}
             minSeconds={CONSENT_MIN_SECONDS}
           />
-        </Card>
-        <Card className="h-fit space-y-3 text-sm">
-          <p className="font-semibold">Prefere gravar no celular?</p>
+        </Panel>
+        <Panel as="aside" className="h-fit space-y-4 text-sm">
+          <p className="font-bold tracking-tight text-ink">Prefere gravar no celular?</p>
           <div
             className="mx-auto w-44 rounded-xl bg-white p-2 ring-1 ring-black/10"
             // SVG gerado aqui no servidor pelo pacote qrcode, só com a URL deste link.
             dangerouslySetInnerHTML={{ __html: qr }}
           />
-          <p className="text-xs text-stone-500">Aponte a câmera do celular. O link vale uma vez, até {expires}.</p>
-          <ul className="list-disc space-y-1 pl-4 text-xs text-stone-500">
+          <p className={hintClass}>Aponte a câmera do celular. O link vale uma vez, até {expires}.</p>
+          <ul className={`list-disc space-y-1 pl-4 ${hintClass}`}>
             <li>Rosto inteiro, de frente, com boa luz.</li>
             <li>Só você no vídeo, num lugar silencioso.</li>
             <li>Grave ao vivo, não a tela de outro aparelho.</li>
           </ul>
-        </Card>
+        </Panel>
       </div>
     </>
   );

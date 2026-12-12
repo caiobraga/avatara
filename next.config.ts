@@ -8,8 +8,9 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
  * das partes em <Suspense>.
  */
 const nextConfig: NextConfig = {
-  // Metadados sempre no <head>, para qualquer leitor: robôs que se passam por navegador
-  // (como os de IA, com user agent comum) recebiam o título e a descrição no fim do <body>.
+  // GEO: o <head> (canonical, descrição, Open Graph) sai completo para todo visitante, sem
+  // streaming de metadados. A lista padrão do Next não tem GPTBot, ClaudeBot, PerplexityBot nem
+  // o Firecrawl, que não rodam JS. Só as páginas com generateMetadata esperam a consulta (uma, em cache).
   htmlLimitedBots: /.*/,
   // 10 MB no corpo; a action recusa foto acima de 4,5 MB (limite da Anam) com mensagem no formulário.
   experimental: { serverActions: { bodySizeLimit: "10mb" } },
