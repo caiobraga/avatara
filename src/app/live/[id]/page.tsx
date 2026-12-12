@@ -15,7 +15,7 @@ import { moneyFormatter } from "@/lib/region";
 export const metadata: Metadata = { title: "Transmissão da live", robots: { index: false } };
 
 /**
- * A transmissão de uma live paga: o palco para capturar no TikTok LIVE Studio
+ * A transmissão de uma live paga: o palco para capturar no OBS
  * (ou no OBS) e o painel do operador. Abre com o cookie de quem comprou ou com
  * o link de transmissão (?k=...).
  */
@@ -69,8 +69,8 @@ async function Broadcast({
         }
         actions={
           <p className={`max-w-sm ${hintClass}`}>
-            No TikTok LIVE Studio, adicione uma captura de janela deste navegador e recorte só o palco. Marque a live
-            como conteúdo gerado por IA.
+            No OBS, adicione uma captura de janela deste navegador e recorte só o palco. Use uma plataforma que aceite
+            live com avatar de IA e marque a live como conteúdo gerado por IA.
           </p>
         }
       />

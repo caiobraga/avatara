@@ -709,7 +709,7 @@ export async function createLiveRecordOrder(input: { creatorId: string; minutes:
 /**
  * Um pacote de minutos ao vivo com o avatar: a loja (ou o próprio criador, no uso
  * próprio) paga os minutos por Pix e, depois da aprovação do criador, abre a live
- * no site ou leva para o TikTok LIVE (lib/live.ts). Sem roteiro: o avatar responde
+ * no site ou leva pelo OBS a uma plataforma de live (lib/live.ts). Sem roteiro: o avatar responde
  * ao vivo só com os fatos dos produtos da live.
  */
 export async function createLiveOrder(input: {

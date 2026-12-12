@@ -811,7 +811,7 @@ async function LiveReady({ order, first }: { order: OrderView; first: string }) 
           {path && (
             <div className="space-y-3 rounded-3xl bg-white p-4 ring-1 ring-black/5">
               <p className={hintClass}>
-                Para o TikTok LIVE Studio ou o OBS (fonte de navegador, 1080×1920), use este link. Quem tem o link põe a
+                Para o OBS (fonte de navegador, 1080×1920), use este link. Quem tem o link põe a
                 live no ar: não compartilhe.
               </p>
               <CopyButton text={`${appUrl()}${path}`} label="Copiar link de transmissão" />

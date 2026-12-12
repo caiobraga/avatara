@@ -26,33 +26,54 @@ export function HomeHero() {
           </div>
         </div>
 
-        {/* A captura da simulação inteira abre a sala real. As fotos laterais são decorativas. */}
+        {/*
+          A simulação da sala é HTML sobre o rosto da persona de demonstração (rosto de banco da Anam,
+          o mesmo da vitrine). Ela abre a sala real. Os retratos laterais são decorativos.
+        */}
         <div className="home-fan">
-          <Image unoptimized src="/home/tecnologia.webp" alt="" width={720} height={480} className="home-left" />
-          <Image unoptimized src="/home/moda.webp" alt="" width={720} height={1080} className="home-right" />
-          <Link href={room} className="home-preview" aria-label="Entrar na live da Lu Beleza">
-            <Image
-              unoptimized
-              preload
-              src="/home/live-lu.webp"
-              width={740}
-              height={1206}
-              alt="Simulação de live com o avatar da Lu Beleza, que responde à Bia sobre o preço do sérum."
-            />
+          <Image unoptimized src="/home/rafa-tech.webp" alt="" width={768} height={1152} className="home-left" />
+          <Image unoptimized src="/home/bella-moda.webp" alt="" width={768} height={1152} className="home-right" />
+          <Link href={room} className="home-preview" aria-label="Entrar na live da Lu Beleza, persona de demonstração">
+            <Image unoptimized preload src="/home/lu-beleza.webp" width={768} height={1152} alt="" />
+            <div className="home-sim" aria-hidden>
+              <div className="home-sim-top">
+                <span className="home-sim-host">
+                  <Image unoptimized src="/home/lu-beleza.webp" width={768} height={1152} alt="" />
+                  Lu Beleza
+                </span>
+                <span className="home-sim-tag">Simulação</span>
+              </div>
+              <div className="home-sim-badges">
+                <span className="home-sim-live">AO VIVO</span>
+                <span>Avatar de IA · #publi</span>
+              </div>
+              <div className="home-sim-chat">
+                <p>
+                  <b>bia</b> Quanto custa o sérum?
+                </p>
+                <p>
+                  <b className="home-sim-name">Lu Beleza</b> O Sérum Vitamina C 10% sai por R$ 49,90. Olha ele aqui.
+                </p>
+              </div>
+              <div className="home-sim-product">
+                <span className="home-sim-bottle" />
+                <span className="home-sim-info">
+                  <small>Produto da live</small>
+                  Sérum Vitamina C 10%
+                  <strong>R$ 49,90</strong>
+                </span>
+                <span className="home-sim-buy">Comprar</span>
+              </div>
+            </div>
           </Link>
         </div>
       </div>
-      <div className="home-platforms">
+      <p className="home-platforms">
         <span>Vídeos de produto para</span>
-        <strong>TikTok Shop</strong>
-        <span className="home-shopee">
-          <svg aria-hidden viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M4 7h16l1 14H3zM8 10V6a4 4 0 0 1 8 0v4" />
-          </svg>
-          Shopee
-        </span>
-        <span className="home-mercado">mercado<br />livre</span>
-      </div>
+        <span>TikTok Shop</span>
+        <span>Shopee</span>
+        <span>Mercado Livre</span>
+      </p>
     </section>
   );
 }

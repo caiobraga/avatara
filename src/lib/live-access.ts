@@ -9,7 +9,7 @@ import { canManageOrder } from "./company";
  * Quem pode pôr uma live paga no ar, sem login: o navegador que comprou (o
  * cookie de "Meus pedidos") ou a empresa dona dela, o criador no uso próprio, ou quem tem o link de
  * transmissão. O link leva uma chave (HMAC do id com o segredo do servidor),
- * porque a fonte de navegador do OBS ou do TikTok LIVE Studio não tem os
+ * porque a fonte de navegador do OBS não tem os
  * cookies do navegador da loja. Só no servidor.
  */
 

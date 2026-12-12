@@ -223,7 +223,7 @@ export type VideoFormat = (typeof VIDEO_FORMATS)[number];
 
 /**
  * Um pedido: alguém contrata minutos de um avatar. "video": um vídeo de produto
- * gravado. "live": um pacote de minutos ao vivo (no site ou levado ao TikTok LIVE).
+ * gravado. "live": um pacote de minutos ao vivo (no site ou levado pelo OBS a uma plataforma de live).
  */
 export const orders = sqliteTable(
   "orders",

@@ -164,7 +164,7 @@ async function Profile({
     <div className="space-y-5">
       <p className={bodyClass}>
         O mesmo minuto, ao vivo: o avatar apresenta os seus produtos e responde ao chat. {liveShopsText()}, põe no ar
-        pelo TikTok LIVE Studio e só os minutos com o avatar no ar contam.
+        pelo OBS, numa plataforma que aceite live com avatar de IA, e só os minutos com o avatar no ar contam.
       </p>
       <LiveOrderForm creatorId={c.id} creatorName={c.name} options={liveOptions} />
     </div>
@@ -303,7 +303,7 @@ async function Profile({
                 initial={param(query.pedir)}
                 tabs={[
                   { key: "video", label: "Pedir vídeo", hint: "Roteiro e vídeo pronto", content: videoOrder },
-                  { key: "live", label: "Pedir live", hint: "O avatar ao vivo no TikTok", content: liveOrder },
+                  { key: "live", label: "Pedir live", hint: "O avatar ao vivo, com os seus produtos", content: liveOrder },
                 ]}
               />
             ) : (
