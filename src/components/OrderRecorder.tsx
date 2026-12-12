@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { buttonClass, hintClass } from "@/components/kit";
+import { MIN_FPS, OUT_H, OUT_W, drawFrame, pickMimeType } from "./video-frame";
 
 /**
  * Grava o vídeo do pedido com o avatar da Anam, no navegador (lib/recording.ts):
@@ -10,8 +12,6 @@ import { useEffect, useRef, useState } from "react";
  * avatar. O fim é a fala terminada mais um trecho de silêncio no áudio.
  */
 
-const OUT_W = 720;
-const OUT_H = 1280;
 /** Silêncio antes da primeira palavra, para o vídeo não começar cortado. */
 const LEAD_MS = 700;
 /** Silêncio depois do fim da fala (endOfSpeech) para parar a gravação. */
@@ -21,59 +21,10 @@ const LONG_SILENCE_MS = 2500;
 /** Nível (RMS) abaixo do qual o áudio conta como silêncio. */
 const SILENCE_RMS = 0.01;
 const CONNECT_TIMEOUT_MS = 25_000;
-/**
- * Menos quadros que isso por segundo: o navegador está segurando o desenho (aba
- * coberta ou em segundo plano) e o vídeo sairia travado. A gravação para.
- */
-const MIN_FPS = 8;
-/** Ordem de preferência: MP4 primeiro (TikTok Shop e Shopee preferem), WebM se o navegador só grava WebM. */
-const MIME_TYPES = [
-  "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-  "video/mp4",
-  "video/webm;codecs=vp9,opus",
-  "video/webm;codecs=vp8,opus",
-  "video/webm",
-];
 
 type Phase = "idle" | "connecting" | "recording" | "uploading" | "error";
 
 class RecorderError extends Error {}
-
-function pickMimeType(): string | null {
-  if (typeof MediaRecorder === "undefined") return null;
-  return MIME_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? null;
-}
-
-/** Recorte 9:16 no centro do quadro da Anam (768×1152). */
-function drawFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElement) {
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
-  if (!vw || !vh) return;
-  const target = OUT_W / OUT_H;
-  let sx = 0;
-  let sy = 0;
-  let sw = vw;
-  let sh = vh;
-  if (vw / vh > target) {
-    sw = vh * target;
-    sx = (vw - sw) / 2;
-  } else {
-    sh = vw / target;
-    sy = (vh - sh) / 2;
-  }
-  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, OUT_W, OUT_H);
-  // Selo fixo no vídeo (CDC art. 36 e guia do CONAR): a legenda do post pode ser apagada, o vídeo não.
-  const label = "Avatar de IA · #publi"; // o mesmo selo da sala ao vivo
-  ctx.font = "600 30px system-ui, -apple-system, sans-serif";
-  const w = ctx.measureText(label).width + 36;
-  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-  ctx.beginPath();
-  ctx.roundRect(28, 36, w, 52, 26);
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.textBaseline = "middle";
-  ctx.fillText(label, 46, 63);
-}
 
 export function OrderRecorder({
   orderId,
@@ -329,7 +280,7 @@ export function OrderRecorder({
   const busy = phase === "connecting" || phase === "recording" || phase === "uploading";
   return (
     <div className="space-y-3">
-      <div className="relative mx-auto aspect-[9/16] w-full max-w-[300px] overflow-hidden rounded-2xl bg-black">
+      <div className="relative mx-auto aspect-[9/16] w-full max-w-[300px] overflow-hidden rounded-3xl bg-black shadow-[0_20px_50px_-25px_rgba(12,13,20,0.6)] ring-1 ring-black/5">
         {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar no R2 */}
         <img
           src={posterUrl}
@@ -365,17 +316,21 @@ export function OrderRecorder({
           </div>
         )}
       </div>
-      {error && <p className="rounded-2xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {error && (
+        <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-900 ring-1 ring-red-200">
+          {error}
+        </p>
+      )}
       {!busy && (
         <button
           type="button"
           onClick={() => void record()}
-          className="w-full rounded-full bg-ink px-4 py-2 text-sm font-medium text-white"
+          className={buttonClass("brand", "md", "w-full")}
         >
           {phase === "error" ? "Tentar de novo" : "Gravar o vídeo agora"}
         </button>
       )}
-      <p className="text-xs text-stone-500">
+      <p className={hintClass}>
         O avatar de {first} fala o roteiro (cerca de {seconds} s) e esta página grava. Deixe esta aba aberta e na
         frente até o fim.
       </p>

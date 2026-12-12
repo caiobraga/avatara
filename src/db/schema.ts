@@ -20,6 +20,16 @@ export type ConsentStatus = (typeof CONSENT_STATUSES)[number];
  * é explícito, registrado com data e versão dos termos, e pode ser revogado:
  * sem licença ativa, o avatar some da vitrine e da sala ao vivo.
  */
+/**
+ * Provedores do avatar (lib/providers.ts): "anam" (rosto e ombros, ao vivo e em
+ * vídeo), "omnihuman" (corpo inteiro com o produto na mão, fal), "kling" (meio
+ * corpo, mais barato, fal). Cada um tem o seu minuto de plataforma.
+ */
+export const AVATAR_PROVIDERS = ["anam", "omnihuman", "kling"] as const;
+export type AvatarProvider = (typeof AVATAR_PROVIDERS)[number];
+/** Os provedores que uma loja pode pedir e o criador libera. */
+export const SELLER_PROVIDERS = ["anam", "omnihuman", "kling"] as const satisfies readonly AvatarProvider[];
+
 export const creators = sqliteTable(
   "creators",
   {
@@ -38,7 +48,21 @@ export const creators = sqliteTable(
     // Anam: o avatar realista do criador. Fala ao vivo na sala e grava os vídeos de produto.
     anamAvatarId: text("anam_avatar_id"),
     anamVoiceId: text("anam_voice_id"),
+    /**
+     * A conta (e-mail e senha, lib/auth.ts) dona do avatar. Com ela, só quem entra
+     * nessa conta cuida do avatar; null é um avatar antigo, preso ao cookie do
+     * navegador que o cadastrou, até a pessoa criar a conta ou entrar nela.
+     */
+    accountId: text("account_id"),
+    /**
+     * Foto do corpo (do quadril para cima), tirada no fim do vídeo de consentimento.
+     * Chave no R2, sem URL pública: vai à fal como data URI (lib/full-body.ts).
+     */
+    bodyPhotoKey: text("body_photo_key"),
+    /** Legado: o preço por vídeo de antes da cobrança por minuto. Não é mais usado. */
     priceCents: integer("price_cents").notNull(),
+    /** Licença de imagem por minuto de vídeo (gravado ou ao vivo), em centavos: o criador define. */
+    licenseMinuteCents: integer("license_minute_cents").notNull().default(500),
     /** Categorias que o criador não aceita divulgar, além das proibidas para todos. */
     blockedCategories: text("blocked_categories", { mode: "json" })
       .$type<string[]>()
@@ -54,11 +78,19 @@ export const creators = sqliteTable(
     consentStatus: text("consent_status", { enum: CONSENT_STATUSES }).notNull().default("accepted"),
     consentAt: text("consent_at").notNull(),
     consentVersion: text("consent_version").notNull(),
+    /**
+     * Os provedores que o criador liberou para o avatar dele (a loja escolhe entre
+     * eles no pedido). O primeiro é o padrão.
+     */
+    avatarProviders: text("avatar_providers", { mode: "json" })
+      .$type<AvatarProvider[]>()
+      .notNull()
+      .default(sql`'["anam"]'`),
     /** Persona de demonstração: não pode ser editada pela demo pública. */
     demo: integer("demo", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
-  (t) => [uniqueIndex("creators_handle_unique").on(t.handle)],
+  (t) => [uniqueIndex("creators_handle_unique").on(t.handle), index("creators_account_idx").on(t.accountId)],
 );
 
 export const CONSENT_ATTEMPT_STATUSES = [
@@ -76,6 +108,13 @@ export type ConsentAttemptStatus = (typeof CONSENT_ATTEMPT_STATUSES)[number];
  * vídeo gravado pela própria pessoa. O registro fica mesmo depois de revogado,
  * mas o vídeo e a foto são apagados.
  */
+/**
+ * Para que serve um link de consentimento: "license", o primeiro (licencia o
+ * avatar); "new_face", um criador já licenciado grava de novo para refazer o rosto.
+ */
+export const CONSENT_PURPOSES = ["license", "new_face"] as const;
+export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
+
 export const creatorConsents = sqliteTable(
   "creator_consents",
   {
@@ -90,6 +129,7 @@ export const creatorConsents = sqliteTable(
     /** Nome completo, como a pessoa o diz no vídeo. */
     fullName: text("full_name").notNull(),
     termsVersion: text("terms_version").notNull(),
+    purpose: text("purpose", { enum: CONSENT_PURPOSES }).notNull().default("license"),
     status: text("status", { enum: CONSENT_ATTEMPT_STATUSES }).notNull().default("waiting"),
     statusReason: text("status_reason"),
     expiresAt: text("expires_at").notNull(),
@@ -124,6 +164,8 @@ export const products = sqliteTable(
     /** Fatos do vendedor. O avatar só pode falar o que está aqui. */
     details: text("details").notNull(),
     emoji: text("emoji").notNull().default("🛍️"),
+    /** Foto do produto no R2 (chave), só nos produtos de uma live. Sem ela, a tela mostra o emoji. */
+    imageKey: text("image_key"),
     sellerName: text("seller_name").notNull(),
     orderId: text("order_id"),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
@@ -140,17 +182,31 @@ export const ORDER_STATUSES = [
   "ready",
   "rejected", // o criador recusou; a devolução ainda não é automática
   "failed", // a gravação do vídeo não terminou
+  "cancelled", // a empresa cancelou antes de pagar
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 /** O roteiro gravado no pedido: o mesmo formato que o Claude devolve. */
 export type { Script };
 
-/** Um pedido: um vendedor contrata um vídeo de um avatar para um produto. */
+export const ORDER_KINDS = ["video", "live"] as const;
+export type OrderKind = (typeof ORDER_KINDS)[number];
+/**
+ * O vídeo: "head" (rosto e ombros, Anam) ou "full_body" (corpo, mãos e o produto na
+ * mão, OmniHuman).
+ */
+export const VIDEO_FORMATS = ["head", "full_body"] as const;
+export type VideoFormat = (typeof VIDEO_FORMATS)[number];
+
+/**
+ * Um pedido: alguém contrata minutos de um avatar. "video": um vídeo de produto
+ * gravado. "live": um pacote de minutos ao vivo (no site ou levado ao TikTok LIVE).
+ */
 export const orders = sqliteTable(
   "orders",
   {
     id: text("id").primaryKey(),
+    kind: text("kind", { enum: ORDER_KINDS }).notNull().default("video"),
     creatorId: text("creator_id")
       .notNull()
       .references(() => creators.id),
@@ -163,7 +219,11 @@ export const orders = sqliteTable(
     script: text("script", { mode: "json" }).$type<Script>(),
     status: text("status", { enum: ORDER_STATUSES }).notNull(),
     statusReason: text("status_reason"),
-    // Dinheiro em centavos. O criador recebe o preço menos a taxa da plataforma.
+    /** Minutos cobrados: a duração do vídeo arredondada para cima, ou o pacote da live. */
+    billedMinutes: integer("billed_minutes").notNull().default(1),
+    /** Dos minutos cobrados, quantos saíram dos grátis do mês do criador (uso próprio). */
+    freeMinutes: integer("free_minutes").notNull().default(0),
+    // Dinheiro em centavos. O criador recebe a licença menos o corte da plataforma.
     amountCents: integer("amount_cents").notNull(),
     platformFeeCents: integer("platform_fee_cents").notNull(),
     creatorShareCents: integer("creator_share_cents").notNull(),
@@ -173,7 +233,7 @@ export const orders = sqliteTable(
     pixExpiresAt: text("pix_expires_at"),
     pixAttempts: integer("pix_attempts").notNull().default(0),
     devMode: integer("dev_mode", { mode: "boolean" }),
-    /** O próprio criador pediu um vídeo do avatar dele, no preço reduzido: sem repasse e sem aprovação. */
+    /** O próprio criador pediu minutos do avatar dele: paga só o minuto de plataforma, sem licença e sem aprovação. */
     selfUse: integer("self_use", { mode: "boolean" }).notNull().default(false),
     paidAt: text("paid_at"),
     approvedAt: text("approved_at"),
@@ -185,6 +245,34 @@ export const orders = sqliteTable(
     recordingTokenHash: text("recording_token_hash"),
     /** Gravações começadas nesta aprovação: cada uma abre uma sessão paga da Anam. */
     recordingClaims: integer("recording_claims").notNull().default(0),
+    /**
+     * Live: segundos já usados do pacote. Enquanto uma sessão está aberta, inclui
+     * a reserva dela inteira; ao fechar, o servidor devolve o que a Anam não usou.
+     */
+    liveUsedSeconds: integer("live_used_seconds").notNull().default(0),
+    /** Live: último sinal de vida da aba que está no ar; só para saber se outra aba está no ar. */
+    liveTickAt: text("live_tick_at"),
+    /** Live: rótulo da sessão aberta na Anam (clientLabel); null quando nenhuma sessão está aberta. */
+    liveSessionLabel: text("live_session_label"),
+    /** Live: quando a sessão aberta começou. */
+    liveSessionStartedAt: text("live_session_started_at"),
+    /** Live: segundos reservados para a sessão aberta (já somados em liveUsedSeconds). */
+    liveSessionReservedSeconds: integer("live_session_reserved_seconds").notNull().default(0),
+    /** Vídeo renderizado no servidor da Anam (POST /v1/avatar-videos); null quando o navegador grava. */
+    format: text("format", { enum: VIDEO_FORMATS }).notNull().default("head"),
+    /** O provedor que grava este pedido; define o minuto de plataforma (lib/providers.ts). */
+    provider: text("provider", { enum: AVATAR_PROVIDERS }).notNull().default("anam"),
+    /** A empresa (área da empresa, lib/company.ts) dona do pedido; null nos pedidos sem empresa. */
+    companyId: text("company_id"),
+    /** Corpo inteiro: a foto do produto que a loja mandou (chave no R2). */
+    productImageKey: text("product_image_key"),
+    /** Corpo inteiro: o trabalho na fal que monta a cena (o criador com o produto na mão). */
+    sceneJobId: text("scene_job_id"),
+    /** Corpo inteiro: a cena pronta, no R2; o criador aprova junto com o roteiro. */
+    sceneImageUrl: text("scene_image_url"),
+    renderJobId: text("render_job_id"),
+    /** O MP4 da Anam no R2, sem o selo: a página do pedido põe o selo e manda o vídeo final. */
+    renderSourceKey: text("render_source_key"),
     videoUrl: text("video_url"),
     thumbnailUrl: text("thumbnail_url"),
     /** Última consulta à AbacatePay, para não martelar a API. */
@@ -193,6 +281,7 @@ export const orders = sqliteTable(
   },
   (t) => [
     index("orders_creator_idx").on(t.creatorId),
+    index("orders_company_idx").on(t.companyId),
     uniqueIndex("orders_pix_unique").on(t.pixId),
   ],
 );
@@ -233,6 +322,108 @@ export const chatMessages = sqliteTable(
   (t) => [index("chat_msg_conv_idx").on(t.conversationId, t.createdAt)],
 );
 
+/**
+ * Uma loja do TikTok Shop autorizada para um pedido de live (OAuth do Partner
+ * Center). Os tokens ficam cifrados (lib/tiktok-shop.ts); os produtos da loja
+ * entram na vitrine daquela live.
+ */
+export const tiktokShopConnections = sqliteTable(
+  "tiktok_shop_connections",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id),
+    openId: text("open_id").notNull(),
+    sellerName: text("seller_name").notNull(),
+    region: text("region"),
+    shopName: text("shop_name"),
+    shopCipher: text("shop_cipher"),
+    /** Tokens cifrados com AES-GCM (chave derivada do segredo do servidor). */
+    accessToken: text("access_token").notNull(),
+    accessTokenExpiresAt: text("access_token_expires_at").notNull(),
+    refreshToken: text("refresh_token").notNull(),
+    refreshTokenExpiresAt: text("refresh_token_expires_at").notNull(),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [uniqueIndex("tiktok_shop_conn_order_unique").on(t.orderId)],
+);
+
+/**
+ * Empresa (loja) que contrata os avatares, sem login: o navegador guarda o id
+ * assinado num cookie (lib/company.ts). Os pedidos e o catálogo ficam ligados a ela.
+ */
+export const companies = sqliteTable("companies", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** CNPJ, só os dígitos (opcional). */
+  document: text("document"),
+  contactEmail: text("contact_email"),
+  contactPhone: text("contact_phone"),
+  defaultMarketplace: text("default_marketplace", { enum: MARKETPLACES }),
+  /** Logo no R2 (URL pública). */
+  logoUrl: text("logo_url"),
+  /**
+   * Versão do acesso: entra na assinatura do cookie e do link de acesso
+   * (lib/company.ts). "Desconectar os outros navegadores" soma 1, e todo
+   * cookie e link antigos deixam de valer.
+   */
+  accessVersion: integer("access_version").notNull().default(0),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+/** Catálogo da empresa: produtos salvos para pedir vídeos de novo sem digitar tudo. */
+export const companyProducts = sqliteTable(
+  "company_products",
+  {
+    id: text("id").primaryKey(),
+    companyId: text("company_id")
+      .notNull()
+      .references(() => companies.id),
+    name: text("name").notNull(),
+    details: text("details").notNull(),
+    priceCents: integer("price_cents"),
+    url: text("url"),
+    marketplace: text("marketplace", { enum: MARKETPLACES }).notNull(),
+    /** Foto do produto no R2 (chave), para o vídeo de corpo inteiro. */
+    imageKey: text("image_key"),
+    archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [index("company_products_company_idx").on(t.companyId)],
+);
+
+/** Contas de criador (lib/auth.ts): e-mail e senha. A senha só existe como hash PBKDF2. */
+export const accounts = sqliteTable(
+  "accounts",
+  {
+    id: text("id").primaryKey(),
+    /** Sempre em minúsculas e sem espaços. */
+    email: text("email").notNull(),
+    /** "pbkdf2-sha256$<iterações>$<sal base64url>$<hash base64url>". */
+    passwordHash: text("password_hash").notNull(),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [uniqueIndex("accounts_email_unique").on(t.email)],
+);
+
+/** Sessões abertas: o cookie leva um token aleatório; aqui fica só o SHA-256 dele. "Sair" apaga a linha. */
+export const accountSessions = sqliteTable(
+  "account_sessions",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => accounts.id),
+    expiresAt: text("expires_at").notNull(),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [index("account_sessions_account_idx").on(t.accountId)],
+);
+
 /** Tetos diários (globais e por IP com hash) para a demo pública não virar custo sem fim. */
 export const usage = sqliteTable("usage", {
   key: text("key").primaryKey(), // ex.: "chat:2026-11-28" ou "chat:ip:<hash>:2026-11-28"
@@ -241,6 +432,10 @@ export const usage = sqliteTable("usage", {
 
 export type Creator = typeof creators.$inferSelect;
 export type Product = typeof products.$inferSelect;
+export type Account = typeof accounts.$inferSelect;
 export type Order = typeof orders.$inferSelect;
+export type Company = typeof companies.$inferSelect;
+export type CompanyProduct = typeof companyProducts.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type CreatorConsent = typeof creatorConsents.$inferSelect;
+export type TikTokShopConnection = typeof tiktokShopConnections.$inferSelect;

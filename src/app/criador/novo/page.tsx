@@ -1,71 +1,93 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { currentAccountId } from "@/lib/auth";
 import { Suspense } from "react";
 import { CreatorSignup } from "@/components/CreatorForms";
-import { Card } from "@/components/ui";
+import { bodyClass, eyebrowClass, PageHeader, PageShell, Panel } from "@/components/kit";
+import { SELLER_PROVIDERS } from "@/db/schema";
 import { anamConfigured } from "@/lib/anam";
-import { formatBRL, platformFeeBps } from "@/lib/money";
 import { NICHES } from "@/lib/personas";
-import { AI_DISCLOSURE } from "@/lib/script-schema";
-import { SELF_USE_PRICE_CENTS } from "@/lib/self-use";
-import { DEFAULT_OG_IMAGE, pageAlternates, pageOpenGraph } from "@/lib/site";
-
-const TITLE = "Licencie o seu avatar";
-const DESCRIPTION =
-  "Licencie o seu avatar de IA e ganhe por vídeo sem gravar nada: você define o preço, o que não divulga e aprova cada roteiro. 80% de cada vídeo vai para você no Pix.";
+import { providerChoice, providerMinuteCents, providerMissing } from "@/lib/providers";
+import { moneyFormatter } from "@/lib/region";
+import { formatBRL } from "@/lib/money";
+import { LICENSE_MINUTE_MAX_CENTS, LICENSE_MINUTE_MIN_CENTS } from "@/lib/pricing";
 
 export const metadata: Metadata = {
-  title: TITLE,
-  description: DESCRIPTION,
-  alternates: pageAlternates("/criador/novo"),
-  openGraph: pageOpenGraph({ url: "/criador/novo", title: TITLE, description: DESCRIPTION, images: [DEFAULT_OG_IMAGE] }),
+  title: "Licencie o seu avatar",
+  // Os limites da licença vêm de lib/pricing.ts: a frase nunca fica com outro valor.
+  description: `Licencie o seu avatar de IA (rosto e voz) no Avatara: você define o preço da licença por minuto de vídeo, de ${formatBRL(LICENSE_MINUTE_MIN_CENTS)} a ${formatBRL(LICENSE_MINUTE_MAX_CENTS)}, aprova cada roteiro e recebe a licença inteira por Pix.`,
+  alternates: { canonical: "/criador/novo" },
 };
 
+/** O que o criador ganha, ao lado do cadastro. */
+const PERKS: { title: string; text: string }[] = [
+  { title: "Seu preço por minuto", text: "Você define quanto cobra por minuto de vídeo e recebe o valor inteiro no Pix, em vídeo e em live." },
+  { title: "Você aprova tudo", text: "Nenhum roteiro vira vídeo sem a sua aprovação. Recuse o que não combina com você." },
+  { title: "Suas regras", text: "Diga o que não divulga, pause quando quiser e revogue: aí apagamos o seu rosto." },
+  { title: "Selo de IA sempre", text: "Todo vídeo leva o selo “Avatar de IA” e #publi, para o público saber." },
+];
+
 export default function NewCreatorPage() {
-  const creatorPercent = 100 - platformFeeBps() / 100;
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-8 space-y-4">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight">Licencie o seu avatar</h1>
-        <p className="mt-1 text-stone-600">
-          Ganhe por vídeo sem gravar nada: você define o preço, o que não divulga e aprova cada roteiro.
-        </p>
+    <PageShell>
+      <PageHeader
+        eyebrow="Para criadores"
+        title="Licencie o seu avatar"
+        description="Ganhe por minuto de vídeo e de live sem gravar nada: o seu avatar de IA fala do seu jeito, e você aprova cada roteiro."
+      />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8">
+        <Panel padding="lg" className="min-w-0">
+          <Suspense fallback={<div className="h-96 animate-pulse rounded-3xl bg-black/5" />}>
+            <Form />
+          </Suspense>
+        </Panel>
+        <aside aria-label="O que você ganha" className="order-first lg:order-none">
+          <Panel className="lg:sticky lg:top-24">
+            <p className={eyebrowClass}>O que você ganha</p>
+            <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+              {PERKS.map((p, i) => (
+                <li key={p.title} className="flex gap-3">
+                  <span
+                    aria-hidden
+                    className="bg-brand grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold text-white"
+                  >
+                    {i + 1}
+                  </span>
+                  <span className="grid gap-0.5">
+                    <span className="font-semibold text-ink">{p.title}</span>
+                    <span className={bodyClass}>{p.text}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </aside>
       </div>
-      {/* Os fatos da licença em texto no HTML do servidor, antes do formulário (que espera a requisição). */}
-      <Card className="text-sm">
-        <h2 className="font-semibold">O que você recebe como criador</h2>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-stone-600">
-          <li>{creatorPercent}% do preço de cada vídeo é seu. Os ganhos aparecem no seu painel.</li>
-          <li>
-            Você define o preço por vídeo, os nichos e o que não divulga. Apostas, armas, tabaco e as outras categorias
-            proibidas ficam de fora para todos.
-          </li>
-          <li>Você aprova ou recusa cada roteiro, ou pré-aprova os que passam na revisão.</li>
-          <li>
-            O avatar só existe depois do seu vídeo de consentimento: de 20 a 75 segundos, gravado no navegador (ou no
-            celular, pelo QR code), com o seu nome, a autorização e um código.
-          </li>
-          <li>Todo vídeo do seu avatar sai identificado como IA e publicidade: “{AI_DISCLOSURE}”.</li>
-          <li>
-            Pausar tira o avatar da vitrine na hora. Revogar a licença apaga o seu rosto e a voz clonada e recusa os
-            pedidos esperando você; os vídeos já entregues continuam com os vendedores.
-          </li>
-          <li>
-            Você também pode pedir vídeos do seu próprio avatar por {formatBRL(SELF_USE_PRICE_CENTS)} cada (ou o seu
-            preço, se for menor), sem repasse e sem aprovação.
-          </li>
-        </ul>
-      </Card>
-      <Card>
-        <Suspense fallback={<div className="h-96 animate-pulse rounded-2xl bg-stone-100" />}>
-          <Form />
-        </Suspense>
-      </Card>
-    </main>
+    </PageShell>
   );
 }
 
+/** Um avatar pronto para gravar, só para saber o que o servidor não tem configurado agora. */
+const READY = {
+  consentStatus: "accepted",
+  licenseActive: true,
+  anamAvatarId: "-",
+  anamVoiceId: "-",
+  bodyPhotoKey: "-",
+  liveAvatar: null,
+} as const;
+
 async function Form() {
   await connection();
-  return <CreatorSignup niches={NICHES} realistic={anamConfigured()} />;
+  // O avatar nasce numa conta (e-mail e senha): sem ela, primeiro entrar ou criar.
+  if (!(await currentAccountId())) redirect("/entrar?modo=criar&next=/criador/novo");
+  const money = await moneyFormatter();
+  // No cadastro nada grava ainda: o cartão só diz "indisponível" quando o serviço não está configurado.
+  const providers = SELLER_PROVIDERS.map((p) => ({
+    ...providerChoice(p, money.brl(providerMinuteCents(p))),
+    enabled: p === "anam",
+    missing: providerMissing(READY, p) && "Indisponível no momento.",
+  }));
+  return <CreatorSignup niches={NICHES} realistic={anamConfigured()} providers={providers} />;
 }

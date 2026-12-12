@@ -7,31 +7,48 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * logo no início de approveOrder, sem abrir a gravação.
  */
 const state = vi.hoisted(() => ({
-  order: null as null | { id: string; amountCents: number; status: string; paidAt: string | null },
+  order: null as null | {
+    id: string;
+    amountCents: number;
+    status: string;
+    paidAt: string | null;
+    pixId?: string;
+    statusReason?: string;
+  },
   autoApprove: false,
 }));
 const waitUntil = vi.hoisted(() => vi.fn());
 
-vi.mock("@/db", () => {
+vi.mock("@/db", async () => {
+  // Os valores do WHERE (o compare-and-set de markOrderPaid confere o valor pago no próprio UPDATE).
+  const { SQLiteSyncDialect } = await import("drizzle-orm/sqlite-core");
+  const dialect = new SQLiteSyncDialect();
   function query(kind: "select" | "update") {
     let joined = false;
     let patch: Record<string, unknown> = {};
+    let params: unknown[] = [];
     const run = () => {
       const o = state.order;
       if (kind === "update") {
         // setStatus de markOrderPaid só sai de "awaiting_payment".
         if (!o || o.status !== "awaiting_payment") return [];
+        const paying = patch.status === "awaiting_creator";
+        if (paying && params.some((v) => typeof v === "number" && v !== o.amountCents)) return [];
+        if (paying && params.some((v) => typeof v === "string" && v.startsWith("pix_") && v !== o.pixId)) return [];
         Object.assign(o, patch);
         return [{ id: o.id }];
       }
       if (!o) return [];
       return joined
         ? [{ orders: o, creators: { id: "c1", autoApprove: state.autoApprove, licenseActive: true } }]
-        : [{ amount: o.amountCents, status: o.status, id: o.id }];
+        : [{ amount: o.amountCents, status: o.status, id: o.id, pixId: o.pixId }];
     };
     const q = {
       from: () => q,
-      where: () => q,
+      where: (cond: Parameters<typeof dialect.sqlToQuery>[0]) => {
+        if (cond) params = dialect.sqlToQuery(cond).params;
+        return q;
+      },
       returning: () => q,
       innerJoin: () => {
         joined = true;
@@ -52,11 +69,11 @@ vi.mock("@opennextjs/cloudflare", () => ({
 }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
-import { markOrderPaid, markPixPaid } from "../src/lib/market";
+import { canEditSpeech, earnedShareCents, liveProductsOpen, markOrderPaid, markPixPaid } from "../src/lib/market";
 
 describe("markOrderPaid", () => {
   beforeEach(() => {
-    state.order = { id: "p1", amountCents: 14900, status: "awaiting_payment", paidAt: null };
+    state.order = { id: "p1", amountCents: 14900, status: "awaiting_payment", paidAt: null, pixId: "pix_1" };
     state.autoApprove = false;
     waitUntil.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -67,6 +84,20 @@ describe("markOrderPaid", () => {
     await expect(markOrderPaid("p1", 100)).resolves.toBe(false);
     expect(state.order?.status).toBe("awaiting_payment");
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("pix.amount_mismatch"));
+  });
+
+  it("Pix antigo (trocado numa edição) não paga o pedido e deixa o aviso de devolução", async () => {
+    state.order = { ...state.order!, pixId: "pix_novo" };
+    await expect(markOrderPaid("p1", 14900, "pix_antigo")).resolves.toBe(false);
+    expect(state.order?.status).toBe("awaiting_payment");
+    expect(state.order?.statusReason).toContain("Vamos devolver");
+  });
+
+  it("Pix pago depois do cancelamento fica registrado, sem mudar o pedido", async () => {
+    state.order = { ...state.order!, status: "cancelled" };
+    await expect(markOrderPaid("p1", 14900)).resolves.toBe(false);
+    expect(state.order?.status).toBe("cancelled");
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("pix.paid_not_applied"));
   });
 
   it("Pix com o valor certo passa o pedido para o criador aprovar", async () => {
@@ -109,5 +140,39 @@ describe("markOrderPaid", () => {
       changed: true,
     });
     expect(state.order?.status).toBe("awaiting_creator");
+  });
+});
+
+describe("live: ganho e produtos", () => {
+  it("o ganho de uma live é a parte dos minutos usados", () => {
+    const live = { kind: "live" as const, creatorShareCents: 12000, billedMinutes: 30, liveUsedSeconds: 900 };
+    expect(earnedShareCents(live)).toBe(6000);
+    expect(earnedShareCents({ ...live, liveUsedSeconds: 5000 })).toBe(12000);
+    expect(earnedShareCents({ ...live, kind: "video" as const })).toBe(12000);
+  });
+
+  it("os produtos mudam só até o criador aprovar, salvo no uso próprio", () => {
+    expect(liveProductsOpen({ selfUse: false, status: "awaiting_creator" })).toBe(true);
+    expect(liveProductsOpen({ selfUse: false, status: "ready" })).toBe(false);
+    expect(liveProductsOpen({ selfUse: true, status: "ready" })).toBe(true);
+    expect(liveProductsOpen({ selfUse: true, status: "rejected" })).toBe(false);
+  });
+});
+
+describe("mudar a fala", () => {
+  const ready = {
+    kind: "video" as const,
+    status: "ready" as const,
+    selfUse: true,
+    format: "head" as const,
+    script: { fala: "Oi" } as never,
+  };
+  it("só o vídeo pronto, de rosto, que o criador pediu para si", () => {
+    expect(canEditSpeech(ready)).toBe(true);
+    expect(canEditSpeech({ ...ready, selfUse: false })).toBe(false);
+    expect(canEditSpeech({ ...ready, status: "awaiting_payment" as const })).toBe(false);
+    expect(canEditSpeech({ ...ready, format: "full_body" as const })).toBe(false);
+    expect(canEditSpeech({ ...ready, kind: "live" as const })).toBe(false);
+    expect(canEditSpeech({ ...ready, script: null })).toBe(false);
   });
 });

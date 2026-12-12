@@ -1,17 +1,30 @@
 import { connection } from "next/server";
-import { buildLlmsTxt, LLMS_HEADERS } from "@/lib/llms";
-import { platformFeeBps } from "@/lib/money";
-import { listPublicCreators } from "@/lib/public-pages";
-import { siteUrl } from "@/lib/site";
+import type { Creator } from "@/db/schema";
+import { llmsTxt } from "@/lib/crawl";
+import { SITE_SUMMARY, siteFaqs } from "@/lib/geo";
+import { listCreators } from "@/lib/market";
+import { absoluteUrl, SITE_NAME } from "@/lib/site";
 
 /**
- * /llms.txt (https://llmstxt.org): o site em markdown para IAs, com o perfil e
- * a sala ao vivo de cada criador com licença ativa. Lê o D1 a cada pedido (a
- * borda guarda por uma hora); sem banco, sai só com as páginas fixas.
+ * /llms.txt (llmstxt.org): o resumo do Avatara, as páginas principais, os
+ * avatares da vitrine e as perguntas frequentes, em Markdown, para as IAs.
+ * Na hora da requisição: o banco e o preço do minuto (siteFaqs) vêm do Worker.
+ * Se o D1 falhar, sai sem a lista de avatares.
  */
 export async function GET(): Promise<Response> {
-  await connection();
-  const creators = await listPublicCreators("llms");
-  const body = buildLlmsTxt({ site: siteUrl(), creators, feeBps: platformFeeBps() });
-  return new Response(body, { headers: LLMS_HEADERS });
+  await connection(); // fora do try: é o que tira a rota do build
+  let creators: Creator[] | null = null;
+  try {
+    creators = await listCreators();
+  } catch (err) {
+    console.error(JSON.stringify({ event: "llms_txt.creators_failed", error: String(err) }));
+  }
+  const body = llmsTxt({ name: SITE_NAME, summary: SITE_SUMMARY, faqs: siteFaqs(), creators, url: absoluteUrl });
+  return new Response(body, {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      // A versão sem avatares (D1 fora) fica pouco tempo no cache.
+      "Cache-Control": creators ? "public, max-age=3600" : "public, max-age=60",
+    },
+  });
 }

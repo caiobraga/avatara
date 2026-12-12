@@ -1,31 +1,23 @@
 import type { MetadataRoute } from "next";
 import { connection } from "next/server";
+import type { Creator } from "@/db/schema";
+import { sitemapEntries } from "@/lib/crawl";
 import { listCreators } from "@/lib/market";
 import { absoluteUrl } from "@/lib/site";
 
 /**
- * sitemap.xml: a home, o cadastro de criador, o llms.txt e o llms-full.txt e, de cada criador com licença
- * ativa, o perfil e a sala ao vivo. Lê o D1 a cada pedido; se o banco falhar,
- * o sitemap sai só com as páginas fixas em vez de dar erro.
+ * /sitemap.xml: a home, o cadastro, "Licencie o seu avatar" e, para cada
+ * criador com a licença ativa, o perfil e a sala ao vivo. Lê o banco na hora
+ * (o build não tem o D1) e não semeia: só lista. Se o D1 falhar, sai só a
+ * parte fixa.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  await connection();
-  const pages: MetadataRoute.Sitemap = [
-    { url: absoluteUrl("/"), changeFrequency: "daily", priority: 1 },
-    { url: absoluteUrl("/criador/novo"), changeFrequency: "monthly", priority: 0.6 },
-    { url: absoluteUrl("/llms.txt"), changeFrequency: "daily", priority: 0.5 },
-    { url: absoluteUrl("/llms-full.txt"), changeFrequency: "daily", priority: 0.5 },
-  ];
-  const creators = await listCreators().catch((err) => {
+  await connection(); // fora do try: é o que tira a rota do build
+  let creators: Creator[] = [];
+  try {
+    creators = await listCreators();
+  } catch (err) {
     console.error(JSON.stringify({ event: "sitemap.creators_failed", error: String(err) }));
-    return [];
-  });
-  for (const c of creators) {
-    const image = absoluteUrl(c.imageUrl);
-    pages.push(
-      { url: absoluteUrl(`/avatares/${c.id}`), lastModified: c.consentAt, changeFrequency: "weekly", priority: 0.8, images: [image] },
-      { url: absoluteUrl(`/ao-vivo/${c.id}`), lastModified: c.consentAt, changeFrequency: "weekly", priority: 0.7 },
-    );
   }
-  return pages;
+  return sitemapEntries(creators, absoluteUrl);
 }

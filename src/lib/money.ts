@@ -1,6 +1,4 @@
-import { intEnv } from "./env";
-
-/** Dinheiro é sempre centavos inteiros. Aqui formatamos, lemos texto e dividimos preços. */
+/** Dinheiro é sempre centavos inteiros. Aqui formatamos e lemos texto. */
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -35,14 +33,3 @@ export function parseBRLToCents(input: string): number | null {
   return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
 }
 
-/** Taxa da plataforma em pontos-base (2000 = 20%), validada: acima de 100% vale o padrão. */
-export function platformFeeBps(): number {
-  const n = intEnv("PLATFORM_FEE_BPS", 2000);
-  return n <= 10_000 ? n : 2000;
-}
-
-/** Divide um preço entre taxa da plataforma e parte do criador, em centavos inteiros. */
-export function splitAmount(priceCents: number, feeBps = platformFeeBps()) {
-  const platformFeeCents = Math.round((priceCents * feeBps) / 10_000);
-  return { platformFeeCents, creatorShareCents: priceCents - platformFeeCents };
-}
