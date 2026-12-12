@@ -34,7 +34,7 @@ export async function GET() {
       fal: has("FAL_KEY"),
       // O R2 guarda os retratos e os vídeos gravados pelo avatar.
       media: has("MEDIA_PUBLIC_URL"),
-      // Sem IP_HASH_SALT, o sal do IP é público e nenhum criador cadastrado consegue aprovar.
+      // Sem IP_HASH_SALT, o sal do IP é público e os cookies e links sem senha não funcionam (README).
       ipHashSalt: has("IP_HASH_SALT"),
       // O app do TikTok Shop Partner Center (as três variáveis), para levar os produtos à live.
       tiktokShop: tiktokShopConfigured(),
