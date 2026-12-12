@@ -40,7 +40,7 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   MiniMax pela fal (os vídeos; `falVoiceId`). Cada um falha sozinho e fica na voz padrão. Com o clone, a voz
   masculina libera o corpo inteiro. Revogar a licença apaga o clone da Anam e tira o da MiniMax do banco (ela o
   apaga depois de 7 dias sem falar).
-- **Gravar ao vivo com o meu avatar** (Vídeos, `LiveAvatarRecorder`, formato `live_record`): o criador fala e o
+- **Gravar ao vivo com o meu avatar** (Estúdio → "Meu avatar ao vivo", `LiveAvatarRecorder`, formato `live_record`): o criador fala e o
   avatar mexe a boca com a voz dele, na hora (Anam em áudio direto, `enableAudioPassthrough`; o microfone vai em
   PCM 16 kHz só quando há voz). Grava o avatar sozinho ou no canto por cima da tela; a gravação (até 5 min) vai
   para Vídeos com o selo de IA. Os minutos são pacotes de 1, 3 ou 5 (grátis do mês primeiro, depois Pix com o minuto
@@ -61,9 +61,13 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   OmniHuman na fal). Pago por Pix por minuto, como "Pedir um vídeo para mim", e começa sozinho depois do Pix. Numa
   gravação da tela, "Montar" põe o vídeo pronto do avatar no lugar do quadro da câmera (`recordings.layout`), com
   o som da gravação, e salva como gravação nova.
-- **Gravações** (`/criador/videos` → "Gravar um vídeo", `lib/recordings.ts`): o criador grava no site,
-  com a câmera ou a tela com a câmera no canto, com a voz dele, sem IA e sem cobrança (até 5 minutos,
-  60 por avatar). Cada gravação tem a página `/criador/videos/[id]`: nome, baixar, o editor (cortar,
+- **Estúdio** (`/criador/estudio`, `StudioRecorder`, contas da cena em `lib/scene.ts`): o lugar de gravar, no menu
+  do criador e no painel. "Eu na câmera" grava só a câmera (em pé), a tela com a câmera no canto ou só a tela, com
+  prévia ao vivo, escolha da câmera e do microfone, medidor de volume, canto, tamanho e formato da câmera, espelhar,
+  contagem, pausar e continuar; depois, assistir, baixar ou salvar. "Meu avatar ao vivo" é o `LiveAvatarRecorder`.
+  A página Vídeos só lista e leva ao Estúdio.
+- **Gravações** (Estúdio, `lib/recordings.ts`): o criador grava no site, com a voz dele, sem IA e sem cobrança
+  (até 5 minutos, 60 por avatar). Cada gravação tem a página `/criador/videos/[id]`: nome, baixar, o editor (cortar,
   legenda, música) com "Salvar no site", que troca o arquivo pela versão editada, e apagar. Os arquivos
   ficam privados no R2 (`recordings/`); só o navegador do criador lê, por `/api/recordings/[id]/video`.
 - **Meu vídeo, com a fala nova** (`/criador/avatar` → "Use o seu avatar", `lib/own-video.ts`): o criador

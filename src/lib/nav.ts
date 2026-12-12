@@ -47,6 +47,7 @@ export const ROLE_NAV: Record<AccountRole, RoleNav> = {
     items: [
       { href: "/criador", label: "Painel" },
       { href: "/criador/pedidos", label: "Pedidos" },
+      { href: "/criador/estudio", label: "Estúdio" },
       { href: "/criador/videos", label: "Vídeos" },
       { href: "/criador/avatar", label: "Meu avatar" },
       { href: "/criador/perfil", label: "Perfil" },
