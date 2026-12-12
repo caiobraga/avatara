@@ -9,7 +9,7 @@ import type { Faq } from "./geo";
 
 /**
  * As áreas privadas: login, painéis, pedidos, APIs e links com token. "/criador"
- * cobre o painel e as páginas dele; o link de consentimento leva um token na URL.
+ * cobre o painel e as páginas dele, o link de consentimento (com token) incluído.
  */
 export const PRIVATE_PATHS = [
   "/api/",
@@ -19,7 +19,6 @@ export const PRIVATE_PATHS = [
   "/empresa",
   "/live/",
   "/criador",
-  "/criador/consentimento/",
 ] as const;
 
 /** Páginas públicas dentro de uma área privada: licenciar o avatar fica aberto. */

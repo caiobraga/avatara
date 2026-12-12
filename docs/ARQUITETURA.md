@@ -186,7 +186,7 @@ Serviços externos: Anthropic (Claude, pelo `@anthropic-ai/sdk`); Anam (`api.ana
 - Mercado Livre, autenticação e autorização: https://developers.mercadolivre.com.br/pt_br/autenticacao-e-autorizacao
 - Mercado Livre, Clips por API (Global Selling): https://global-selling.mercadolibre.com/devsite/working-with-clips
 - TikTok Shop e voz de IA em LIVE: https://www.socialmediatoday.com/news/tiktok-bans-ai-generated-voices-in-shopping-livestreams/822977/
-- Avatar do Luo Yonghao (CNBC): https://www.nbclosangeles.com/news/business/money-report/ai-humans-in-china-just-proved-they-are-better-influencers-it-only-took-a-duo-7-hours-to-rake-in-more-than-7-million/3727949/
+- Avatar do Luo Yonghao (CNBC): https://www.cnbc.com/2025/06/19/ai-humans-in-china-just-proved-they-are-better-influencers.html
 - TikTok Shop no Brasil, primeiro ano: https://newsroom.tiktok.com/tiktok-shop-cresce-102-vezes-em-seu-primeiro-ano-no-brasil?lang=pt-BR
 - ElevenLabs, pagamentos a criadores de voz: https://elevenlabs.io/blog/22-million-earned-by-voice-creators-on-elevenlabs
 - Criadores que monetizam no Brasil: https://startups.com.br/pesquisas/so-22-dos-creators-no-brasil-ganham-com-conteudo-diz-pesquisa/

@@ -113,7 +113,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <JsonLd data={websiteJsonLd()} />
         {/* GEO: aponta o resumo em texto puro para leitores de IA (o React leva o link para o <head>). */}
         <link rel="alternate" type="text/plain" href="/llms.txt" title="Resumo do Avatara para leitores de IA" />
-        <Suspense fallback={<SiteHeader currencyPicker={currencyPicker} account={null} />}>
+        <Suspense fallback={<SiteHeader currencyPicker={currencyPicker} account={null} placeholder />}>
           <HeaderWithAccount currencyPicker={currencyPicker} />
         </Suspense>
         <div className="flex flex-1 flex-col pt-16">{children}</div>

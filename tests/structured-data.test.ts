@@ -66,7 +66,7 @@ describe("organização e site", () => {
     const site = websiteJsonLd();
     expect(org["@type"]).toBe("Organization");
     expect(org["@id"]).toBe(`${PUBLIC_URL}/#organization`);
-    expect(org.url).toBe(`${PUBLIC_URL}/`);
+    expect(org.url).toBe(PUBLIC_URL);
     expect(org.logo).toBe(`${PUBLIC_URL}/icon.svg`);
     // Nada inventado: sem redes sociais nem endereço.
     expect(org).not.toHaveProperty("sameAs");
@@ -82,7 +82,7 @@ describe("organização e site", () => {
   it("segue o APP_URL do ambiente", () => {
     process.env.APP_URL = "https://exemplo.test";
     expect(organizationJsonLd()["@id"]).toBe("https://exemplo.test/#organization");
-    expect(websiteJsonLd().url).toBe("https://exemplo.test/");
+    expect(websiteJsonLd().url).toBe("https://exemplo.test");
   });
 });
 

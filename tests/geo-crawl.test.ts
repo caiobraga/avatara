@@ -182,7 +182,7 @@ describe("rotas", () => {
   it("sitemap sem o D1: só as páginas fixas", async () => {
     listCreators.mockRejectedValue(new Error("D1 fora"));
     const { default: sitemap } = await import("@/app/sitemap");
-    expect((await sitemap()).map((e) => e.url)).toEqual([`${BASE}/`, `${BASE}/cadastro`, `${BASE}/criador/novo`]);
+    expect((await sitemap()).map((e) => e.url)).toEqual([BASE, `${BASE}/cadastro`, `${BASE}/criador/novo`]);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('"event":"sitemap.creators_failed"'));
   });
 

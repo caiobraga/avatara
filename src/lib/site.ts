@@ -18,7 +18,12 @@ export function siteUrl(): URL {
   }
 }
 
-/** URL absoluta de um caminho do site ("/avatares/x" → "https://…/avatares/x"). */
+/**
+ * URL absoluta de um caminho do site ("/avatares/x" → "https://…/avatares/x").
+ * A home sai sem a barra final ("https://…"), igual ao canonical que o Next escreve,
+ * para o canonical, o JSON-LD, o sitemap e o llms.txt darem o mesmo endereço.
+ */
 export function absoluteUrl(path: string): string {
-  return new URL(path, siteUrl()).toString();
+  const url = new URL(path, siteUrl());
+  return url.pathname === "/" && !url.search && !url.hash ? url.origin : url.toString();
 }

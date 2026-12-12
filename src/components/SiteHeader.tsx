@@ -48,9 +48,19 @@ function currentHref(items: NavItem[], pathname: string): string | null {
  * navegador (lib/nav.ts): visitante, empresa ou criador; com os dois perfis, um
  * seletor troca o menu. Abaixo de lg, os links ficam num painel que abre pelo
  * botão e fecha ao trocar de página ou com Esc. `account` null: ainda lendo o
- * perfil, a marca já aparece.
+ * perfil, a marca já aparece. `placeholder`: o fallback do Suspense, que fica no
+ * HTML junto com o menu de verdade; ele usa div em vez de header e nav, para a
+ * página ter um só cabeçalho e um só menu "Principal".
  */
-export function SiteHeader({ currencyPicker, account }: { currencyPicker: ReactNode; account: HeaderAccount | null }) {
+export function SiteHeader({
+  currencyPicker,
+  account,
+  placeholder = false,
+}: {
+  currencyPicker: ReactNode;
+  account: HeaderAccount | null;
+  placeholder?: boolean;
+}) {
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
@@ -110,14 +120,17 @@ export function SiteHeader({ currencyPicker, account }: { currencyPicker: ReactN
   const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-2";
   const showSwitcher = roles.length > 1 && role !== null;
 
+  const Bar = placeholder ? "div" : "header";
+  const Nav = placeholder ? "div" : "nav";
+
   return (
-    <header
+    <Bar
       className={`fixed inset-x-0 top-0 z-30 transition-[background,box-shadow,backdrop-filter] duration-300 ${
         overHero ? "bg-transparent" : "bg-white/90 shadow-[0_1px_0_rgba(30,22,67,0.08)] backdrop-blur-xl"
       }`}
     >
-      <nav
-        aria-label="Principal"
+      <Nav
+        aria-label={placeholder ? undefined : "Principal"}
         className={`mx-auto flex w-full items-center gap-1 text-sm ${
           home
             ? `max-w-[1440px] px-[19px] lg:px-[min(5.278%,76px)] ${overHero ? "h-[68px] lg:h-[clamp(80px,7.5vw,108px)]" : "h-16"}`
@@ -175,7 +188,7 @@ export function SiteHeader({ currencyPicker, account }: { currencyPicker: ReactN
             </svg>
           </button>
         )}
-      </nav>
+      </Nav>
 
       {open && nav && (
         <div
@@ -217,7 +230,7 @@ export function SiteHeader({ currencyPicker, account }: { currencyPicker: ReactN
           </div>
         </div>
       )}
-    </header>
+    </Bar>
   );
 }
 

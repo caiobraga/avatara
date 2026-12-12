@@ -219,6 +219,21 @@ async function TabsWithFaces() {
 const SOURCE_CLS = "inline-flex rounded-full px-2.5 py-1 text-[11px] font-medium";
 
 /** Cartão pequeno de número do mercado, com a fonte embaixo. */
+/** A fonte de um número da home: o nome que aparece e o endereço da publicação original. */
+type Source = { label: string; href: string };
+
+/** "Fonte: …" com link para a publicação original, para quem lê (e quem cita) conferir o número. */
+function SourceLink({ label, href }: Source) {
+  return (
+    <>
+      Fonte:{" "}
+      <a href={href} target="_blank" rel="noopener" className="underline decoration-current/40 underline-offset-2 hover:decoration-current">
+        {label}
+      </a>
+    </>
+  );
+}
+
 function StatCard({
   tag,
   value,
@@ -229,7 +244,7 @@ function StatCard({
   tag: string;
   value: ReactNode;
   caption: string;
-  source: string;
+  source: Source;
   delay: number;
 }) {
   return (
@@ -239,7 +254,9 @@ function StatCard({
         <div>
           <p className="text-brand mt-6 whitespace-nowrap text-2xl font-black tracking-tight sm:text-4xl">{value}</p>
           <p className="mt-2 text-sm text-foreground/75">{caption}</p>
-          <p className="mt-3 text-[11px] text-muted">{source}</p>
+          <p className="mt-3 text-[11px] text-muted">
+            <SourceLink {...source} />
+          </p>
         </div>
       </div>
     </Reveal>
@@ -285,10 +302,15 @@ async function MarketNumbers() {
                 <CountUp to={china.value} currency={china.currency} locale={china.locale} />
               </p>
               <p className="mt-3 max-w-md text-lg text-white/75">
-                vendidos em pouco mais de 6 horas pelo avatar de um influenciador chinês, mais do que a live do próprio
-                influenciador.
+                vendidos em mais de 6 horas pelos avatares de IA de um influenciador chinês e do seu parceiro de live, com
+                mais pedidos do que a live feita por ele mesmo.
               </p>
-              <p className="mt-4 text-xs text-white/60">Fonte: CNBC, jun. 2025 (¥ 55 milhões)</p>
+              <p className="mt-4 text-xs text-white/60">
+                <SourceLink
+                  label="CNBC, jun. 2025 (¥ 55 milhões)"
+                  href="https://www.cnbc.com/2025/06/19/ai-humans-in-china-just-proved-they-are-better-influencers.html"
+                />
+              </p>
             </div>
           </div>
         </Reveal>
@@ -296,8 +318,11 @@ async function MarketNumbers() {
         <StatCard
           tag="Brasil · TikTok Shop"
           value={<CountUp to={102} prefix="×" />}
-          caption="vendas diárias no primeiro ano no país"
-          source="Fonte: TikTok, mai. 2026"
+          caption="no valor médio vendido por dia, no primeiro ano no país"
+          source={{
+            label: "TikTok, jun. 2026",
+            href: "https://newsroom.tiktok.com/tiktok-shop-cresce-102-vezes-em-seu-primeiro-ano-no-brasil?lang=pt-BR",
+          }}
           delay={100}
         />
 
@@ -305,7 +330,10 @@ async function MarketNumbers() {
           tag="Licença de voz"
           value={<CountUp to={voice.value} currency={voice.currency} locale={voice.locale} />}
           caption="já pagos a criadores que licenciam a própria voz"
-          source="Fonte: ElevenLabs, 2026 (US$ 22 milhões)"
+          source={{
+            label: "ElevenLabs, 2026 (US$ 22 milhões)",
+            href: "https://elevenlabs.io/blog/22-million-earned-by-voice-creators-on-elevenlabs",
+          }}
           delay={180}
         />
 
@@ -316,8 +344,13 @@ async function MarketNumbers() {
               <p className="text-brand mt-6 text-5xl font-black tracking-tight">
                 <CountUp to={22} suffix="%" />
               </p>
-              <p className="mt-2 text-sm text-foreground/75">ganham dinheiro com o que criam</p>
-              <p className="mt-3 text-[11px] text-muted">Fonte: Favikon/People2Biz, 2025</p>
+              <p className="mt-2 text-sm text-foreground/75">dos 200 maiores criadores do país ganham dinheiro com o que criam</p>
+              <p className="mt-3 text-[11px] text-muted">
+                <SourceLink
+                  label="Favikon/People2Biz, 2025"
+                  href="https://www.favikon.com/resources/analysis-of-the-creator-economy-in-brazil"
+                />
+              </p>
             </div>
             {/* 50 pontinhos, 11 acesos: 22% */}
             <div className="grid grid-cols-10 gap-1.5 self-center" aria-hidden>
