@@ -63,9 +63,9 @@ body {
   background-color: white;
 }
 
+/* Mancha de cor suave: um gradiente radial no lugar de filter: blur(72px), que custa caro para pintar. */
 @utility glass-blob {
-  background: var(--brand-3);
-  filter: blur(72px);
+  background: radial-gradient(closest-side, var(--brand-3), transparent);
   opacity: .12;
   border-radius: 50%;
 }
@@ -108,28 +108,23 @@ body {
   animation: bob 6s ease-in-out infinite;
 }
 
-/* Revelar ao rolar (ver components/motion.tsx). */
+/*
+ * Revelar ao rolar (ver components/motion.tsx): só um deslize para cima. O conteúdo nunca
+ * fica invisível, para uma captura da página inteira sem rolar (Firecrawl, buscadores)
+ * mostrar todas as seções; e sem filter: blur, que pesa na pintura.
+ */
 .reveal {
-  opacity: 0;
-  transform: translateY(32px);
-  filter: blur(4px);
-  transition:
-    opacity 0.9s var(--ease-out-expo),
-    transform 0.9s var(--ease-out-expo),
-    filter 0.9s var(--ease-out-expo);
+  transform: translateY(24px);
+  transition: transform 0.9s var(--ease-out-expo);
   transition-delay: var(--reveal-delay, 0ms);
 }
 .reveal[data-visible="true"] {
-  opacity: 1;
   transform: none;
-  filter: none;
 }
 /* Sem JavaScript, o IntersectionObserver não roda: o conteúdo aparece direto. */
 @media (scripting: none) {
   .reveal {
-    opacity: 1;
     transform: none;
-    filter: none;
     transition: none;
   }
 }
@@ -141,9 +136,7 @@ body {
     animation: none !important;
   }
   .reveal {
-    opacity: 1;
     transform: none;
-    filter: none;
     transition: none;
   }
 }
