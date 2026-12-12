@@ -669,7 +669,7 @@ function StatePanel({
                 : "Os minutos deste pacote acabaram. As gravações estão em Vídeos."}
             </p>
             <Link
-              href={left > 0 ? `/criador/estudio?id=${encodeURIComponent(order.creatorId)}&modo=avatar` : `/criador/videos?id=${encodeURIComponent(order.creatorId)}`}
+              href={left > 0 ? `/criador/estudio?id=${encodeURIComponent(order.creatorId)}` : `/criador/videos?id=${encodeURIComponent(order.creatorId)}`}
               className={buttonClass("primary", "sm")}
             >
               {left > 0 ? "Gravar ao vivo agora" : "Ver os vídeos"}
