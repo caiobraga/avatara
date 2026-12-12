@@ -8,6 +8,9 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
  * das partes em <Suspense>.
  */
 const nextConfig: NextConfig = {
+  // Metadados sempre no <head>, para qualquer leitor: robôs que se passam por navegador
+  // (como os de IA, com user agent comum) recebiam o título e a descrição no fim do <body>.
+  htmlLimitedBots: /.*/,
   // 10 MB no corpo; a action recusa foto acima de 4,5 MB (limite da Anam) com mensagem no formulário.
   experimental: { serverActions: { bodySizeLimit: "10mb" } },
   // Cabeçalhos de segurança em todas as páginas (o public/_headers só vale para os assets).
