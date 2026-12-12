@@ -128,7 +128,7 @@ type SceneOrder = {
   format: string;
   productName: string;
   productImageKey: string | null;
-  creator: Pick<Creator, "imageUrl" | "bodyPhotoKey">;
+  creator: Pick<Creator, "imageUrl" | "bodyPhotoKey" | "videoPhotoKey">;
 };
 
 /**
@@ -138,8 +138,8 @@ type SceneOrder = {
 export async function startScene(order: SceneOrder, ipKey: string | null = null): Promise<boolean> {
   if (order.format !== "full_body" || order.status !== "awaiting_creator") return false;
   const [face, body, product] = await Promise.all([
-    // O rosto: o retrato do avatar.
-    imageInput({ url: order.creator.imageUrl }),
+    // O rosto: a "Foto para os vídeos" (nítida, real), senão o retrato do avatar.
+    imageInput({ key: order.creator.videoPhotoKey, url: order.creator.imageUrl }),
     imageInput({ key: order.creator.bodyPhotoKey }),
     imageInput({ key: order.productImageKey }),
   ]);

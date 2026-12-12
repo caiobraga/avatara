@@ -72,6 +72,8 @@ export const creators = sqliteTable(
      * Chave no R2, sem URL pública: vai à fal como data URI (lib/full-body.ts).
      */
     bodyPhotoKey: text("body_photo_key"),
+    /** "Foto para os vídeos": uma foto nítida do rosto (lib/video-photo.ts), que os modelos de vídeo usam no lugar do retrato da Anam. */
+    videoPhotoKey: text("video_photo_key"),
     /**
      * Visual novo (lib/look.ts): o trabalho na fal que faz a foto com o fundo e a
      * roupa escolhidos, e a prévia pronta (URL no R2) esperando o criador aprovar.
