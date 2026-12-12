@@ -29,6 +29,9 @@ import {
   createCreator,
   createLiveOrder,
   createOrder,
+  createAvatarVoiceOrder,
+  createLiveRecordOrder,
+  createOwnVideoOrder,
   createSpeechEdit,
   getCreator,
   getOrder,
@@ -55,6 +58,7 @@ import { isProvider, PROVIDERS } from "@/lib/providers";
 import { CURRENCY_COOKIE } from "@/lib/region";
 import { ScriptConfigError, ScriptRetryError } from "@/lib/script";
 import { rememberOrder } from "@/lib/visitor";
+import { deleteRecording, getRecording, renameRecording } from "@/lib/recordings";
 import { currentAccountId } from "@/lib/auth";
 
 /** `field`: o campo que deu erro, para o formulário levar a pessoa até ele (opcional). */
@@ -685,6 +689,36 @@ export async function removeCoverAction(creatorId: string): Promise<FormState> {
   return run(async () => removeCreatorCover(await requireLookCreator(creatorId)), "Capa tirada.", "Não deu agora.");
 }
 
+/** Uma gravação de um avatar deste navegador (lib/recordings.ts). */
+async function requireOwnRecording(id: string) {
+  const rec = await getRecording(id.slice(0, 40));
+  if (!rec) throw new ActionError("Gravação não encontrada.");
+  await requireLookCreator(rec.creatorId);
+  return rec;
+}
+
+/** Muda o nome de uma gravação. */
+export async function renameRecordingAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return run(
+    async () => renameRecording((await requireOwnRecording(String(formData.get("id") ?? ""))).id, String(formData.get("title") ?? "")),
+    "Nome salvo.",
+    "Não deu para salvar o nome agora.",
+  );
+}
+
+/** Apaga uma gravação e o arquivo, e volta para a lista de vídeos. */
+export async function deleteRecordingAction(id: string): Promise<FormState> {
+  let creatorId: string;
+  try {
+    const rec = await requireOwnRecording(id);
+    creatorId = rec.creatorId;
+    await deleteRecording(rec);
+  } catch (err) {
+    return { error: errorMessage(err, "Não deu para apagar agora.") };
+  }
+  redirect(`/criador/videos?id=${encodeURIComponent(creatorId)}&de=gravados`);
+}
+
 /** Gera a prévia de um visual novo (fundo e roupa) para o criador aprovar. */
 export async function startLookAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const background = String(formData.get("background") ?? "");
@@ -727,6 +761,81 @@ export async function editSpeechAction(_prev: FormState, formData: FormData): Pr
     return { error: errorMessage(err, "Não deu para refazer o vídeo agora. Tente de novo.") };
   }
   await rememberOrder(id);
+  redirect(`/pedidos/${id}`);
+}
+
+/**
+ * Vídeo próprio: o vídeo (e o trecho do áudio) já foram para o R2 pela rota
+ * /api/own-video; aqui nasce o pedido com o Pix.
+ */
+export async function createOwnVideoAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const creatorId = String(formData.get("creatorId") ?? "").slice(0, 60);
+  let id: string;
+  try {
+    if (formData.get("itsMe") !== "on") throw new ActionError("Confirme que é você no vídeo.");
+    const creator = await getCreator(creatorId);
+    if (!creator || !(await canManageCreator(creator))) throw new ActionError("Só o dono do avatar pede este vídeo.");
+    const audioKey = String(formData.get("audioKey") ?? "").slice(0, 200);
+    id = await createOwnVideoOrder({
+      creatorId,
+      videoKey: String(formData.get("videoKey") ?? "").slice(0, 200),
+      audioKey: formData.get("voice") === "clone" && audioKey ? audioKey : null,
+      fala: String(formData.get("fala") ?? "").slice(0, 6000),
+      productName: String(formData.get("productName") ?? ""),
+    });
+  } catch (err) {
+    if (!(err instanceof ActionError || err instanceof UnavailableError)) {
+      console.error(JSON.stringify({ event: "order.own_video_failed", creatorId, error: String(err) }));
+    }
+    return { error: errorMessage(err, "Não deu para criar o pedido agora. Tente de novo.") };
+  }
+  await rememberOrder(id);
+  redirect(`/pedidos/${id}`);
+}
+
+/** "Com o meu avatar": o avatar fala o áudio de uma gravação; o pedido vai para o Pix. */
+export async function createAvatarVoiceAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const recordingId = String(formData.get("recordingId") ?? "").slice(0, 40);
+  const provider = formData.get("provider") === "omnihuman" ? "omnihuman" : "kling";
+  let id: string;
+  try {
+    await requireOwnRecording(recordingId);
+    id = await createAvatarVoiceOrder({
+      recordingId,
+      audioKey: String(formData.get("audioKey") ?? "").slice(0, 200),
+      seconds: Number(formData.get("seconds")),
+      provider,
+    });
+  } catch (err) {
+    if (!(err instanceof ActionError || err instanceof UnavailableError)) {
+      console.error(JSON.stringify({ event: "order.avatar_voice_failed", recordingId, error: String(err) }));
+    }
+    return { error: errorMessage(err, "Não deu para criar o pedido agora. Tente de novo.") };
+  }
+  await rememberOrder(id);
+  redirect(`/pedidos/${id}`);
+}
+
+/** Compra (ou pega dos grátis do mês) minutos de "Gravar ao vivo com o meu avatar". */
+export async function createLiveRecordOrderAction(creatorId: string, minutes: number): Promise<FormState> {
+  let id: string;
+  try {
+    const creator = await getCreator(String(creatorId).slice(0, 60));
+    if (!creator || !(await canManageCreator(creator))) throw new ActionError("Só o dono do avatar grava com ele.");
+    id = await createLiveRecordOrder({ creatorId: creator.id, minutes: Number(minutes) });
+  } catch (err) {
+    if (!(err instanceof ActionError || err instanceof UnavailableError)) {
+      console.error(JSON.stringify({ event: "order.live_record_failed", creatorId, error: String(err) }));
+    }
+    return { error: errorMessage(err, "Não deu para pegar os minutos agora. Tente de novo.") };
+  }
+  await rememberOrder(id);
+  const order = await getOrder(id);
+  // Grátis: já foi dado como pago (fica pronto em instantes) e a gravação começa nesta página. Com Pix, vai pagar.
+  if (order && order.amountCents === 0 && order.status !== "awaiting_payment") {
+    refresh();
+    return { ok: "Minutos prontos. Pode gravar." };
+  }
   redirect(`/pedidos/${id}`);
 }
 

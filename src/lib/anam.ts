@@ -105,7 +105,14 @@ async function modelFor(avatarId: string): Promise<string | null> {
 export async function createSessionToken(input: {
   name: string;
   avatarId: string;
-  voiceId: string;
+  /** Sem voz no modo `passthrough`: o áudio vem do navegador. */
+  voiceId?: string;
+  /**
+   * Áudio direto: o navegador manda o áudio (a voz do criador, ao vivo) e o avatar
+   * mexe a boca com ele; sem LLM e sem a voz da Anam.
+   * Docs: https://anam.ai/docs/javascript-sdk/examples/custom-tts
+   */
+  passthrough?: boolean;
   /** Teto da sessão em segundos (a live paga usa a reserva da sessão). Padrão: 300. */
   maxSessionSeconds?: number;
   /** Rótulo para achar a sessão depois (findSessionsByLabel). */
@@ -117,16 +124,24 @@ export async function createSessionToken(input: {
   const data = await call<{ sessionToken: string }>("/auth/session-token", {
     method: "POST",
     body: JSON.stringify({
-      personaConfig: {
-        name: input.name,
-        avatarId: input.avatarId,
-        ...(model ? { avatarModel: model } : {}),
-        voiceId: input.voiceId,
-        llmId: "CUSTOMER_CLIENT_V1", // o texto vem do nosso Claude
-        languageCode: "pt",
-        maxSessionLengthSeconds: Math.max(30, Math.floor(input.maxSessionSeconds ?? MAX_SESSION_SECONDS)),
-        skipGreeting: true,
-      },
+      personaConfig: input.passthrough
+        ? {
+            name: input.name,
+            avatarId: input.avatarId,
+            ...(model ? { avatarModel: model } : {}),
+            enableAudioPassthrough: true,
+            maxSessionLengthSeconds: Math.max(30, Math.floor(input.maxSessionSeconds ?? MAX_SESSION_SECONDS)),
+          }
+        : {
+            name: input.name,
+            avatarId: input.avatarId,
+            ...(model ? { avatarModel: model } : {}),
+            voiceId: input.voiceId,
+            llmId: "CUSTOMER_CLIENT_V1", // o texto vem do nosso Claude
+            languageCode: "pt",
+            maxSessionLengthSeconds: Math.max(30, Math.floor(input.maxSessionSeconds ?? MAX_SESSION_SECONDS)),
+            skipGreeting: true,
+          },
       // Vídeo em pé (768×1152, o maior em pé que a Anam aceita), como numa live de celular.
       // "high" começa no perfil de bitrate alto: sem ele, a sessão abre borrada e melhora aos poucos.
       sessionOptions: { videoWidth: 768, videoHeight: 1152, videoQuality: "high" },

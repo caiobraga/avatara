@@ -24,8 +24,6 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   mais a **licença de imagem por minuto** que o criador define (de R$ 1,00 a R$ 100,00). O criador
   recebe a licença inteira; a plataforma fica só com o minuto de plataforma (12/12/2026: sem corte da licença).
   Um vídeo de 25 a 45 s é 1 minuto (arredondado para cima).
-  O econômico agora é o Kling AI Avatar v2 **Pro** (US$ 0,115/s, `KLING_MINUTE_CENTS`). Desde 12/12/2026 o corpo
-  inteiro é subsidiado: R$ 15,00 o minuto de plataforma no premium e R$ 5,00 no econômico, abaixo do custo da fal (decisão 25).
 - **Vídeo pronto, para o criador** (`/pedidos/[id]`, `components/orders/VideoTools.tsx`):
   - "Editar este vídeo": cortar o começo e o fim, legenda com a fala e música de fundo (arquivo do
     criador), no navegador e sem cobrança. O vídeo vem pela nossa origem (`/api/orders/[id]/video`)
@@ -37,10 +35,32 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   "Sair de todos os aparelhos" e trocar a senha. Cadastrar um avatar exige a conta. Um avatar com conta só é
   cuidado por quem entra nela; um avatar antigo (só o cookie do navegador) mostra "Proteja o seu avatar" e passa
   para a conta ao criar ou entrar. Ainda sem "Esqueci a senha" (falta um serviço de e-mail).
+- **Gravar ao vivo com o meu avatar** (Vídeos, `LiveAvatarRecorder`, formato `live_record`): o criador fala e o
+  avatar mexe a boca com a voz dele, na hora (Anam em áudio direto, `enableAudioPassthrough`; o microfone vai em
+  PCM 16 kHz só quando há voz). Grava o avatar sozinho ou no canto por cima da tela; a gravação (até 5 min) vai
+  para Vídeos com o selo de IA. Os minutos são pacotes de 1, 3 ou 5 (grátis do mês primeiro, depois Pix com o minuto
+  da Anam), reservados e medidos pela Anam como os da live (lib/live.ts, `hasLiveMinutes`).
+  O econômico agora é o Kling AI Avatar v2 **Pro** (US$ 0,115/s, `KLING_MINUTE_CENTS`). Desde 12/12/2026 o corpo
+  inteiro é subsidiado: R$ 15,00 o minuto de plataforma no premium e R$ 5,00 no econômico, abaixo do custo da fal (decisão 25).
 - **Minutos grátis do uso próprio** (`FREE_SELF_MINUTES_PER_MONTH` em lib/pricing.ts, `freeMinutesLeft` em
   lib/market.ts, `orders.free_minutes`): cada avatar tem 3 minutos grátis por mês (UTC) nos vídeos de si mesmo, em
   qualquer formato (lives não). O que passa paga só o minuto de plataforma. Um pedido todo grátis não tem Pix: vira
   pago na hora. Pedido cancelado, recusado, barrado ou que falhou devolve os minutos.
+- **Com o meu avatar** (página de uma gravação, `createAvatarVoiceOrder`, formato `avatar_voice`): o áudio da
+  gravação (WAV, tirado no navegador, até 59 s) faz o retrato do avatar falar, com a boca em sincronia (Kling ou
+  OmniHuman na fal). Pago por Pix por minuto, como "Pedir um vídeo para mim", e começa sozinho depois do Pix. Numa
+  gravação da tela, "Montar" põe o vídeo pronto do avatar no lugar do quadro da câmera (`recordings.layout`), com
+  o som da gravação, e salva como gravação nova.
+- **Gravações** (`/criador/videos` → "Gravar um vídeo", `lib/recordings.ts`): o criador grava no site,
+  com a câmera ou a tela com a câmera no canto, com a voz dele, sem IA e sem cobrança (até 5 minutos,
+  60 por avatar). Cada gravação tem a página `/criador/videos/[id]`: nome, baixar, o editor (cortar,
+  legenda, música) com "Salvar no site", que troca o arquivo pela versão editada, e apagar. Os arquivos
+  ficam privados no R2 (`recordings/`); só o navegador do criador lê, por `/api/recordings/[id]/video`.
+- **Meu vídeo, com a fala nova** (`/criador/avatar` → "Use o seu avatar", `lib/own-video.ts`): o criador
+  manda um vídeo que gravou (câmera ou tela com o rosto) e escreve outra fala. A MiniMax clona a voz de
+  um trecho do vídeo, fala o texto nessa voz, e a Sync Labs (lipsync-2) sincroniza a boca, tudo na fal.
+  Só no uso próprio (provedor `sync`, nunca oferecido às lojas), R$ 29,90 por minuto
+  (`OWN_VIDEO_MINUTE_CENTS`). Os arquivos enviados saem do R2 quando o vídeo fica pronto.
 - **Visual do avatar** (`/criador/avatar`, `lib/look.ts`): fundo e roupa prontos; a fal
   (`nano-banana-pro/edit`, precisa de `FAL_KEY`) faz a prévia e, aprovada, ela vira um avatar novo
   na Anam com a mesma voz. A voz (feminina ou masculina) muda no Perfil.

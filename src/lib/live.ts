@@ -24,6 +24,8 @@ export const LIVE_TICK_SECONDS = 15;
 const STALE_SESSION_SECONDS = 45;
 /** O token da Anam vale 120 s: até lá, uma sessão que ainda não apareceu pode abrir. */
 const TOKEN_GRACE_SECONDS = 130;
+/** Teto de uma sessão de "Gravar ao vivo" (a gravação guardada vai até 5 minutos). */
+export const LIVE_RECORD_SESSION_SECONDS = 300;
 /** A Anam não abre sessões mais curtas que isto. */
 export const LIVE_MIN_START_SECONDS = 30;
 
@@ -145,9 +147,9 @@ async function settleSession(orderId: string, s: LiveSession, now: Date): Promis
  * fecha a conta da sessão. Se a licença foi pausada ou o pedido mudou, a
  * sessão é encerrada pelo servidor e a resposta traz `stop` com o motivo.
  */
-/** Pedidos com minutos medidos pela sessão da Anam: a live. */
+/** Pedidos com minutos medidos pela sessão da Anam: a live e "Gravar ao vivo com o meu avatar". */
 export function hasLiveMinutes(o: Pick<Order, "kind" | "format">): boolean {
-  return o.kind === "live";
+  return o.kind === "live" || o.format === "live_record";
 }
 
 export async function tickLive(orderId: string, close = false): Promise<{ remaining: number; stop?: string }> {
@@ -196,7 +198,9 @@ export async function startLiveSession(orderId: string): Promise<{ sessionToken:
   if (remaining < LIVE_MIN_START_SECONDS) {
     throw new LiveError("Restam menos de 30 segundos: não dá para abrir outra sessão.", 409);
   }
-  const reserve = Math.min(remaining, sessionMaxSeconds());
+  // Gravar ao vivo: cada sessão vira uma gravação, que vai até 5 minutos.
+  const passthrough = order.format === "live_record";
+  const reserve = Math.min(remaining, passthrough ? LIVE_RECORD_SESSION_SECONDS : sessionMaxSeconds());
   const label = `avatara-live-${crypto.randomUUID()}`;
   // Reserva com compare-and-set: duas aberturas juntas não reservam duas vezes.
   const reserved = await db
@@ -224,7 +228,7 @@ export async function startLiveSession(orderId: string): Promise<{ sessionToken:
     const sessionToken = await createSessionToken({
       name: c.name,
       avatarId: c.anamAvatarId!,
-      voiceId: c.anamVoiceId!,
+      ...(passthrough ? { passthrough: true } : { voiceId: c.anamVoiceId! }),
       maxSessionSeconds: reserve,
       clientLabel: label,
       maxSessions: 1,

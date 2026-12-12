@@ -58,7 +58,12 @@ export class OrderEditError extends Error {}
 
 /** Só um vídeo que ainda espera o Pix pode ser editado (a live não tem roteiro). */
 export function canEditOrder(o: Pick<Order, "status" | "kind"> & { format?: Order["format"] }): boolean {
-  return o.status === "awaiting_payment" && o.kind === "video";
+  return o.status === "awaiting_payment" && o.kind === "video" && !hasCreatorSource(o);
+}
+
+/** O vídeo próprio e "Com o meu avatar" vêm de uma gravação do criador: sem roteiro da IA para refazer nem produto para editar. */
+export function hasCreatorSource(o: { format?: Order["format"] }): boolean {
+  return o.format === "own_video" || o.format === "avatar_voice" || o.format === "live_record";
 }
 
 /** Só um pedido que ainda espera o Pix pode ser cancelado. */
@@ -82,6 +87,8 @@ export function cancelDecision(status: OrderStatus, pix: PixStatus | null): "can
  */
 export function orderProvider(o: Pick<Order, "provider" | "format">): AvatarProvider {
   if (isProvider(o.provider) && PROVIDERS[o.provider].format === o.format) return o.provider;
+  // "Com o meu avatar" usa o motor de corpo inteiro (Kling ou OmniHuman) com outro formato.
+  if (o.format === "avatar_voice" && isProvider(o.provider)) return o.provider;
   return Object.values(PROVIDERS).find((p) => p.format === o.format)?.id ?? "anam";
 }
 
