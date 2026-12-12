@@ -9,7 +9,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
-import { creatorConsents, creatorOutfits, type Creator, type CreatorOutfit } from "@/db/schema";
+import { creatorConsents, creatorOutfits, creators, type Creator, type CreatorOutfit } from "@/db/schema";
 import { AnamError, anamConfigured, createAvatarFromPhoto, deleteAvatar } from "./anam";
 import { QuotaError, refundQuota, takeQuota } from "./guard";
 import { newId } from "./ids";
@@ -115,8 +115,27 @@ async function createOutfit(creator: Creator, input: { name: string; frame: Blob
     frameKey,
     createdAt: new Date().toISOString(),
   };
+  // A licença pode ter sido revogada enquanto a Anam criava o avatar. A revogação desliga a
+  // licença antes de listar os visuais: conferir de novo depois do insert fecha a janela.
+  if (!(await stillLicensed(creator.id))) return discardOutfit(row);
   await db.insert(creatorOutfits).values(row);
+  if (!(await stillLicensed(creator.id))) return discardOutfit(row);
   return row;
+}
+
+/** A licença do criador continua ativa, lida agora do banco. */
+async function stillLicensed(creatorId: string): Promise<boolean> {
+  const [c] = await db
+    .select({ consentStatus: creators.consentStatus, licenseActive: creators.licenseActive })
+    .from(creators)
+    .where(eq(creators.id, creatorId));
+  return c?.consentStatus === "accepted" && c.licenseActive;
+}
+
+/** Desfaz um visual criado durante uma revogação ou pausa: Anam, R2 e banco. */
+async function discardOutfit(row: CreatorOutfit): Promise<never> {
+  await eraseOutfit(row);
+  throw new OutfitError("O avatar precisa da licença ativa para ganhar um visual novo.", 409);
 }
 
 async function eraseOutfit(o: CreatorOutfit): Promise<void> {

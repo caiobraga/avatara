@@ -1,5 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { and, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { creatorConsents, creators, orders, type Creator, type CreatorConsent } from "@/db/schema";
 import { AnamError, anamConfigured, createAvatarFromPhoto, defaultVoice, deleteAvatar } from "./anam";
@@ -242,9 +242,15 @@ async function takeAvatarQuota(creatorId: string): Promise<boolean> {
   }
 }
 
+/** Chave da foto tirada do vídeo de consentimento: a revogação apaga a mesma chave. */
+function consentPhotoKey(creator: Pick<Creator, "id" | "handle">): string {
+  const slug = creator.handle.replace(/^@/, "").toLowerCase();
+  return `avatars/${slug}-${creator.id}-foto.jpg`;
+}
+
 async function activateAvatar(creator: Creator, frame: Blob, paid: boolean): Promise<string | undefined> {
   const slug = creator.handle.replace(/^@/, "").toLowerCase();
-  const photoKey = await putBlob(`avatars/${slug}-${creator.id}-foto.jpg`, frame, "image/jpeg");
+  const photoKey = await putBlob(consentPhotoKey(creator), frame, "image/jpeg");
   const photoUrl = photoKey ? publicUrl(photoKey) : null;
   const gender = creator.liveAvatar?.gender ?? "F";
   const patch: Partial<Creator> = {
@@ -290,64 +296,107 @@ async function activateAvatar(creator: Creator, frame: Blob, paid: boolean): Pro
   return notice;
 }
 
+const REVOKED_ORDER_REASON = "O criador revogou a licença do avatar.";
+
+/** A revogação já apagou tudo o que o criador e as tentativas de consentimento guardavam. */
+function revokeCleanedUp(creator: Creator, attempts: CreatorConsent[]): boolean {
+  return (
+    creator.consentStatus === "revoked" &&
+    !creator.anamAvatarId &&
+    !creator.previewVideoUrl &&
+    creator.imageUrl === PLACEHOLDER_PORTRAIT &&
+    attempts.every((a) => !a.videoKey && !a.frameKey)
+  );
+}
+
+/** Roda um passo da limpeza; uma falha vai para o log e não para os outros passos. */
+async function cleanupStep(event: string, creatorId: string, fn: () => Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    console.error(JSON.stringify({ event, creatorId, error: String(err) }));
+  }
+}
+
 /**
  * Revoga a licença de vez (diferente de pausar): apaga o rosto na Anam, a foto,
  * o vídeo parado e os vídeos de consentimento no R2, e recusa os pedidos que
- * esperavam aprovação. Fica só o registro de que houve consentimento e
- * revogação, com as datas (LGPD art. 8, § 5º, e art. 11). Os vídeos já
+ * esperavam aprovação ou gravação. Fica só o registro de que houve consentimento
+ * e revogação, com as datas (LGPD art. 8, § 5º, e art. 11). Os vídeos já
  * entregues aos vendedores não são apagados.
+ *
+ * Primeiro desliga a licença e recusa os pedidos numa escrita só: se algo falhar
+ * depois, o avatar já não grava nem vende. Depois apaga o rosto, e só então
+ * limpa os campos. Chamar de novo num avatar revogado termina a limpeza que
+ * ficou pela metade; com tudo limpo, não faz nada.
  */
 export async function revokeConsent(creatorId: string): Promise<void> {
-  const [creator] = await db.select().from(creators).where(eq(creators.id, creatorId));
-  if (!creator) throw new ConsentError("Criador não encontrado.");
-  if (creator.demo) throw new ConsentError("Este é um avatar de demonstração: a licença dele não pode ser revogada.");
-  if (creator.consentStatus === "revoked") return;
+  const [found] = await db.select().from(creators).where(eq(creators.id, creatorId));
+  if (!found) throw new ConsentError("Criador não encontrado.");
+  if (found.demo) throw new ConsentError("Este é um avatar de demonstração: a licença dele não pode ser revogada.");
+  const attempts = await db.select().from(creatorConsents).where(eq(creatorConsents.creatorId, creatorId));
+  if (revokeCleanedUp(found, attempts)) return;
 
-  if (creator.anamAvatarId) {
-    try {
-      await deleteAvatar(creator.anamAvatarId);
-    } catch (err) {
-      // O resto da revogação segue; o id fica no log para apagar à mão.
-      console.error(
-        JSON.stringify({ event: "consent.anam_delete_failed", creatorId, avatarId: creator.anamAvatarId, error: String(err) }),
-      );
-    }
+  // 1. Licença desligada (compare-and-set no status lido) e pedidos recusados, na mesma transação.
+  // Os pedidos só mudam se o avatar ficou mesmo revogado.
+  const revoked = sql`exists (select 1 from ${creators} where ${creators.id} = ${creatorId} and ${creators.consentStatus} = 'revoked')`;
+  const [switched] = await db.batch([
+    db
+      .update(creators)
+      .set({ consentStatus: "revoked", licenseActive: false })
+      .where(and(eq(creators.id, creatorId), eq(creators.consentStatus, found.consentStatus)))
+      .returning({ id: creators.id }),
+    db
+      .update(orders)
+      .set({ status: "rejected", statusReason: REVOKED_ORDER_REASON, recordingStartedAt: null, recordingTokenHash: null })
+      .where(and(eq(orders.creatorId, creatorId), inArray(orders.status, ["awaiting_creator", "generating"]), revoked)),
+  ]);
+  let creator = found;
+  if (switched.length === 0) {
+    // Outra escrita mudou o status entre a leitura e a revogação: só segue se ela também revogou.
+    const [fresh] = await db.select().from(creators).where(eq(creators.id, creatorId));
+    if (fresh?.consentStatus !== "revoked") throw new ConsentError("O avatar mudou agora. Tente de novo.");
+    creator = fresh;
   }
 
-  // Os visuais extras são outros avatares com o mesmo rosto, e os vídeos do estúdio mostram o rosto: saem junto.
-  await deleteAllOutfits(creatorId);
-  await deleteCreatorVideos(creatorId);
+  // 2. Apaga o rosto. Os visuais extras são outros avatares com o mesmo rosto, e os
+  // vídeos do estúdio mostram o rosto: saem junto. O id da Anam fica no log para apagar à mão.
+  const avatarId = creator.anamAvatarId;
+  if (avatarId) await cleanupStep("consent.anam_delete_failed", creatorId, () => deleteAvatar(avatarId));
+  await cleanupStep("consent.outfits_delete_failed", creatorId, () => deleteAllOutfits(creatorId));
+  await cleanupStep("consent.videos_delete_failed", creatorId, () => deleteCreatorVideos(creatorId));
+  await cleanupStep("consent.blobs_delete_failed", creatorId, () =>
+    deleteBlobs([
+      keyFromPublicUrl(creator.imageUrl),
+      keyFromPublicUrl(creator.previewVideoUrl),
+      // A foto do quadro do consentimento fica no R2 mesmo depois de o retrato da Anam tomar o lugar dela.
+      consentPhotoKey(creator),
+      ...attempts.flatMap((a) => [a.videoKey, a.frameKey]),
+    ]),
+  );
 
-  const attempts = await db.select().from(creatorConsents).where(eq(creatorConsents.creatorId, creatorId));
-  await deleteBlobs([
-    keyFromPublicUrl(creator.imageUrl),
-    keyFromPublicUrl(creator.previewVideoUrl),
-    ...attempts.flatMap((a) => [a.videoKey, a.frameKey]),
-  ]);
-
+  // 3. Limpa os campos. Uma nova tentativa (revoked com campos ainda cheios) refaz os passos 2 e 3.
   const now = new Date().toISOString();
-  await db
-    .update(creatorConsents)
-    .set({ videoKey: null, frameKey: null, revokedAt: now })
-    .where(eq(creatorConsents.creatorId, creatorId));
-  await db
-    .update(creatorConsents)
-    .set({ status: "rejected", statusReason: "Licença revogada." })
-    .where(and(eq(creatorConsents.creatorId, creatorId), inArray(creatorConsents.status, ["waiting", "checking", "review"])));
-  await db
-    .update(creators)
-    .set({
-      consentStatus: "revoked",
-      licenseActive: false,
-      anamAvatarId: null,
-      anamVoiceId: null,
-      imageUrl: PLACEHOLDER_PORTRAIT,
-      previewVideoUrl: null,
-      liveAvatar: { ...creator.liveAvatar, gender: creator.liveAvatar?.gender ?? "F" },
-    })
-    .where(eq(creators.id, creatorId));
-  await db
-    .update(orders)
-    .set({ status: "rejected", statusReason: "O criador revogou a licença do avatar." })
-    .where(and(eq(orders.creatorId, creatorId), eq(orders.status, "awaiting_creator")));
+  await db.batch([
+    db
+      .update(creatorConsents)
+      .set({ videoKey: null, frameKey: null, revokedAt: sql`coalesce(${creatorConsents.revokedAt}, ${now})` })
+      .where(eq(creatorConsents.creatorId, creatorId)),
+    db
+      .update(creatorConsents)
+      .set({ status: "rejected", statusReason: "Licença revogada." })
+      .where(
+        and(eq(creatorConsents.creatorId, creatorId), inArray(creatorConsents.status, ["waiting", "checking", "review"])),
+      ),
+    db
+      .update(creators)
+      .set({
+        anamAvatarId: null,
+        anamVoiceId: null,
+        imageUrl: PLACEHOLDER_PORTRAIT,
+        previewVideoUrl: null,
+        liveAvatar: { ...creator.liveAvatar, gender: creator.liveAvatar?.gender ?? "F" },
+      })
+      .where(and(eq(creators.id, creatorId), eq(creators.consentStatus, "revoked"))),
+  ]);
 }
