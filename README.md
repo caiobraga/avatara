@@ -16,7 +16,7 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   - sem chave ou sem créditos, a sala segue com o vídeo parado da mesma pessoa, voz do aparelho e legenda.
 - **Contratar um vídeo** (`/avatares/[id]`):
   - a IA escreve o roteiro no jeito do criador e barra produtos proibidos e promessas enganosas;
-  - o pagamento é por Pix (AbacatePay, Modo Teste);
+  - o pagamento é por Pix, cartão de crédito (até 12x) ou boleto (AbacatePay, Modo Teste);
   - o criador aprova (ou pré-aprova os roteiros que passam na revisão);
   - na página do pedido, o avatar realista (Anam) fala o roteiro e o navegador grava o vídeo vertical (9:16, com o selo "Avatar de IA · #publi"), que vai para o R2. Sem gerador de vídeo de fora.
 - **Preço por minuto de vídeo** (`lib/pricing.ts`): gravado ou ao vivo, é o mesmo minuto.
@@ -105,7 +105,7 @@ Lari Pets e Leo Games.
 
 - Next.js 16 em **Cloudflare Workers** (OpenNext), com **D1**, **R2** e Rate Limiting (freio de rajada no chat).
 - Claude Opus 5.5 (`@anthropic-ai/sdk`): conversa em streaming com ferramenta; roteiro e revisão com saída estruturada.
-- Anam (`@anam-ai/js-sdk`) para o avatar realista: ao vivo e nos vídeos de produto (gravados no navegador com `MediaRecorder`). AbacatePay v2 para Pix.
+- Anam (`@anam-ai/js-sdk`) para o avatar realista: ao vivo e nos vídeos de produto (gravados no navegador com `MediaRecorder`). AbacatePay v2 para Pix (transparente) e para cartão e boleto (checkout).
 - Drizzle ORM, Tailwind 4.
 
 ## Rodar localmente
@@ -174,7 +174,10 @@ requisição é curto demais para o Next.js.
    os comandos padrão não aplicam as migrações, e o código novo falha num banco antigo
    (ex.: a 0001 tira `orders.seller_email`, NOT NULL).
 5. Ajuste `APP_URL` no `wrangler.jsonc` para o endereço final e publique de novo.
-   Na AbacatePay (Modo Teste), cadastre o webhook `https://<seu-app>/api/webhooks/abacatepay`.
+   Na AbacatePay (Modo Teste), cadastre o webhook `https://<seu-app>/api/webhooks/abacatepay` com os eventos
+   `transparent.completed` (Pix) e `checkout.completed` (cartão e boleto). Um webhook não muda depois de criado:
+   para um evento novo, crie outro com a mesma URL e o mesmo segredo. A chave da API precisa das permissões
+   `TRANSPARENT:CREATE`, `TRANSPARENT:READ`, `PRODUCT:CREATE`, `CHECKOUT:CREATE` e `CHECKOUT:READ`.
 
 Confira tudo em `/api/health`: o banco, cada integração configurada (inclusive o
 sal do IP) e o país detectado.

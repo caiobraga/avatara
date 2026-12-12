@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
     paidAt: string | null;
     selfUse?: boolean;
     pixId?: string | null;
+    checkoutId?: string | null;
+    checkoutAmountCents?: number | null;
     statusReason?: string;
   },
   autoApprove: false,
@@ -37,13 +39,26 @@ vi.mock("@/db", async () => {
         const paying = patch.status === "awaiting_creator";
         if (paying && params.some((v) => typeof v === "number" && v !== o.amountCents)) return [];
         if (paying && params.some((v) => typeof v === "string" && v.startsWith("pix_") && v !== o.pixId)) return [];
+        // O checkout precisa ser o atual e do valor de agora (checkout_amount_cents = amount_cents).
+        const bill = params.some((v) => typeof v === "string" && v.startsWith("bill_"));
+        if (paying && params.some((v) => typeof v === "string" && v.startsWith("bill_") && v !== o.checkoutId)) return [];
+        if (paying && bill && o.checkoutAmountCents !== o.amountCents) return [];
         Object.assign(o, patch);
         return [{ id: o.id }];
       }
       if (!o) return [];
       return joined
         ? [{ orders: o, creators: { id: "c1", autoApprove: state.autoApprove, licenseActive: true, demo: state.demo } }]
-        : [{ amount: o.amountCents, status: o.status, id: o.id, pixId: o.pixId }];
+        : [
+            {
+              amount: o.amountCents,
+              status: o.status,
+              id: o.id,
+              pixId: o.pixId,
+              checkoutId: o.checkoutId,
+              checkoutAmount: o.checkoutAmountCents,
+            },
+          ];
     };
     const q = {
       from: () => q,
@@ -101,6 +116,25 @@ describe("markOrderPaid", () => {
     await expect(markOrderPaid("p1", 14900)).resolves.toBe(false);
     expect(state.order?.status).toBe("cancelled");
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("pix.paid_not_applied"));
+  });
+
+  it("cartão ou boleto do checkout atual, com o valor certo, paga o pedido", async () => {
+    state.order = { ...state.order!, checkoutId: "bill_1", checkoutAmountCents: 14900 };
+    await expect(markOrderPaid("p1", 14900, undefined, "bill_1")).resolves.toBe(true);
+    expect(state.order?.status).toBe("awaiting_creator");
+  });
+
+  it("checkout aberto antes de uma edição de preço não paga o pedido e deixa o aviso de devolução", async () => {
+    state.order = { ...state.order!, amountCents: 19900, checkoutId: "bill_1", checkoutAmountCents: 14900 };
+    await expect(markOrderPaid("p1", undefined, undefined, "bill_1")).resolves.toBe(false);
+    expect(state.order?.status).toBe("awaiting_payment");
+    expect(state.order?.statusReason).toContain("cartão ou boleto de antes da edição");
+  });
+
+  it("um checkout que não é o do pedido não paga", async () => {
+    state.order = { ...state.order!, checkoutId: "bill_novo", checkoutAmountCents: 14900 };
+    await expect(markOrderPaid("p1", 14900, undefined, "bill_velho")).resolves.toBe(false);
+    expect(state.order?.status).toBe("awaiting_payment");
   });
 
   it("Pix com o valor certo passa o pedido para o criador aprovar", async () => {
