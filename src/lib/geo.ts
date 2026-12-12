@@ -7,14 +7,14 @@
  * hora (o minuto de plataforma vem do ambiente), então chame no servidor.
  */
 import { formatBRL } from "./money";
-import { FREE_SELF_MINUTES_PER_MONTH, LICENSE_MINUTE_MAX_CENTS, LICENSE_MINUTE_MIN_CENTS, platformMinuteCents } from "./pricing";
+import { DEFAULT_LICENSE_MINUTE_CENTS, FREE_SELF_MINUTES_PER_MONTH, LICENSE_MINUTE_MAX_CENTS, LICENSE_MINUTE_MIN_CENTS, platformMinuteCents } from "./pricing";
 
 /** Uma frase: o que é o Avatara. */
 export const SITE_TAGLINE = "Live commerce com avatares de IA de criadores";
 
 /** O parágrafo que abre o llms.txt e descreve a organização no JSON-LD. */
 export const SITE_SUMMARY =
-  "O Avatara é um marketplace brasileiro de live commerce em que criadores de conteúdo licenciam o próprio avatar de IA (rosto e voz). O público conversa ao vivo, em português, com o avatar realista, e lojistas do TikTok Shop, da Shopee e do Mercado Livre contratam vídeos de produto e lives. Cada vídeo ou live que uma loja contrata é aprovado pelo criador, identificado como IA (#publi) e pago por Pix.";
+  "O Avatara é um marketplace brasileiro de live commerce em que criadores de conteúdo licenciam o próprio avatar de IA (rosto e voz). O público conversa ao vivo, em português, com o avatar realista, e lojistas do TikTok Shop, da Shopee e do Mercado Livre contratam vídeos de produto e lives. Cada vídeo ou live que uma loja contrata é aprovado pelo criador, identificado como IA (#publi) e pago por Pix, cartão ou boleto.";
 
 export interface Faq {
   question: string;
@@ -26,6 +26,8 @@ export function siteFaqs(): Faq[] {
   const platform = formatBRL(platformMinuteCents());
   const licenseMin = formatBRL(LICENSE_MINUTE_MIN_CENTS);
   const licenseMax = formatBRL(LICENSE_MINUTE_MAX_CENTS);
+  const example = formatBRL(DEFAULT_LICENSE_MINUTE_CENTS);
+  const exampleTotal = formatBRL(platformMinuteCents() + DEFAULT_LICENSE_MINUTE_CENTS);
   return [
     {
       question: "O que é o Avatara?",
@@ -34,7 +36,7 @@ export function siteFaqs(): Faq[] {
     },
     {
       question: "Quanto custa um vídeo com um avatar?",
-      answer: `A cobrança é por minuto de vídeo, gravado ou ao vivo. Quem contrata paga o minuto de plataforma (a partir de ${platform}, no avatar de rosto e ombros) mais a licença de imagem que o criador define, de ${licenseMin} a ${licenseMax} por minuto. O tempo é arredondado para cima: um vídeo de até 1 minuto conta como 1 minuto.`,
+      answer: `A cobrança é por minuto de vídeo, gravado ou ao vivo. Quem contrata paga o minuto de plataforma (a partir de ${platform}, no avatar de rosto e ombros) mais a licença de imagem que o criador define, de ${licenseMin} a ${licenseMax} por minuto. Exemplo: com a licença de ${example}, o minuto sai por ${exampleTotal}. O tempo é arredondado para cima: um vídeo de até 1 minuto conta como 1 minuto.`,
     },
     {
       question: "Quanto o criador recebe?",
@@ -59,7 +61,7 @@ export function siteFaqs(): Faq[] {
     {
       question: "Como é o pagamento?",
       answer:
-        "Por Pix, em reais. O preço também aparece na moeda local do visitante, como valor aproximado pelo câmbio do dia. Hoje o Pix roda no Modo Teste da AbacatePay.",
+        "Em reais, por Pix, cartão de crédito (em até 12x) ou boleto, pela AbacatePay. O preço também aparece na moeda local do visitante, como valor aproximado pelo câmbio do dia. Hoje os pagamentos rodam no Modo Teste da AbacatePay: nada é cobrado de verdade.",
     },
     {
       question: "O criador pode usar o próprio avatar?",
@@ -68,7 +70,7 @@ export function siteFaqs(): Faq[] {
     {
       question: "Os avatares da vitrine são pessoas reais?",
       answer:
-        "Os oito avatares de demonstração (Lu Beleza, Rafa Tech, Nina Casa e outros) são personas fictícias, com rostos de banco licenciados pela Anam. Os avatares de criadores reais passam pelo vídeo de consentimento.",
+        "Os oito avatares de demonstração (Lu Beleza, Rafa Tech, Nina Casa e outros) são personas fictícias, com rostos do catálogo da Anam, licenciados para demonstração. Os avatares de criadores reais passam pelo vídeo de consentimento.",
     },
   ];
 }

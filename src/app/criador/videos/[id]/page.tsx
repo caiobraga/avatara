@@ -70,7 +70,7 @@ async function Recording({ params }: { params: PageProps<"/criador/videos/[id]">
       ]
     : [];
   const STATUS: Record<string, string> = {
-    awaiting_payment: "Esperando o Pix",
+    awaiting_payment: "Esperando o pagamento",
     awaiting_creator: "Pago, começando",
     generating: "Gerando",
     ready: "Pronto",
@@ -124,7 +124,7 @@ async function Recording({ params }: { params: PageProps<"/criador/videos/[id]">
                         {STATUS[o.status] ?? o.status}
                       </Badge>
                       <Link href={`/pedidos/${o.id}`} className="text-sm font-semibold text-brand hover:underline">
-                        {o.status === "awaiting_payment" ? "Pagar o Pix" : "Ver o pedido"}
+                        {o.status === "awaiting_payment" ? "Pagar o pedido" : "Ver o pedido"}
                       </Link>
                     </div>
                     {o.status === "ready" && o.videoUrl && (

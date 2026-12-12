@@ -31,7 +31,7 @@ import { myOrderIds } from "@/lib/visitor";
 export const metadata: Metadata = { title: "Painel da empresa", robots: { index: false } };
 
 const NEEDS_YOU: Partial<Record<CompanyOrderRow["status"], string>> = {
-  awaiting_payment: "Pagar o Pix",
+  awaiting_payment: "Pagar o pedido",
   failed: "Tentar de novo",
 };
 
@@ -61,7 +61,7 @@ export default async function CompanyPanelPage({ searchParams }: PageProps<"/emp
 
   const stats = [
     { label: "Em andamento", value: String(summary.inProgress), href: "/empresa/pedidos?status=andamento" },
-    { label: "Esperando o Pix", value: String(summary.awaitingPayment), href: "/empresa/pedidos?status=pagamento" },
+    { label: "Esperando o pagamento", value: String(summary.awaitingPayment), href: "/empresa/pedidos?status=pagamento" },
     { label: "Vídeos prontos", value: String(summary.ready), href: "/empresa/pedidos?status=prontos" },
     { label: "Gasto neste mês", value: money.brl(summary.spentThisMonthCents), href: null },
   ];
@@ -77,7 +77,7 @@ export default async function CompanyPanelPage({ searchParams }: PageProps<"/emp
     {
       done: list.length > 0,
       title: "Peça o primeiro vídeo",
-      text: "Escolha um avatar na vitrine e pague com Pix.",
+      text: "Escolha um avatar na vitrine e pague por Pix, cartão ou boleto.",
       href: "/#vitrine",
       cta: "Ver os avatares",
     },

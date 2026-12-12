@@ -170,7 +170,7 @@ function PhoneMock({ panel, active }: { panel: TabPanel; active: boolean }) {
               <p className="font-semibold">Licença do avatar</p>
               <p className="flex justify-between"><span>Consentimento</span><span className="text-emerald-600">✓ ativo</span></p>
               <p className="flex justify-between"><span>Aprovar cada roteiro</span><span className="text-emerald-600">✓</span></p>
-              <p className="flex justify-between"><span>Preço por minuto</span><span className="font-bold">R$ 5,00</span></p>
+              <p className="flex justify-between"><span>Licença por minuto</span><span className="font-bold">R$ 5,00</span></p>
             </div>
           )}
         </div>
