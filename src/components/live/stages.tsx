@@ -27,6 +27,8 @@ export interface StageApi {
 export interface StageProps {
   creatorId: string;
   posterUrl: string;
+  /** Texto alternativo do retrato (ex.: "Avatar de IA de Lu Beleza"): é o conteúdo do palco antes do vídeo. */
+  posterAlt: string;
   idleVideoUrl: string | null;
   onReady: (api: StageApi) => void;
   onSubtitle: (text: string) => void;
@@ -52,7 +54,7 @@ export interface AnamStageProps extends StageProps {
 }
 
 export function AnamStage(props: AnamStageProps) {
-  const { creatorId, posterUrl, idleVideoUrl, onReady, onSubtitle, onFallback, onSpeaking } = props;
+  const { creatorId, posterUrl, posterAlt, idleVideoUrl, onReady, onSubtitle, onFallback, onSpeaking } = props;
   const { keepAlive = false, onAudioStream } = props;
   const videoId = `anam-video-${creatorId}`;
   const [live, setLive] = useState(false);
@@ -197,7 +199,7 @@ export function AnamStage(props: AnamStageProps) {
 
   return (
     <div className="absolute inset-0">
-      <IdleVisual posterUrl={posterUrl} idleVideoUrl={idleVideoUrl} hidden={live} />
+      <IdleVisual posterUrl={posterUrl} posterAlt={posterAlt} idleVideoUrl={idleVideoUrl} hidden={live} />
       <video
         id={videoId}
         autoPlay
@@ -237,7 +239,7 @@ async function pickVoice(gender: "F" | "M"): Promise<SpeechSynthesisVoice | unde
 }
 
 export function VoiceStage(props: VoiceStageProps) {
-  const { posterUrl, idleVideoUrl, gender, pitch, rate, onReady, onSubtitle, onSpeaking } = props;
+  const { posterUrl, posterAlt, idleVideoUrl, gender, pitch, rate, onReady, onSubtitle, onSpeaking } = props;
   const voiceRef = useRef<SpeechSynthesisVoice | undefined>(undefined);
   const [speaking, setSpeaking] = useState(false);
 
@@ -346,7 +348,7 @@ export function VoiceStage(props: VoiceStageProps) {
 
   return (
     <div className="absolute inset-0">
-      <IdleVisual posterUrl={posterUrl} idleVideoUrl={idleVideoUrl} hidden={false} />
+      <IdleVisual posterUrl={posterUrl} posterAlt={posterAlt} idleVideoUrl={idleVideoUrl} hidden={false} />
       {speaking && (
         <div className="absolute inset-x-0 top-16 flex justify-center" aria-hidden>
           <span className="flex h-6 items-end gap-0.5 rounded-full bg-black/45 px-3 py-1 backdrop-blur">
@@ -365,14 +367,33 @@ export function VoiceStage(props: VoiceStageProps) {
 }
 
 /** Vídeo parado da mesma pessoa (ou o retrato), enquanto o ao vivo não está no ar. */
-function IdleVisual({ posterUrl, idleVideoUrl, hidden }: { posterUrl: string; idleVideoUrl: string | null; hidden: boolean }) {
+function IdleVisual({
+  posterUrl,
+  posterAlt,
+  idleVideoUrl,
+  hidden,
+}: {
+  posterUrl: string;
+  posterAlt: string;
+  idleVideoUrl: string | null;
+  hidden: boolean;
+}) {
   return (
     <div className={`absolute inset-0 transition-opacity duration-700 ${hidden ? "opacity-0" : "opacity-100"}`}>
       {idleVideoUrl ? (
-        <video src={idleVideoUrl} poster={posterUrl} autoPlay muted loop playsInline className="size-full object-cover" />
+        <video
+          src={idleVideoUrl}
+          poster={posterUrl}
+          autoPlay
+          muted
+          loop
+          playsInline
+          aria-label={posterAlt}
+          className="size-full object-cover"
+        />
       ) : (
         // eslint-disable-next-line @next/next/no-img-element -- retrato do avatar
-        <img src={posterUrl} alt="" className="animate-breathe size-full object-cover object-top" />
+        <img src={posterUrl} alt={posterAlt} className="animate-breathe size-full object-cover object-top" />
       )}
     </div>
   );

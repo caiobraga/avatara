@@ -7,7 +7,7 @@ import { LogoMark } from "@/components/Logo";
 import { SiteHeader } from "@/components/SiteHeader";
 import { CURRENCIES } from "@/lib/currency";
 import { getRegion } from "@/lib/region";
-import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
+import { LLMS_TXT_PATH, SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
@@ -21,7 +21,11 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
   category: "shopping",
-  openGraph: { type: "website", locale: "pt_BR", siteName: SITE_NAME },
+  // A versão em markdown do site para IAs. Uma página com `alternates` próprio repete este link (pageAlternates).
+  alternates: { types: { "text/markdown": LLMS_TXT_PATH } },
+  // A imagem vem de opengraph-image.png (com o texto alternativo do .alt.txt); título e descrição, de cada
+  // página. A url "/" é a da home: as páginas indexáveis definem o próprio openGraph (pageOpenGraph).
+  openGraph: { type: "website", locale: "pt_BR", siteName: SITE_NAME, url: "/" },
   twitter: { card: "summary_large_image" },
   // Páginas sem `robots` próprio são indexáveis; a prévia grande da imagem vale nos resultados.
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large" } },
