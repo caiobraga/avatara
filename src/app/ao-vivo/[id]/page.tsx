@@ -9,7 +9,7 @@ import { getCreator, hasLiveVideo, listProducts } from "@/lib/market";
 import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script-schema";
-import { creatorMetadata } from "@/lib/site";
+import { asSentence, creatorMetadata } from "@/lib/site";
 
 /** Os metadados e a página leem o mesmo criador: uma consulta só por requisição. */
 const loadCreator = cache(getCreator);
@@ -39,17 +39,33 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
   const [products, money] = await Promise.all([listProducts(creator.id), moneyFormatter()]);
   const live = creator.liveAvatar;
   const first = firstName(creator.name);
+  const realtime = hasLiveVideo(creator);
+  const showcase =
+    products.length === 0 ? "" : products.length === 1 ? ", e mostra o produto da sala" : `, e mostra os ${products.length} produtos da sala`;
+  const about = [
+    `${creator.name} (${creator.handle}) é um avatar de IA${creator.demo ? " de uma persona de demonstração" : ""}.`,
+    asSentence(creator.bio),
+    `Na sala, você conversa com ${first} em português, por texto ou, se o navegador permitir, pelo microfone. ${first} responde ${
+      realtime ? "com rosto e voz em tempo real" : "com a voz do aparelho e legenda"
+    }${showcase}.`,
+    "Todo o conteúdo é gerado por IA e identificado como publicidade (#publi).",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
+  // A descrição da sala sai no HTML do servidor: quem não clica em "Entrar na sala" (buscadores,
+  // leitores de tela, IAs) sabe quem é o avatar, como conversar e o que está à venda.
   return (
-    <div className="space-y-5">
+    <article className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="max-w-2xl">
           <Link href="/" className="text-sm text-muted hover:text-foreground">
             ← Vitrine
           </Link>
           <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
             Ao vivo com <span className="text-brand">{first}</span>
           </h1>
+          <p className="mt-2 text-sm text-muted">{about}</p>
         </div>
         <Link
           href={`/avatares/${creator.id}`}
@@ -72,7 +88,7 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
           backdrop: (live?.look ?? DEFAULT_LOOK).backdrop,
           pitch: live?.pitch ?? 1,
           rate: live?.rate ?? 1,
-          realtime: hasLiveVideo(creator),
+          realtime,
         }}
         products={products.map((p) => ({
           id: p.id,
@@ -83,6 +99,6 @@ async function Room({ params }: { params: PageProps<"/ao-vivo/[id]">["params"] }
           url: p.url,
         }))}
       />
-    </div>
+    </article>
   );
 }

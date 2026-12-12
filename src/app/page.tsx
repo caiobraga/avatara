@@ -4,21 +4,23 @@ import { connection } from "next/server";
 import { cache, Suspense, type ReactNode } from "react";
 import { Coverflow, type CoverItem } from "@/components/Coverflow";
 import { JsonLd } from "@/components/JsonLd";
+import { Faq, HowItWorks } from "@/components/Faq";
 import { CountUp, Reveal } from "@/components/motion";
 import { ProductTabs, type TabPanel } from "@/components/ProductTabs";
 import { IdleVideo } from "@/components/IdleVideo";
 import { AiBadge, backdropStyle, LiveBadge, Portrait } from "@/components/ui";
 import type { Creator } from "@/db/schema";
+import { CREATOR_SHARE_PERCENT, faqJsonLd, MIN_VIDEO_PRICE_CENTS } from "@/lib/faq";
 import { DEFAULT_LOOK, PLACEHOLDER_PORTRAIT } from "@/lib/looks";
 import { listCreators } from "@/lib/market";
 import { NICHES } from "@/lib/personas";
 import { portraitSrcSet } from "@/lib/portrait";
 import { ensureSeeded } from "@/lib/seed";
 import { localAmount, moneyFormatter } from "@/lib/region";
-import { absoluteUrl, SITE_DESCRIPTION, SITE_NAME } from "@/lib/site";
+import { absoluteUrl, pageAlternates, SITE_DESCRIPTION, SITE_NAME } from "@/lib/site";
 
 /** Aba da seção de produtos: o rosto vem do influenciador do banco com este id. */
-type TabConfig = Omit<TabPanel, "image" | "backdrop"> & { creatorId: string };
+type TabConfig = Omit<TabPanel, "image" | "imageAlt" | "backdrop"> & { creatorId: string };
 
 const TABS: TabConfig[] = [
   {
@@ -87,9 +89,15 @@ const VITRINE_SIZES = "(min-width: 1184px) 268px, (min-width: 1024px) 23vw, (min
 const MARQUEE = ["TikTok Shop", "Shopee", "Mercado Livre", "Amazon", "Pix", "Português do Brasil", "Avatar de IA", "#publi", "Consentimento", "80% para o criador"];
 
 // A vitrine filtrada (?nicho=…) é a mesma página: a canônica é sempre a home.
-export const metadata: Metadata = { alternates: { canonical: "/" } };
+export const metadata: Metadata = { alternates: pageAlternates("/") };
 
-/** Quem é o site, para os buscadores (schema.org): organização e site, ligados pelo @id. */
+/** Centavos como preço do schema.org ("149.00"). */
+const schemaPrice = (cents: number) => (cents / 100).toFixed(2);
+
+/**
+ * Quem é o site, para os buscadores (schema.org): organização, site, o serviço
+ * oferecido e as perguntas frequentes da página, ligados pelo @id.
+ */
 function homeJsonLd() {
   return {
     "@context": "https://schema.org",
@@ -111,6 +119,50 @@ function homeJsonLd() {
         description: SITE_DESCRIPTION,
         publisher: { "@id": absoluteUrl("/#organization") },
       },
+      {
+        "@type": "Service",
+        "@id": absoluteUrl("/#service"),
+        name: "Avatares de IA de criadores para live commerce",
+        serviceType: "Licenciamento de avatar de IA, live com avatar e vídeo de produto",
+        description: SITE_DESCRIPTION,
+        url: absoluteUrl("/"),
+        provider: { "@id": absoluteUrl("/#organization") },
+        areaServed: { "@type": "Country", name: "Brasil" },
+        availableLanguage: "pt-BR",
+        audience: [
+          { "@type": "Audience", audienceType: "Criadores de conteúdo" },
+          { "@type": "BusinessAudience", audienceType: "Lojistas do TikTok Shop, da Shopee e do Mercado Livre" },
+        ],
+        hasOfferCatalog: {
+          "@type": "OfferCatalog",
+          name: "O que o avatar faz",
+          itemListElement: [
+            {
+              "@type": "Offer",
+              name: "Live com avatar de IA",
+              description:
+                "O público conversa com o avatar por texto ou voz, em português, no navegador. Ele responde no jeito do criador e mostra o produto na tela.",
+              url: absoluteUrl("/ao-vivo/demo-lubeleza"),
+            },
+            {
+              "@type": "AggregateOffer",
+              name: "Vídeo de produto com avatar de IA",
+              description:
+                "Vídeo vertical 9:16 para TikTok Shop, Shopee e Mercado Livre, com roteiro aprovado pelo criador, selo de IA e #publi. Pago no Pix.",
+              priceCurrency: "BRL",
+              lowPrice: schemaPrice(MIN_VIDEO_PRICE_CENTS),
+              url: absoluteUrl("/#vitrine"),
+            },
+            {
+              "@type": "Offer",
+              name: "Licença do avatar para criadores",
+              description: `O criador licencia o próprio avatar com um vídeo de consentimento, define o preço e recebe ${CREATOR_SHARE_PERCENT}% de cada vídeo no Pix.`,
+              url: absoluteUrl("/criador/novo"),
+            },
+          ],
+        },
+      },
+      faqJsonLd(),
     ],
   };
 }
@@ -164,14 +216,18 @@ export default function Home({ searchParams }: PageProps<"/">) {
             </p>
           </div>
 
-          <div className="animate-fade-up relative mx-auto w-full max-w-sm [animation-delay:300ms]">
+          <figure className="animate-fade-up relative mx-auto w-full max-w-sm [animation-delay:300ms]">
+            <figcaption className="sr-only">
+              Exemplo de live: o avatar de IA da Lu Beleza apresenta o Sérum Vitamina C 10% do TikTok Shop, e a criadora
+              recebe 80% de cada vídeo.
+            </figcaption>
             <div className="overflow-hidden rounded-[34px] shadow-2xl ring-1 ring-white/10">
               <Suspense fallback={<div className="aspect-[3/4] bg-gradient-to-b from-[#fbcfe8] to-[#ddd6fe]" />}>
                 <HeroFace />
               </Suspense>
             </div>
             <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold backdrop-blur">
-              <span className="size-2 animate-pulse rounded-full bg-rose-500" /> AO VIVO · Lu Beleza
+              <span aria-hidden className="size-2 animate-pulse rounded-full bg-rose-500" /> AO VIVO · Lu Beleza
             </div>
             <AiBadge className="absolute right-4 top-4" />
             <div className="animate-bob absolute -bottom-6 left-2 flex items-center gap-3 rounded-2xl bg-white p-3 text-ink shadow-xl sm:-left-10">
@@ -192,23 +248,27 @@ export default function Home({ searchParams }: PageProps<"/">) {
               <p className="text-white/70">Para a criadora</p>
               <p className="text-base font-bold">80% de cada vídeo</p>
             </div>
-          </div>
+          </figure>
         </div>
 
         {/* faixa contínua */}
         <div className="relative border-t border-white/10 py-4">
-          {/* Duas cópias iguais, cada uma com o espaço final (pr-10): -50% cai no início exato da segunda. */}
+          {/* Duas cópias iguais, cada uma com o espaço final (pr-10): -50% cai no início exato da segunda.
+              O texto da faixa vem do CSS (data-label): no HTML, as palavras ficam só uma vez, na lista abaixo. */}
           <div
             aria-hidden
             className="flex w-max animate-marquee whitespace-nowrap text-sm font-medium text-white/50 hover:[animation-play-state:paused]"
           >
             {[...MARQUEE, ...MARQUEE].map((m, i) => (
-              <span key={i} className="flex items-center gap-10 pr-10">
-                {m} <span className="text-white/20">✦</span>
-              </span>
+              <span
+                key={i}
+                data-label={m}
+                data-sep="✦"
+                className="flex items-center gap-10 pr-10 before:content-[attr(data-label)] after:text-white/20 after:content-[attr(data-sep)]"
+              />
             ))}
           </div>
-          <ul className="sr-only">
+          <ul className="sr-only" aria-label="Onde o Avatara funciona e o que ele garante">
             {MARQUEE.map((m) => (
               <li key={m}>{m}</li>
             ))}
@@ -239,6 +299,9 @@ export default function Home({ searchParams }: PageProps<"/">) {
         </Reveal>
       </section>
 
+      {/* COMO FUNCIONA */}
+      <HowItWorks />
+
       {/* VITRINE */}
       <section id="vitrine" className="relative scroll-mt-20 bg-gradient-to-b from-transparent via-white to-transparent py-20">
         <Suspense fallback={<div className="mx-auto h-[520px] max-w-6xl animate-pulse rounded-3xl bg-black/5" />}>
@@ -267,6 +330,9 @@ export default function Home({ searchParams }: PageProps<"/">) {
           </div>
         </Reveal>
       </section>
+
+      {/* PERGUNTAS FREQUENTES */}
+      <Faq />
 
       {/* CHAMADA FINAL */}
       <section className="mx-auto w-full max-w-6xl px-4 pb-24">
@@ -323,7 +389,7 @@ async function HeroFace() {
         src={src}
         srcSet={srcSet}
         sizes={srcSet ? HERO_SIZES : undefined}
-        alt="Avatar da Lu Beleza"
+        alt="Avatar de IA da Lu Beleza"
         fetchPriority="high"
         decoding="async"
         className="animate-breathe absolute inset-0 size-full object-cover"
@@ -346,6 +412,7 @@ async function TabsWithFaces() {
     return {
       ...t,
       image: c?.imageUrl ?? PLACEHOLDER_PORTRAIT,
+      imageAlt: c ? `Avatar de IA de ${c.name} na tela do celular` : "Avatar de IA na tela do celular",
       backdrop: c ? backdropOf(c) : DEFAULT_LOOK.backdrop,
     };
   });
@@ -535,7 +602,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
 
       <div className="mx-auto w-full max-w-6xl space-y-6 px-4">
         <div className="flex flex-wrap items-end gap-3">
-          <h3 className="mr-auto text-2xl font-extrabold tracking-tight">Todos os avatares</h3>
+          <h2 className="mr-auto text-2xl font-extrabold tracking-tight">Todos os avatares</h2>
           <nav aria-label="Filtrar por nicho" className="flex flex-wrap gap-1 text-sm">
             <Link
               href="/#vitrine"
@@ -571,7 +638,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
                   <Link href={`/ao-vivo/${c.id}`} tabIndex={-1} aria-hidden className="relative block overflow-hidden">
                     <Portrait
                       src={c.imageUrl}
-                      alt={`Avatar de ${c.name}`}
+                      alt={`Avatar de IA de ${c.name}`}
                       backdrop={backdropOf(c)}
                       sizes={VITRINE_SIZES}
                       className="aspect-[3/4] transition duration-700 ease-out-expo group-hover:scale-[1.05]"
@@ -580,7 +647,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
                     <AiBadge className="absolute bottom-2 left-2" />
                   </Link>
                   <div className="p-3">
-                    <p className="font-semibold leading-tight">{c.name}</p>
+                    <h3 className="font-semibold leading-tight">{c.name}</h3>
                     <p className="text-xs text-muted">{c.handle}</p>
                     <p className="mt-1 text-xs font-semibold text-brand-2">{money.fmt(c.priceCents)}/vídeo</p>
                     <div className="mt-3 flex gap-1.5">

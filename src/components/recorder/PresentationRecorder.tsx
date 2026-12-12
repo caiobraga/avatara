@@ -520,6 +520,7 @@ export function PresentationRecorder({ creator, firstName }: { creator: Recorder
   const stageProps = {
     creatorId: creator.id,
     posterUrl: creator.imageUrl,
+    posterAlt: `Avatar de IA de ${creator.name}`,
     idleVideoUrl: creator.idleVideoUrl,
     onReady,
     onSubtitle,

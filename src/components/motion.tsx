@@ -45,8 +45,9 @@ export function Reveal({
 
 /**
  * Conta de 0 até o valor quando aparece na tela. O HTML do servidor já traz o
- * valor final, que fica visível sem JavaScript e com menos movimento; o leitor
- * de tela lê o sr-only.
+ * valor final, que fica visível sem JavaScript e com menos movimento. Durante a
+ * contagem, o valor final fica só para o leitor de tela (sr-only) e o número
+ * que sobe é desenhado pelo CSS, então o texto da página nunca traz o número duas vezes.
  */
 export function CountUp({
   to,
@@ -103,18 +104,22 @@ export function CountUp({
       cancelAnimationFrame(raf);
     };
   }, [to, duration]);
+  const animating = progress < 1;
   return (
     <span ref={ref} className="tabular-nums">
-      <span className="sr-only">
+      <span className={animating ? "sr-only" : undefined}>
         {prefix}
         {fmt.format(to)}
         {suffix}
       </span>
-      <span aria-hidden>
-        {prefix}
-        {fmt.format(to * progress)}
-        {suffix}
-      </span>
+      {/* O número que sobe vem do CSS (data-count): no HTML, o valor aparece uma vez só, o final. */}
+      {animating && (
+        <span
+          aria-hidden
+          data-count={`${prefix}${fmt.format(to * progress)}${suffix}`}
+          className="after:content-[attr(data-count)]"
+        />
+      )}
     </span>
   );
 }

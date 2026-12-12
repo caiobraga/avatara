@@ -110,7 +110,7 @@ export function Coverflow({ items }: { items: CoverItem[] }) {
                   src={item.imageUrl}
                   srcSet={portraitSrcSet(item.imageUrl)}
                   sizes="(min-width: 640px) 300px, 260px"
-                  alt={`Avatar de ${item.name}`}
+                  alt={`Avatar de IA de ${item.name}`}
                   loading="lazy"
                   decoding="async"
                   className={`absolute inset-0 size-full object-cover object-top ${offset === 0 ? "animate-breathe" : ""}`}
@@ -120,7 +120,7 @@ export function Coverflow({ items }: { items: CoverItem[] }) {
                   <AiBadge />
                 </div>
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-4 pt-16 text-white">
-                  <p className="text-xl font-bold">{item.name}</p>
+                  <h3 className="text-xl font-bold">{item.name}</h3>
                   <p className="text-xs text-white/70">
                     {item.handle} · <span className="capitalize">{item.niches.join(" · ")}</span>
                   </p>

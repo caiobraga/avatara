@@ -291,6 +291,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
   const stageProps = {
     creatorId: creator.id,
     posterUrl: creator.imageUrl,
+    posterAlt: `Avatar de IA de ${creator.name}`,
     idleVideoUrl: creator.idleVideoUrl,
     onReady,
     onSubtitle: setSubtitle,
@@ -324,7 +325,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
         <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 rounded-full bg-black/45 py-1 pl-1 pr-3 text-white backdrop-blur">
             {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar */}
-            <img src={creator.imageUrl} alt="" className="size-8 rounded-full bg-white/20 object-cover object-top" />
+            <img src={creator.imageUrl} alt={`Retrato de ${creator.name}, avatar de IA`} className="size-8 rounded-full bg-white/20 object-cover object-top" />
             <div className="leading-tight">
               <p className="text-sm font-semibold">{creator.name}</p>
               <p className="text-[11px] text-white/70">{creator.handle}</p>
