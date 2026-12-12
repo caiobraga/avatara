@@ -252,7 +252,7 @@ async function Profile({
               <p className="text-brand w-fit text-4xl font-black tracking-tight tabular-nums">{money.fmt(minute.amountCents)}</p>
               {money.converted && (
                 <p className={hintClass}>
-                  Cobrado em reais: <span className="tabular-nums">{money.brl(minute.amountCents)}</span> por Pix
+                  Cobrado em reais: <span className="tabular-nums">{money.brl(minute.amountCents)}</span> por Pix, cartão ou boleto
                 </p>
               )}
               <p className={hintClass}>

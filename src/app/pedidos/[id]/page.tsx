@@ -188,17 +188,17 @@ function nextStep(order: OrderView, first: string, manage: boolean): string {
       return "A revisão barrou este produto. Nada foi cobrado: ajuste o produto e peça de novo.";
     case "awaiting_payment":
       if (!order.creator.licenseActive) {
-        return `${first} pausou este avatar. Não pague o Pix${manage ? ": cancele o pedido ou escolha outro avatar" : ""}.`;
+        return `${first} pausou este avatar. Não pague este pedido${manage ? ": cancele o pedido ou escolha outro avatar" : ""}.`;
       }
       if (manage && order.format === "live_record") {
-        return "Próximo passo: pague o Pix. Depois, os minutos ficam prontos para gravar ao vivo em Vídeos.";
+        return "Próximo passo: pague o pedido (Pix, cartão ou boleto). Depois, os minutos ficam prontos para gravar ao vivo em Vídeos.";
       }
       if (manage && order.selfUse) {
-        return `Próximo passo: pague o Pix. Depois, ${live ? "a live fica liberada" : "o vídeo começa"} na hora, sem aprovação.`;
+        return `Próximo passo: pague o pedido (Pix, cartão ou boleto). Depois, ${live ? "a live fica liberada" : "o vídeo começa"} na hora, sem aprovação.`;
       }
       return manage
-        ? `Próximo passo: pague o Pix. Depois, ${first} aprova ${live ? "a live" : "o roteiro"}.`
-        : "Esperando o pagamento do Pix por quem fez o pedido.";
+        ? `Próximo passo: pague o pedido (Pix, cartão ou boleto). Depois, ${first} aprova ${live ? "a live" : "o roteiro"}.`
+        : "Esperando o pagamento de quem fez o pedido.";
     case "awaiting_creator":
       if (order.selfUse) return `Pago. ${live ? "Liberando a live" : "Começando o vídeo"}: esta página atualiza sozinha.`;
       return order.statusReason && !order.creator.licenseActive
@@ -773,7 +773,7 @@ function StatePanel({
           <p className={bodyClass}>
             {order.statusReason?.startsWith("Recebemos")
               ? order.statusReason
-              : `Cancelado antes do pagamento: nada foi cobrado, e ${first} não recebe este pedido. Não pague o Pix antigo.`}
+              : `Cancelado antes do pagamento: nada foi cobrado, e ${first} não recebe este pedido. Não pague o Pix nem o checkout antigos.`}
           </p>
           <div className="flex flex-wrap gap-2">
             {reorder}
