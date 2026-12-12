@@ -91,6 +91,7 @@ requisição é curto demais para o Next.js.
    ```
    Copie a URL `pub-….r2.dev` para `MEDIA_PUBLIC_URL` no `wrangler.jsonc`.
    O binding `AI` (Workers AI, para conferir o vídeo de consentimento) não precisa de criação: já está no `wrangler.jsonc`.
+   O binding `IMAGES` (Cloudflare Images, para os retratos menores da vitrine) também não: sem ele, a vitrine usa o retrato original.
 3. Cadastre os segredos:
    ```bash
    pnpm exec wrangler secret put ANTHROPIC_API_KEY

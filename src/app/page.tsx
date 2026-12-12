@@ -6,11 +6,13 @@ import { Coverflow, type CoverItem } from "@/components/Coverflow";
 import { JsonLd } from "@/components/JsonLd";
 import { CountUp, Reveal } from "@/components/motion";
 import { ProductTabs, type TabPanel } from "@/components/ProductTabs";
+import { IdleVideo } from "@/components/IdleVideo";
 import { AiBadge, backdropStyle, LiveBadge, Portrait } from "@/components/ui";
 import type { Creator } from "@/db/schema";
 import { DEFAULT_LOOK, PLACEHOLDER_PORTRAIT } from "@/lib/looks";
 import { listCreators } from "@/lib/market";
 import { NICHES } from "@/lib/personas";
+import { portraitSrcSet } from "@/lib/portrait";
 import { ensureSeeded } from "@/lib/seed";
 import { localAmount, moneyFormatter } from "@/lib/region";
 import { absoluteUrl, SITE_DESCRIPTION, SITE_NAME } from "@/lib/site";
@@ -78,6 +80,9 @@ const TRUST: { title: string; text: string }[] = [
     text: "O TikTok Shop não aceita voz de IA em LIVE. Por isso a sala ao vivo é no Avatara, e para as lojas vão vídeos identificados.",
   },
 ];
+
+/** Largura de um cartão da vitrine: 2, 3 ou 4 colunas no max-w-6xl, com gap-4 e o px-4 da página. */
+const VITRINE_SIZES = "(min-width: 1184px) 268px, (min-width: 1024px) 23vw, (min-width: 768px) 31vw, calc(50vw - 24px)";
 
 const MARQUEE = ["TikTok Shop", "Shopee", "Mercado Livre", "Amazon", "Pix", "Português do Brasil", "Avatar de IA", "#publi", "Consentimento", "80% para o criador"];
 
@@ -297,40 +302,36 @@ function backdropOf(c: Creator): [string, string] {
   return c.liveAvatar?.look?.backdrop ?? DEFAULT_LOOK.backdrop;
 }
 
-/** Rosto (vídeo parado ou retrato) da influenciadora em destaque no hero. */
+/** Largura do rosto do hero na tela: a coluna tem max-w-sm (384 px) e o px-4 da página. */
+const HERO_SIZES = "(min-width: 416px) 384px, calc(100vw - 32px)";
+
+/**
+ * Rosto da influenciadora em destaque no hero: o retrato, que é o maior elemento
+ * da tela e vem com prioridade alta, e o vídeo parado por cima só em tela larga,
+ * depois do load (IdleVideo).
+ */
 async function HeroFace() {
   await connection();
   const all = await homeCreators().catch(() => []);
   const c = all.find((x) => x.id === "demo-lubeleza");
-  const backdrop = c ? backdropOf(c) : DEFAULT_LOOK.backdrop;
-  if (c?.previewVideoUrl) {
-    return (
-      <div className="relative aspect-[3/4]" style={backdropStyle(backdrop)}>
-        {/* Retrato parado embaixo do vídeo: com menos movimento, o vídeo some e fica só ele. */}
-        {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar */}
-        <img src={c.imageUrl} alt="" aria-hidden className="absolute inset-0 size-full object-cover" />
-        {/* decorativo: o nome já está no selo "AO VIVO" ao lado */}
-        <video
-          aria-hidden
-          src={c.previewVideoUrl}
-          poster={c.imageUrl}
-          autoPlay
-          muted
-          loop
-          playsInline
-          className="animate-breathe absolute inset-0 size-full object-cover motion-reduce:hidden"
-        />
-      </div>
-    );
-  }
+  const src = c?.imageUrl ?? PLACEHOLDER_PORTRAIT;
+  const srcSet = portraitSrcSet(src);
   return (
-    <Portrait
-      src={c?.imageUrl ?? PLACEHOLDER_PORTRAIT}
-      alt="Avatar da Lu Beleza"
-      backdrop={backdrop}
-      loading="eager"
-      className="animate-breathe aspect-[3/4]"
-    />
+    <div className="relative aspect-[3/4] overflow-hidden" style={backdropStyle(c ? backdropOf(c) : DEFAULT_LOOK.backdrop)}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- retrato do avatar */}
+      <img
+        src={src}
+        srcSet={srcSet}
+        sizes={srcSet ? HERO_SIZES : undefined}
+        alt="Avatar da Lu Beleza"
+        fetchPriority="high"
+        decoding="async"
+        className="animate-breathe absolute inset-0 size-full object-cover"
+      />
+      {c?.previewVideoUrl && (
+        <IdleVideo src={c.previewVideoUrl} poster={src} className="animate-breathe absolute inset-0 size-full object-cover" />
+      )}
+    </div>
   );
 }
 
@@ -572,6 +573,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
                       src={c.imageUrl}
                       alt={`Avatar de ${c.name}`}
                       backdrop={backdropOf(c)}
+                      sizes={VITRINE_SIZES}
                       className="aspect-[3/4] transition duration-700 ease-out-expo group-hover:scale-[1.05]"
                     />
                     <LiveBadge className="absolute left-2 top-2" />
