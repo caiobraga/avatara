@@ -566,7 +566,13 @@ function StatePanel({
         return (
           <Panel className="space-y-4">
             {title(`O vídeo de ${first} chegou`)}
-            <RenderFinisher orderId={order.id} posterUrl={order.creator.imageUrl} />
+            {canRecord ? (
+              <RenderFinisher orderId={order.id} posterUrl={order.creator.imageUrl} />
+            ) : (
+              <p className="text-sm text-muted">
+                Quem fez o pedido põe o selo “Avatar de IA · #publi” no vídeo, e ele aparece aqui logo depois.
+              </p>
+            )}
           </Panel>
         );
       }
