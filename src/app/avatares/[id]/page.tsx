@@ -27,14 +27,16 @@ import { firstName } from "@/lib/names";
 import { formatMinutes, LIVE_MINUTE_OPTIONS, quote } from "@/lib/pricing";
 import { availableProviders, creatorProviders, providerChoice, providerMinuteCents } from "@/lib/providers";
 import { tiktokShopConfigured } from "@/lib/tiktok-shop";
+import { mercadoLivreConfigured } from "@/lib/mercado-livre";
 import { moneyFormatter } from "@/lib/region";
 import { FORBIDDEN_CATEGORIES } from "@/lib/script-schema";
 import { SITE_NAME } from "@/lib/site";
 import { creatorProfileJsonLd, profileImageUrl, withSentence } from "@/lib/structured-data";
 
-/** De onde vêm os produtos da live: a loja que este site conecta, ou digitados. */
+/** De onde vêm os produtos da live: as lojas que este site conecta, ou digitados. */
 function liveShopsText(): string {
-  return tiktokShopConfigured() ? "Você conecta o TikTok Shop ou digita os produtos" : "Você digita os produtos";
+  const shops = [tiktokShopConfigured() && "o TikTok Shop", mercadoLivreConfigured() && "o Mercado Livre"].filter(Boolean);
+  return shops.length ? `Você conecta ${shops.join(" ou ")} ou digita os produtos` : "Você digita os produtos";
 }
 
 /** Os metadados e a página leem o mesmo criador: uma consulta só por requisição. */

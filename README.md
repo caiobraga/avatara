@@ -81,8 +81,8 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   - o operador digita as perguntas do chat do TikTok (a API do TikTok não entrega os comentários da live)
     e o avatar responde só com os fatos dos produtos da live;
   - o servidor mede os minutos com batidas a cada 15 s (`lib/live.ts`) e fecha a sessão quando o pacote acaba;
-  - a loja conecta o **TikTok Shop** (OAuth do Partner Center) e os produtos ativos entram na vitrine da live,
-    ou digita os produtos à mão.
+  - a loja conecta o **TikTok Shop** (OAuth do Partner Center) ou o **Mercado Livre** (OAuth do DevCenter,
+    `lib/mercado-livre.ts`) e os produtos ativos entram na vitrine da live, ou digita os produtos à mão.
 - **Ser criador** (`/criador`): licenciar o avatar com um **vídeo de consentimento**,
   definir a licença por minuto, aprovar ou recusar roteiros e lives, ver os ganhos (a licença inteira), pausar e revogar a licença:
   - a própria pessoa grava no navegador, de 20 a 75 s: lê o nome, a autorização e um código aleatório, e depois fala um texto de produto do seu jeito;
