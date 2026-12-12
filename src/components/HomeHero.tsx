@@ -13,7 +13,8 @@ export function HomeHero() {
             Seu avatar <br />vende. <span>Você recebe.</span>
           </h1>
           <p>
-            Licencie seu avatar de IA para lives e vídeos de lojas. Você aprova cada roteiro e recebe por minuto no Pix.
+            Criadores licenciam o próprio avatar de IA, e lojas contratam com ele vídeos e lives de produto. O criador
+            define o preço por minuto e aprova cada roteiro.
           </p>
           <div className="home-actions">
             <Link href={room} className="home-primary">
@@ -24,6 +25,9 @@ export function HomeHero() {
             </Link>
             <Link href="/criador/novo" className="home-secondary">Licenciar meu avatar</Link>
           </div>
+          <Link href="/#vitrine" className="home-brand-link">
+            Tem uma loja? Contrate um vídeo com um avatar →
+          </Link>
         </div>
 
         {/*

@@ -14,6 +14,8 @@ export interface CoverItem {
   niches: string[];
   price: string;
   bio: string;
+  /** Persona de demonstração (rosto de banco), não um criador real. */
+  demo: boolean;
 }
 
 /**
@@ -124,6 +126,7 @@ export function Coverflow({ items }: { items: CoverItem[] }) {
                   <p className="text-xs text-white/70">
                     {item.handle} · <span className="capitalize">{item.niches.join(" · ")}</span>
                   </p>
+                  {item.demo && <p className="mt-1 text-[11px] font-semibold text-white/80">Persona de demonstração</p>}
                   <div
                     className="grid transition-[grid-template-rows,opacity] duration-500"
                     style={{ gridTemplateRows: offset === 0 ? "1fr" : "0fr", opacity: offset === 0 ? 1 : 0 }}
