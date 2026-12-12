@@ -54,7 +54,7 @@ Lari Pets e Leo Games.
 
 ## Rodar localmente
 
-Requer Node 22+ e pnpm.
+Requer Node 22.12+ (LTS 22 ou 24) e pnpm.
 
 ```bash
 pnpm install
