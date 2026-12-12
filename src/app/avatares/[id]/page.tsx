@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
+import { JsonLd } from "@/components/JsonLd";
 import { OrderForm } from "@/components/OrderForm";
 import { AiBadge, Card, Portrait } from "@/components/ui";
 import { getCreator, hasLiveVideo } from "@/lib/market";
@@ -10,13 +11,14 @@ import { platformFeeBps, splitAmount } from "@/lib/money";
 import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
 import { FORBIDDEN_CATEGORIES } from "@/lib/script-schema";
+import { absoluteUrl, creatorMetadata, SITE_NAME } from "@/lib/site";
 
 /** Os metadados e a página leem o mesmo criador: uma consulta só por requisição. */
 const loadCreator = cache(getCreator);
 
 export async function generateMetadata({ params }: PageProps<"/avatares/[id]">): Promise<Metadata> {
   const c = await loadCreator((await params).id);
-  return c?.licenseActive ? { title: `${c.name} (${c.handle})`, description: c.bio } : {};
+  return c?.licenseActive ? creatorMetadata(c, `/avatares/${c.id}`, `${c.name} (${c.handle})`) : {};
 }
 
 export default function CreatorPage({ params }: PageProps<"/avatares/[id]">) {
@@ -39,6 +41,22 @@ async function Profile({ params }: { params: PageProps<"/avatares/[id]">["params
 
   return (
     <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "ProfilePage",
+          url: absoluteUrl(`/avatares/${c.id}`),
+          isPartOf: { "@type": "WebSite", name: SITE_NAME, url: absoluteUrl("/") },
+          mainEntity: {
+            "@type": "Person",
+            name: c.name,
+            alternateName: c.handle,
+            description: c.bio,
+            image: absoluteUrl(c.imageUrl),
+            knowsAbout: c.niches,
+          },
+        }}
+      />
       <div className="space-y-4">
         <div className="relative overflow-hidden rounded-3xl ring-1 ring-black/5">
           {c.previewVideoUrl ? (

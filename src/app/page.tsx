@@ -1,7 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { cache, Suspense, type ReactNode } from "react";
 import { Coverflow, type CoverItem } from "@/components/Coverflow";
+import { JsonLd } from "@/components/JsonLd";
 import { CountUp, Reveal } from "@/components/motion";
 import { ProductTabs, type TabPanel } from "@/components/ProductTabs";
 import { AiBadge, backdropStyle, LiveBadge, Portrait } from "@/components/ui";
@@ -11,6 +13,7 @@ import { listCreators } from "@/lib/market";
 import { NICHES } from "@/lib/personas";
 import { ensureSeeded } from "@/lib/seed";
 import { localAmount, moneyFormatter } from "@/lib/region";
+import { absoluteUrl, SITE_DESCRIPTION, SITE_NAME } from "@/lib/site";
 
 /** Aba da seção de produtos: o rosto vem do influenciador do banco com este id. */
 type TabConfig = Omit<TabPanel, "image" | "backdrop"> & { creatorId: string };
@@ -78,9 +81,39 @@ const TRUST: { title: string; text: string }[] = [
 
 const MARQUEE = ["TikTok Shop", "Shopee", "Mercado Livre", "Amazon", "Pix", "Português do Brasil", "Avatar de IA", "#publi", "Consentimento", "80% para o criador"];
 
+// A vitrine filtrada (?nicho=…) é a mesma página: a canônica é sempre a home.
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
+/** Quem é o site, para os buscadores (schema.org): organização e site, ligados pelo @id. */
+function homeJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": absoluteUrl("/#organization"),
+        name: SITE_NAME,
+        url: absoluteUrl("/"),
+        logo: absoluteUrl("/favicon.ico"),
+        description: SITE_DESCRIPTION,
+      },
+      {
+        "@type": "WebSite",
+        "@id": absoluteUrl("/#website"),
+        name: SITE_NAME,
+        url: absoluteUrl("/"),
+        inLanguage: "pt-BR",
+        description: SITE_DESCRIPTION,
+        publisher: { "@id": absoluteUrl("/#organization") },
+      },
+    ],
+  };
+}
+
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className="w-full overflow-x-clip">
+      <JsonLd data={homeJsonLd()} />
       {/* HERO: passa por baixo do menu transparente */}
       <section className="relative isolate -mt-16 overflow-hidden bg-ink pt-16 text-white">
         <div

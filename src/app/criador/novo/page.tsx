@@ -6,7 +6,12 @@ import { Card } from "@/components/ui";
 import { anamConfigured } from "@/lib/anam";
 import { NICHES } from "@/lib/personas";
 
-export const metadata: Metadata = { title: "Licencie o seu avatar" };
+export const metadata: Metadata = {
+  title: "Licencie o seu avatar",
+  description:
+    "Licencie o seu avatar de IA e ganhe por vídeo sem gravar nada: você define o preço, o que não divulga e aprova cada roteiro. 80% de cada vídeo vai para você no Pix.",
+  alternates: { canonical: "/criador/novo" },
+};
 
 export default function NewCreatorPage() {
   return (
