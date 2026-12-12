@@ -5,7 +5,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import {
   approveOrderAction,
+  disconnectMercadoLivreAction,
   disconnectTikTokShopAction,
+  importMercadoLivreProductsAction,
   importTikTokProductsAction,
   regenerateScriptAction,
   removeLiveProductAction,
@@ -63,6 +65,7 @@ import { publicUrl } from "@/lib/media";
 import { moneyFormatter, type MoneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script-schema";
 import { getConnection, tiktokShopConfigured } from "@/lib/tiktok-shop";
+import { getConnection as getMercadoLivreConnection, mercadoLivreConfigured } from "@/lib/mercado-livre";
 
 export const metadata: Metadata = { title: "Pedido", robots: { index: false } };
 
@@ -134,6 +137,22 @@ const TIKTOK_MESSAGES: Record<string, { text: string; ok: boolean }> = {
     ok: false,
   },
   erro: { text: "Não deu para conectar o TikTok Shop agora. Tente de novo.", ok: false },
+};
+
+/** O que a volta do Mercado Livre diz (?ml=...). */
+const ML_MESSAGES: Record<string, { text: string; ok: boolean }> = {
+  ok: { text: "Loja do Mercado Livre conectada: os anúncios ativos entraram na live.", ok: true },
+  "sem-produtos": {
+    text: "Loja do Mercado Livre conectada, mas nenhum anúncio ativo entrou (a loja não tem, ou a live já tem 12 produtos).",
+    ok: false,
+  },
+  fechada: { text: "O criador já aprovou a live com os produtos dela: eles não mudam mais.", ok: false },
+  recusado: { text: "A conexão com o Mercado Livre foi recusada na loja.", ok: false },
+  "nao-configurado": {
+    text: "A conexão com o Mercado Livre ainda não está configurada neste site. Digite os produtos abaixo por enquanto.",
+    ok: false,
+  },
+  erro: { text: "Não deu para conectar o Mercado Livre agora. Tente de novo.", ok: false },
 };
 
 /** O que a edição e o cancelamento dizem ao voltar (?aviso=...). */
@@ -222,6 +241,7 @@ async function OrderDetail({
   const { id } = await params;
   const query = await searchParams;
   const tiktokParam = query.tiktok;
+  const mlParam = query.ml;
   const noticeParam = query.aviso;
   const pixError = await ensureOrderPix(id).then(
     () => false,
@@ -247,6 +267,7 @@ async function OrderDetail({
   const words = s ? s.fala.split(/\s+/).length : 0;
   const isLive = order.kind === "live";
   const tiktokNote = typeof tiktokParam === "string" ? TIKTOK_MESSAGES[tiktokParam] : undefined;
+  const mlNote = typeof mlParam === "string" ? ML_MESSAGES[mlParam] : undefined;
   const orderNote = typeof noticeParam === "string" ? ORDER_NOTICES[noticeParam] : undefined;
   const provider = orderProvider(order);
   // O preço por minuto que o Pix cobra (minuto do provedor e licença, ou o piso de uma cobrança).
@@ -296,6 +317,7 @@ async function OrderDetail({
 
       {orderNote && <Notice tone={orderNote.ok ? "success" : "warning"}>{orderNote.text}</Notice>}
       {tiktokNote && <Notice tone={tiktokNote.ok ? "success" : "warning"}>{tiktokNote.text}</Notice>}
+      {mlNote && <Notice tone={mlNote.ok ? "success" : "warning"}>{mlNote.text}</Notice>}
 
       <Panel padding="md" className="space-y-5">
         {order.status !== "cancelled" && (
@@ -616,7 +638,7 @@ function StatePanel({
                 : "Os minutos deste pacote acabaram. As gravações estão em Vídeos."}
             </p>
             <Link
-              href={`/criador/videos?id=${encodeURIComponent(order.creatorId)}#ao-vivo`}
+              href={left > 0 ? `/criador/estudio?id=${encodeURIComponent(order.creatorId)}&modo=avatar` : `/criador/videos?id=${encodeURIComponent(order.creatorId)}`}
               className={buttonClass("primary", "sm")}
             >
               {left > 0 ? "Gravar ao vivo agora" : "Ver os vídeos"}
@@ -807,15 +829,17 @@ function ProductThumb({ emoji, imageKey }: { emoji: string; imageKey: string | n
   );
 }
 
-/** A vitrine da live: a loja conectada (TikTok Shop) e os produtos digitados. */
+/** A vitrine da live: as lojas conectadas (TikTok Shop, Mercado Livre) e os produtos digitados. */
 async function LiveSetup({ order }: { order: OrderView }) {
   const canRun = await canRunLive(order);
-  const [items, conn, money] = await Promise.all([
+  const [items, conn, mlConn, money] = await Promise.all([
     listLiveProducts(order.id),
     canRun ? getConnection(order.id) : Promise.resolve(null),
+    canRun ? getMercadoLivreConnection(order.id) : Promise.resolve(null),
     moneyFormatter(),
   ]);
   const configured = tiktokShopConfigured();
+  const mlConfigured = mercadoLivreConfigured();
   const open = liveProductsOpen(order);
   return (
     <Panel className="space-y-5">
@@ -868,6 +892,39 @@ async function LiveSetup({ order }: { order: OrderView }) {
             <p className={bodyClass}>
               A conexão com o TikTok Shop ainda não está configurada neste site. Digite os produtos abaixo por enquanto.
             </p>
+          )}
+        </div>
+      )}
+
+      {canRun && open && (mlConn || mlConfigured) && (
+        <div className="space-y-3 rounded-3xl bg-white p-4 ring-1 ring-black/5 sm:p-5">
+          <p className="font-semibold text-ink">Mercado Livre</p>
+          {mlConn ? (
+            <>
+              <p className={bodyClass}>
+                Conectado: <b className="text-ink">{mlConn.nickname}</b>
+                {mlConn.siteId ? ` · ${mlConn.siteId}` : ""}. Só lemos os anúncios ativos; nada muda na loja.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <ActionButton action={importMercadoLivreProductsAction.bind(null, order.id)} label="Trazer os produtos de novo" />
+                <ActionButton
+                  action={disconnectMercadoLivreAction.bind(null, order.id)}
+                  label="Desconectar"
+                  variant="danger"
+                  confirm={{ title: "Desconectar a loja?", message: "Os produtos dela saem desta live.", confirmLabel: "Desconectar", tone: "danger" }}
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <p className={bodyClass}>
+                Conecte a sua loja para trazer os anúncios ativos para a live. Você autoriza no Mercado Livre e volta para cá.
+              </p>
+              {/* Link comum (GET): a rota guarda o state e manda para o Mercado Livre. */}
+              <a href={`/api/mercado-livre/connect?order=${order.id}`} className={buttonClass("primary", "sm")}>
+                Conectar o Mercado Livre
+              </a>
+            </>
           )}
         </div>
       )}

@@ -6,17 +6,11 @@ import { Suspense } from "react";
 import { idParam, loadCreatorArea, creatorOrders } from "@/app/criador/data";
 import { AreaSkeleton, CreatorHeader, ForeignCreator, NoCreator } from "@/components/creator/Area";
 import { creatorHref, formatDay } from "@/components/creator/orders";
-import { RecordingStudio } from "@/components/creator/RecordingStudio";
 import { VideoEditButton } from "@/components/orders/VideoTools";
-import { buttonClass, EmptyState, PageShell, Panel, SectionHeader, SubNav } from "@/components/kit";
+import { buttonClass, ButtonLink, EmptyState, PageShell, Panel, SubNav } from "@/components/kit";
 import { AiBadge } from "@/components/ui";
 import type { Recording } from "@/db/schema";
-import { LiveAvatarRecorder, type LivePack } from "@/components/creator/LiveAvatarRecorder";
-import { displayRemaining } from "@/lib/live";
-import { freeMinutesLeft, hasLiveVideo, LIVE_RECORD_PACKS, type OrderView } from "@/lib/market";
-import { formatMinutes, quote } from "@/lib/pricing";
-import { providerMinuteCents } from "@/lib/providers";
-import { moneyFormatter } from "@/lib/region";
+import type { OrderView } from "@/lib/market";
 import { orderProvider } from "@/lib/order-edit";
 import { PROVIDERS } from "@/lib/providers";
 import { listRecordings } from "@/lib/recordings";
@@ -26,8 +20,9 @@ export const metadata: Metadata = { title: "Vídeos do avatar", robots: { index:
 /**
  * Os vídeos do criador, com filtro: as gravações dele (feitas no site, com a
  * voz dele e sem IA), os vídeos com IA que ele fez para si e os que as lojas
- * pediram com o avatar dele. No topo, "Gravar um vídeo". Cada gravação tem a
- * página de detalhes, com o editor; os vídeos com IA tocam, baixam e editam aqui.
+ * pediram com o avatar dele. No topo, o atalho para o Estúdio, onde se grava.
+ * Cada gravação tem a página de detalhes, com o editor; os vídeos com IA tocam,
+ * baixam e editam aqui.
  */
 export default function CreatorVideosPage({ searchParams }: PageProps<"/criador/videos">) {
   return (
@@ -42,8 +37,8 @@ export default function CreatorVideosPage({ searchParams }: PageProps<"/criador/
 const PATH = "/criador/videos";
 
 const FILTERS = [
-  { id: "todos", label: "Todos", empty: "Nenhum vídeo ainda. Grave um aí em cima." },
-  { id: "gravados", label: "Gravados por mim", empty: "Você ainda não gravou um vídeo aqui. Grave aí em cima." },
+  { id: "todos", label: "Todos", empty: "Nenhum vídeo ainda. Grave um no Estúdio." },
+  { id: "gravados", label: "Gravados por mim", empty: "Você ainda não gravou um vídeo. Grave um no Estúdio." },
   { id: "meus", label: "Feitos com IA por mim", empty: "Você ainda não fez um vídeo com IA para você. Peça em Meu avatar." },
   { id: "lojas", label: "Feitos por lojas", empty: "Nenhuma loja fez um vídeo com o seu avatar ainda." },
 ] as const;
@@ -75,23 +70,10 @@ async function Videos({ searchParams }: { searchParams: PageProps<"/criador/vide
   const { creator, listed } = area;
   const filter = parseFilter(params.de);
 
-  const [orders, recs, freeLeft, money] = await Promise.all([
+  const [orders, recs] = await Promise.all([
     creatorOrders(creator),
     creator.demo ? Promise.resolve([] as Recording[]) : listRecordings(creator.id),
-    creator.demo ? Promise.resolve(0) : freeMinutesLeft(creator.id),
-    moneyFormatter(),
   ]);
-  // "Gravar ao vivo com o meu avatar": os minutos prontos e os pacotes (grátis do mês primeiro).
-  const canLive = !creator.demo && creator.licenseActive && creator.consentStatus === "accepted" && hasLiveVideo(creator);
-  const now = new Date();
-  const liveCredits = orders
-    .filter((o) => o.format === "live_record" && o.status === "ready")
-    .map((o) => ({ orderId: o.id, seconds: displayRemaining(o, now) }))
-    .filter((c) => c.seconds > 0);
-  const livePacks: LivePack[] = LIVE_RECORD_PACKS.map((m) => {
-    const q = quote({ minutes: m, licenseMinuteCents: 0, selfUse: true, minuteCents: providerMinuteCents("anam"), freeMinutesLeft: freeLeft });
-    return { minutes: m, label: formatMinutes(m), price: money.brl(q.amountCents), free: q.amountCents === 0 };
-  });
   const items: Item[] = [
     ...recs.map((r) => ({ kind: "recording" as const, at: r.createdAt, recording: r })),
     ...orders
@@ -109,33 +91,20 @@ async function Videos({ searchParams }: { searchParams: PageProps<"/criador/vide
         path={PATH}
         eyebrow={creator.name}
         title="Vídeos"
-        description="Grave os seus vídeos aqui e veja todos: os seus, os feitos com IA e os que as lojas pediram em seu nome."
+        description="Todos os seus vídeos: os que você gravou, os feitos com IA e os que as lojas pediram em seu nome."
       />
 
       {!creator.demo && (
-        <Panel>
-          <SectionHeader
-            title="Gravar um vídeo"
-            description="Com a câmera ou a tela e a câmera, com a sua voz. Grátis. Depois, edite na página do vídeo."
-          />
-          <RecordingStudio creatorId={creator.id} />
-        </Panel>
-      )}
-
-      {!creator.demo && (
-        <Panel>
-          <SectionHeader
-            id="ao-vivo"
-            title="Gravar ao vivo com o meu avatar"
-            description="Você fala e o seu avatar fala junto, com a sua voz, na hora. Sozinho ou no canto por cima da tela."
-          />
-          {canLive ? (
-            <LiveAvatarRecorder creatorId={creator.id} credits={liveCredits} packs={livePacks} />
-          ) : (
+        <Panel className="flex flex-wrap items-center justify-between gap-4">
+          <div className="grid gap-1">
+            <h2 className="text-lg font-bold tracking-tight text-ink">Gravar um vídeo</h2>
             <p className="text-sm text-muted">
-              Indisponível agora: precisa do vídeo de consentimento aceito, da licença ativa e do rosto realista ao vivo.
+              No Estúdio: você na câmera, a sua tela com você no canto, ou o seu avatar ao vivo com a sua voz.
             </p>
-          )}
+          </div>
+          <ButtonLink href={creatorHref("/criador/estudio", creator.id)} variant="brand" size="md">
+            Abrir o Estúdio
+          </ButtonLink>
         </Panel>
       )}
 

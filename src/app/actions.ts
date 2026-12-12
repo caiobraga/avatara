@@ -54,6 +54,7 @@ import { applyLook, discardLook, isLookBackground, isLookOutfit, LookError, star
 import { parseBRLToCents } from "@/lib/money";
 import { canRunLive } from "@/lib/live-access";
 import { deleteConnection, importShopProducts, removeShopProducts, TikTokShopError } from "@/lib/tiktok-shop";
+import * as mercadoLivre from "@/lib/mercado-livre";
 import { isLiveMinutes, platformMinuteCents } from "@/lib/pricing";
 import { isProvider, PROVIDERS } from "@/lib/providers";
 import { CURRENCY_COOKIE } from "@/lib/region";
@@ -91,7 +92,8 @@ function errorMessage(err: unknown, fallback: string): string {
     err instanceof VideoPhotoError ||
     err instanceof CoverError ||
     err instanceof AbacatePayError ||
-    err instanceof TikTokShopError
+    err instanceof TikTokShopError ||
+    err instanceof mercadoLivre.MercadoLivreError
   ) {
     return err.message;
   }
@@ -657,6 +659,34 @@ export async function disconnectTikTokShopAction(orderId: string): Promise<FormS
       const order = await requireOwnLive(orderId);
       await deleteConnection(orderId);
       if (liveProductsOpen(order)) await removeShopProducts(orderId);
+    },
+    "Loja desconectada.",
+    "Não deu para desconectar agora.",
+  );
+}
+
+/** Traz de novo os anúncios ativos da loja conectada do Mercado Livre. */
+export async function importMercadoLivreProductsAction(orderId: string): Promise<FormState> {
+  return run(
+    async () => {
+      const n = await mercadoLivre.importShopProducts(await requireEditableLive(orderId));
+      return n ? `${n} produto(s) do Mercado Livre na live.` : "A loja não tem anúncios ativos.";
+    },
+    "Produtos atualizados.",
+    "Não deu para trazer os produtos agora.",
+  );
+}
+
+/**
+ * Desconecta a loja do Mercado Livre: apaga o acesso. Antes da aprovação, os
+ * produtos que vieram de lá saem da live; depois, ficam como o criador aprovou.
+ */
+export async function disconnectMercadoLivreAction(orderId: string): Promise<FormState> {
+  return run(
+    async () => {
+      const order = await requireOwnLive(orderId);
+      await mercadoLivre.deleteConnection(orderId);
+      if (liveProductsOpen(order)) await mercadoLivre.removeShopProducts(orderId);
     },
     "Loja desconectada.",
     "Não deu para desconectar agora.",
