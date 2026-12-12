@@ -12,10 +12,12 @@ const state = vi.hoisted(() => ({
     amountCents: number;
     status: string;
     paidAt: string | null;
-    pixId?: string;
+    selfUse?: boolean;
+    pixId?: string | null;
     statusReason?: string;
   },
   autoApprove: false,
+  demo: false,
 }));
 const waitUntil = vi.hoisted(() => vi.fn());
 
@@ -40,7 +42,7 @@ vi.mock("@/db", async () => {
       }
       if (!o) return [];
       return joined
-        ? [{ orders: o, creators: { id: "c1", autoApprove: state.autoApprove, licenseActive: true } }]
+        ? [{ orders: o, creators: { id: "c1", autoApprove: state.autoApprove, licenseActive: true, demo: state.demo } }]
         : [{ amount: o.amountCents, status: o.status, id: o.id, pixId: o.pixId }];
     };
     const q = {
@@ -75,6 +77,7 @@ describe("markOrderPaid", () => {
   beforeEach(() => {
     state.order = { id: "p1", amountCents: 14900, status: "awaiting_payment", paidAt: null, pixId: "pix_1" };
     state.autoApprove = false;
+    state.demo = false;
     waitUntil.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -116,6 +119,20 @@ describe("markOrderPaid", () => {
     expect(waitUntil.mock.calls[0][0]).toBeInstanceOf(Promise);
   });
 
+  it("uso próprio de um avatar real segue direto para a gravação", async () => {
+    state.order!.selfUse = true;
+    await expect(markOrderPaid("p1", 14900)).resolves.toBe(true);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+  });
+
+  it("uso próprio num avatar de demonstração não se aprova sozinho", async () => {
+    state.order!.selfUse = true;
+    state.demo = true;
+    await expect(markOrderPaid("p1", 14900)).resolves.toBe(true);
+    expect(state.order?.status).toBe("awaiting_creator");
+    expect(waitUntil).not.toHaveBeenCalled();
+  });
+
   it("é idempotente: o segundo aviso do mesmo Pix devolve false", async () => {
     await markOrderPaid("p1", 14900);
     await expect(markOrderPaid("p1", 14900)).resolves.toBe(false);
@@ -132,6 +149,15 @@ describe("markOrderPaid", () => {
     await expect(markOrderPaid("p1", 14900)).resolves.toBe(false);
     expect(state.order?.status).toBe("blocked");
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("pix.paid_not_applied"));
+  });
+
+  it("markPixPaid com o chargeId e o Pix gravado no pedido marca como pago", async () => {
+    state.order!.pixId = "pix_1";
+    await expect(markPixPaid({ pixId: "pix_1", chargeId: "p1", amountCents: 14900 })).resolves.toEqual({
+      matched: true,
+      changed: true,
+    });
+    expect(state.order?.status).toBe("awaiting_creator");
   });
 
   it("markPixPaid sem chargeId acha o pedido pelo id do Pix", async () => {

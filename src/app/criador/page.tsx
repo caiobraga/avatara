@@ -3,14 +3,14 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { restartConsentAction } from "@/app/actions";
-import { idParam, loadCreatorArea } from "@/app/criador/data";
+import { idParam, loadCreatorArea, creatorOrders } from "@/app/criador/data";
 import { ActionButton } from "@/components/client";
 import { AreaSkeleton, CreatorHeader, ForeignCreator, licenseStatus, NoCreator } from "@/components/creator/Area";
 import { creatorHref, monthEarningsCents, needsApproval } from "@/components/creator/orders";
 import { OrderRow } from "@/components/creator/OrderCards";
 import { Badge, ButtonLink, EmptyState, hintClass, PageShell, Panel, SectionHeader, Stat } from "@/components/kit";
 import { latestConsent } from "@/lib/consent";
-import { creatorStats, earnedShareCents, listOrders } from "@/lib/market";
+import { creatorStats, earnedShareCents } from "@/lib/market";
 import { formatMinutes } from "@/lib/pricing";
 import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script-schema";
@@ -41,7 +41,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
   const { creator, listed } = area;
 
   const [orders, money, consent] = await Promise.all([
-    listOrders({ creatorId: creator.id }),
+    creatorOrders(creator),
     moneyFormatter(),
     latestConsent(creator.id),
   ]);

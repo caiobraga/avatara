@@ -21,7 +21,7 @@ import { ConsentError, consentPath, restartConsent, revokeConsent, startConsent,
 import { isCurrency, type Currency } from "@/lib/currency";
 import { canManageOrder, currentCompanyId, storedProductImage } from "@/lib/company";
 import { startScene } from "@/lib/full-body";
-import { callerKey, QuotaError, takeQuota } from "@/lib/guard";
+import { callerKey, QuotaError, takeQuota, withinBurstLimit } from "@/lib/guard";
 import { DEFAULT_LOOK, PLACEHOLDER_PORTRAIT } from "@/lib/looks";
 import {
   addLiveProduct,
@@ -157,7 +157,8 @@ export async function createOrderAction(_prev: FormState, formData: FormData): P
   const selfUse = get("selfUse") === "1";
   if (selfUse) {
     const creator = await getCreator(get("creatorId"));
-    if (!creator || !(await canManageCreator(creator))) {
+    // canManageCreator vale para todos num demo: o uso próprio é só do criador de verdade.
+    if (!creator || creator.demo || !(await canManageCreator(creator))) {
       return { error: "Só o criador do avatar, no navegador em que se cadastrou, paga só o minuto de plataforma." };
     }
   }
@@ -262,6 +263,19 @@ async function requireOrder(orderId: string) {
   return order;
 }
 
+/**
+ * Pode aprovar ou recusar como criador? Os avatares de demonstração ficam abertos
+ * a todos (canManageCreator), então neles só quem fez o pedido (este navegador ou a empresa dele).
+ */
+async function actsAsCreator(order: {
+  id: string;
+  companyId: string | null;
+  creator: { id: string; demo: boolean };
+}): Promise<boolean> {
+  if (order.creator.demo) return canManageOrder(order);
+  return canManageCreator(order.creator);
+}
+
 export async function regenerateScriptAction(orderId: string): Promise<FormState> {
   return run(
     async () => {
@@ -312,8 +326,7 @@ export async function approveOrderAction(orderId: string): Promise<FormState> {
     async () => {
       const order = await requireOrder(orderId);
       const allowed =
-        (await canManageCreator(order.creator)) ||
-        (order.status === "failed" && (await ownsOrder(orderId)));
+        (await actsAsCreator(order)) || (order.status === "failed" && (await ownsOrder(orderId)));
       if (!allowed) throw new ActionError("Só o criador deste avatar pode aprovar.");
       if (order.status !== "awaiting_creator" && order.status !== "failed") throw new ActionError(ORDER_CHANGED);
       if (!order.creator.licenseActive) throw new ActionError("O criador pausou a licença deste avatar.");
@@ -335,7 +348,7 @@ export async function rejectOrderAction(orderId: string, reason: string): Promis
   return run(
     async () => {
       const order = await requireOrder(orderId);
-      if (!(await canManageCreator(order.creator))) throw new ActionError("Só o criador deste avatar pode recusar.");
+      if (!(await actsAsCreator(order))) throw new ActionError("Só o criador deste avatar pode recusar.");
       if (order.status !== "awaiting_creator") throw new ActionError(ORDER_CHANGED);
       if (!(await rejectOrder(orderId, reason.slice(0, 300)))) throw new ActionError(ORDER_CHANGED);
     },
@@ -350,6 +363,10 @@ export async function rejectOrderAction(orderId: string, reason: string): Promis
  * vídeo de consentimento (lib/consent.ts). A foto do avatar sai desse vídeo.
  */
 export async function createCreatorAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  // Freio de rajada por rede: cada cadastro abre um link de consentimento no banco.
+  if (!(await withinBurstLimit(`creator:${(await callerKey()) ?? "anon"}`))) {
+    return { error: "Muitos cadastros seguidos desta rede. Espere um minuto e tente de novo." };
+  }
   const get = (k: string) => String(formData.get(k) ?? "").trim();
   const parsed = parseCreatorProfile({
     name: get("name"),

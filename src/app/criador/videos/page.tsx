@@ -3,7 +3,7 @@ import { DeleteRecording } from "@/components/creator/RecordingDetails";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { idParam, loadCreatorArea } from "@/app/criador/data";
+import { idParam, loadCreatorArea, creatorOrders } from "@/app/criador/data";
 import { AreaSkeleton, CreatorHeader, ForeignCreator, NoCreator } from "@/components/creator/Area";
 import { creatorHref, formatDay } from "@/components/creator/orders";
 import { RecordingStudio } from "@/components/creator/RecordingStudio";
@@ -13,7 +13,7 @@ import { AiBadge } from "@/components/ui";
 import type { Recording } from "@/db/schema";
 import { LiveAvatarRecorder, type LivePack } from "@/components/creator/LiveAvatarRecorder";
 import { displayRemaining } from "@/lib/live";
-import { freeMinutesLeft, hasLiveVideo, LIVE_RECORD_PACKS, listOrders, type OrderView } from "@/lib/market";
+import { freeMinutesLeft, hasLiveVideo, LIVE_RECORD_PACKS, type OrderView } from "@/lib/market";
 import { formatMinutes, quote } from "@/lib/pricing";
 import { providerMinuteCents } from "@/lib/providers";
 import { moneyFormatter } from "@/lib/region";
@@ -76,7 +76,7 @@ async function Videos({ searchParams }: { searchParams: PageProps<"/criador/vide
   const filter = parseFilter(params.de);
 
   const [orders, recs, freeLeft, money] = await Promise.all([
-    listOrders({ creatorId: creator.id }),
+    creatorOrders(creator),
     creator.demo ? Promise.resolve([] as Recording[]) : listRecordings(creator.id),
     creator.demo ? Promise.resolve(0) : freeMinutesLeft(creator.id),
     moneyFormatter(),

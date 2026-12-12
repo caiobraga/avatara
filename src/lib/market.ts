@@ -308,6 +308,8 @@ export async function createOrder(input: {
   const creator = await getCreator(input.creatorId);
   if (!creator || !creator.licenseActive) throw new UnavailableError("Este avatar não está disponível.");
   const selfUse = input.selfUse === true;
+  // Um avatar de demonstração não tem criador de verdade: ninguém paga o preço reduzido nele.
+  if (selfUse && creator.demo) throw new UnavailableError("Avatares de demonstração não têm uso próprio.");
   if (selfUse && creator.consentStatus !== "accepted") {
     throw new UnavailableError("Este avatar ainda não tem o consentimento aceito.");
   }
@@ -939,9 +941,10 @@ export async function markOrderPaid(orderId: string, paidAmountCents?: number, p
     getCloudflareContext().ctx.waitUntil(work);
     return true;
   }
-  // O criador já aprovou o que ele mesmo pediu. A pré-aprovação vale para roteiros
-  // revisados: uma live não tem roteiro, então espera o criador.
-  if (order?.selfUse || (order?.creator.autoApprove && order.kind !== "live")) {
+  // O criador já aprovou o que ele mesmo pediu (nunca num demo, que não tem criador de
+  // verdade). A pré-aprovação vale para roteiros revisados: uma live não tem roteiro,
+  // então espera o criador.
+  if ((order?.selfUse && !order.creator.demo) || (order?.creator.autoApprove && order.kind !== "live")) {
     const work = approveOrder(orderId).catch((err) =>
       console.error(JSON.stringify({ event: "order.auto_approve_failed", orderId, error: String(err) })),
     );
@@ -952,12 +955,13 @@ export async function markOrderPaid(orderId: string, paidAmountCents?: number, p
 
 /**
  * Webhook da AbacatePay: acha o pedido dono do Pix (pelo chargeId que mandamos
- * no metadata ou, sem ele, pelo id do Pix) e o marca como pago.
+ * no metadata ou, sem ele, pelo id do Pix) e o marca como pago. O valor pago
+ * sempre vem e precisa bater com o do pedido.
  */
 export async function markPixPaid(input: {
   pixId: string;
   chargeId?: string;
-  amountCents?: number;
+  amountCents: number;
 }): Promise<{ matched: boolean; changed: boolean }> {
   let orderId = input.chargeId;
   if (!orderId) {

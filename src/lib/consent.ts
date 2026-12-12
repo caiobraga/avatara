@@ -48,6 +48,8 @@ const WHISPER = "@cf/openai/whisper-large-v3-turbo";
 const MAX_VIDEO_BYTES = 25_000_000;
 const MAX_AUDIO_BYTES = 6_000_000;
 const MAX_FRAME_BYTES = 4_500_000; // limite da Anam para a foto
+/** Teto do envio inteiro (vídeo, áudio, foto, foto do corpo e 1 MB para o multipart), conferido antes de ler o corpo. */
+export const CONSENT_UPLOAD_MAX_BYTES = MAX_VIDEO_BYTES + MAX_AUDIO_BYTES + 2 * MAX_FRAME_BYTES + 1_000_000;
 
 export class ConsentError extends Error {}
 

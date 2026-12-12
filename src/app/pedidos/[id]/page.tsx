@@ -235,8 +235,12 @@ async function OrderDetail({
   // Quem fez o pedido neste navegador, ou a empresa dona dele (de qualquer navegador dela).
   const manage = await canManageOrder(order);
   const mine = manage;
+  // Quem cadastrou o avatar. Num demo (aberto a todos), só quem fez o pedido age nele.
+  const owner = !order.creator.demo && (await canManageCreator(order.creator));
   // A mesma regra de approveOrderAction: quem fez o pedido ou o criador tentam de novo.
-  const canRetry = order.status === "failed" && (mine || (await canManageCreator(order.creator)));
+  const canRetry = order.status === "failed" && (mine || owner);
+  // A mesma regra de POST /api/orders/[id]/recording.
+  const canRecord = mine || owner;
   const s = order.script;
   // A cobrança é em reais (Pix): money.brl. Para quem é de fora, money.fmt mostra também o valor local.
   const first = firstName(order.creator.name);
@@ -386,6 +390,7 @@ async function OrderDetail({
             mine={mine}
             manage={manage}
             canRetry={canRetry}
+            canRecord={canRecord}
             seconds={order.sourceSeconds ?? (s ? speechSeconds(s.fala) : 5)}
             editing={editing}
           />
@@ -434,6 +439,7 @@ async function OrderDetail({
 /**
  * O que fazer agora, por etapa. `mine`: o pedido foi feito neste navegador (só ele
  * paga e refaz o roteiro). `canRetry`: este navegador pode tentar de novo um vídeo que falhou.
+ * `canRecord`: este navegador pode gravar o vídeo aprovado (quem fez o pedido ou o criador).
  * `seconds`: duração estimada da fala, para a gravação.
  */
 function StatePanel({
@@ -444,6 +450,7 @@ function StatePanel({
   mine,
   manage,
   canRetry,
+  canRecord,
   seconds,
   editing,
 }: {
@@ -456,6 +463,7 @@ function StatePanel({
   /** Este navegador fez o pedido, ou o pedido é da empresa dele: edita e cancela. */
   manage: boolean;
   canRetry: boolean;
+  canRecord: boolean;
   seconds: number;
   /** A edição antes do pagamento (só vídeo, avatar ativo, quem pode mexer); null sem ela. */
   editing: React.ComponentProps<typeof OrderEditPanel> | null;
@@ -588,7 +596,11 @@ function StatePanel({
       return (
         <Panel className="space-y-4">
           {title("Aprovado! Hora de gravar")}
-          <OrderRecorder orderId={order.id} posterUrl={order.creator.imageUrl} first={first} seconds={seconds} />
+          {canRecord ? (
+            <OrderRecorder orderId={order.id} posterUrl={order.creator.imageUrl} first={first} seconds={seconds} />
+          ) : (
+            <p className={bodyClass}>Quem fez o pedido grava o vídeo nesta página.</p>
+          )}
         </Panel>
       );
     case "ready": {
