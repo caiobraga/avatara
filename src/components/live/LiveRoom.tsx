@@ -300,7 +300,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
   const micLabel = listening ? "Parar de ouvir" : "Falar com o microfone";
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,440px)_1fr]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)]">
       {/* Palco vertical 9:16; no celular a altura é cortada para o campo de mensagem caber na tela */}
       <div
         className={`relative mx-auto aspect-[9/16] max-h-[70svh] w-full max-w-[440px] overflow-hidden rounded-[32px] shadow-[0_30px_80px_-30px_rgba(46,52,120,0.45)] ring-1 transition-shadow duration-500 lg:max-h-none ${
@@ -351,7 +351,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
         {product && (
           <div className="absolute inset-x-3 bottom-3 flex items-center gap-3 rounded-2xl bg-white/95 p-3 shadow-lg backdrop-blur animate-slide-up">
             <span
-              className="grid size-14 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#eef2ff] to-[#fdf2f8] text-3xl"
+              className="grid size-14 shrink-0 place-items-center rounded-xl bg-background text-3xl"
               aria-hidden
             >
               {product.emoji}
@@ -359,7 +359,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{product.name}</p>
               <p className="text-xs text-muted">{product.marketplace}</p>
-              <p className="text-base font-bold text-brand">{product.price}</p>
+              <p className="text-base font-bold text-brand tabular-nums">{product.price}</p>
             </div>
             {/* Sem anúncio cadastrado não há onde comprar: o cartão mostra só o preço. */}
             {product.url && (
@@ -397,9 +397,9 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
 
       {/* Chat e vitrine */}
       <div className="flex min-h-[520px] flex-col gap-4">
-        <div className="card-sheen flex min-h-0 flex-1 flex-col rounded-3xl ring-1 ring-black/5">
+        <div className="card-sheen flex min-h-0 flex-1 flex-col rounded-[28px] shadow-[0_10px_40px_-20px_rgba(46,52,120,0.25)] ring-1 ring-black/5">
           <div className="flex items-center justify-between border-b border-black/5 px-5 py-3">
-            <h2 className="font-semibold">Conversa</h2>
+            <h2 className="font-bold tracking-tight text-ink">Conversa</h2>
             <p className="text-xs text-muted">
               Suas perguntas e as respostas do avatar no chat ficam registradas para {first} auditar.
             </p>
@@ -508,18 +508,18 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
         </div>
 
         {products.length > 0 && (
-          <div className="rounded-3xl bg-white p-4 ring-1 ring-black/5">
-            <h2 className="mb-3 text-sm font-semibold">Vitrine da sala</h2>
-            <ul className="grid gap-2 sm:grid-cols-2">
+          <div className="card-sheen rounded-[28px] p-4 shadow-[0_10px_40px_-20px_rgba(46,52,120,0.25)] ring-1 ring-black/5 sm:p-5">
+            <h2 className="mb-3 font-bold tracking-tight text-ink">Vitrine da sala</h2>
+            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {products.map((p) => (
-                <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-background p-2.5">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-2xl" aria-hidden>
+                <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-white p-2.5 ring-1 ring-black/5">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-background text-2xl" aria-hidden>
                     {p.emoji}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{p.name}</p>
-                    <p className="text-xs text-muted">
-                      {p.price} · {p.marketplace}
+                    <p className="truncate text-sm font-semibold text-ink">{p.name}</p>
+                    <p className="truncate text-xs text-muted">
+                      <span className="font-medium text-ink tabular-nums">{p.price}</span> · {p.marketplace}
                     </p>
                   </div>
                   <button
@@ -530,7 +530,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
                       if (!joined) join();
                       void send(`Me conta sobre ${p.name}`);
                     }}
-                    className="shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ring-1 ring-black/10 hover:bg-white disabled:opacity-50"
+                    className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-ink ring-1 ring-black/10 transition hover:ring-brand-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-2 disabled:opacity-50"
                   >
                     Perguntar
                   </button>
@@ -543,7 +543,7 @@ export function LiveRoom({ creator, products }: { creator: RoomCreator; products
           {mode === "anam"
             ? "Avatar realista em tempo real, com voz em português."
             : "Voz do próprio aparelho, com legenda."}{" "}
-          <Link href={`/avatares/${creator.id}`} className="underline">
+          <Link href={`/avatares/${creator.id}`} className="font-semibold text-brand-2 underline decoration-brand-2/30 underline-offset-4 hover:decoration-brand-2">
             Contratar {first} para um vídeo
           </Link>
           .

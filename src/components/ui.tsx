@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { OrderStatus } from "@/db/schema";
+import type { OrderKind, OrderStatus } from "@/db/schema";
 import { DEFAULT_LOOK } from "@/lib/looks";
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -10,8 +10,10 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   ready: "Vídeo pronto",
   rejected: "Recusado pelo criador",
   failed: "Falha ao gerar o vídeo",
+  cancelled: "Cancelado",
 };
 
+/** O tom de cada status, nos mesmos selos do kit (Badge). */
 const TONE: Record<OrderStatus, string> = {
   blocked: "bg-red-50 text-red-800 ring-red-200",
   awaiting_payment: "bg-amber-50 text-amber-800 ring-amber-200",
@@ -20,12 +22,28 @@ const TONE: Record<OrderStatus, string> = {
   ready: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   rejected: "bg-stone-100 text-stone-600 ring-stone-200",
   failed: "bg-red-50 text-red-800 ring-red-200",
+  cancelled: "bg-stone-100 text-stone-500 ring-stone-200",
 };
 
-export function StatusPill({ status }: { status: OrderStatus }) {
+const DOT: Record<OrderStatus, string> = {
+  blocked: "bg-red-500",
+  awaiting_payment: "bg-amber-500",
+  awaiting_creator: "bg-sky-500",
+  generating: "bg-violet-500 animate-pulse",
+  ready: "bg-emerald-500",
+  rejected: "bg-stone-400",
+  failed: "bg-red-500",
+  cancelled: "bg-stone-400",
+};
+
+/** `kind`: numa live, "pronto" quer dizer que os minutos estão liberados. */
+export function StatusPill({ status, kind = "video", minutes = false }: { status: OrderStatus; kind?: OrderKind; minutes?: boolean }) {
   return (
-    <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ring-1 ${TONE[status]}`}>
-      {STATUS_LABEL[status]}
+    <span
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-5 ring-1 ${TONE[status]}`}
+    >
+      <span aria-hidden className={`size-1.5 rounded-full ${DOT[status]}`} />
+      {kind === "live" && status === "ready" ? "Live liberada" : minutes && status === "ready" ? "Minutos prontos" : STATUS_LABEL[status]}
     </span>
   );
 }
@@ -56,9 +74,12 @@ export function backdropStyle(b: [string, string]): CSSProperties {
   return { background: `linear-gradient(170deg, ${b[0]}, ${b[1]})` };
 }
 
+/** O mesmo cartão do Panel do kit (components/kit.tsx), para as páginas que ainda usam Card. */
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
-    <section className={`card-sheen rounded-3xl p-5 shadow-[0_10px_40px_-20px_rgba(46,52,120,0.25)] ring-1 ring-black/5 ${className}`}>
+    <section
+      className={`card-sheen rounded-[28px] p-5 shadow-[0_10px_40px_-20px_rgba(46,52,120,0.25)] ring-1 ring-black/5 sm:p-6 ${className}`}
+    >
       {children}
     </section>
   );

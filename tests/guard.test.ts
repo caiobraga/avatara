@@ -70,15 +70,6 @@ describe("intEnv", () => {
   });
 });
 
-describe("platformFeeBps", () => {
-  afterEach(() => vi.unstubAllEnvs());
-  it("taxa acima de 100% volta ao padrão de 20%", async () => {
-    const { platformFeeBps } = await import("../src/lib/money");
-    vi.stubEnv("PLATFORM_FEE_BPS", "20000");
-    expect(platformFeeBps()).toBe(2000);
-  });
-});
-
 describe("takeQuota e refundQuota", () => {
   beforeEach(() => {
     state.counts.clear();

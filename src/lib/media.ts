@@ -41,6 +41,28 @@ export async function putBlob(key: string, data: Blob, contentType: string): Pro
   return key;
 }
 
+/** Lê um arquivo do R2 em streaming, para servir pela nossa origem; null se não existe ou sem R2. */
+export async function streamBlob(key: string): Promise<{ body: ReadableStream; size: number; contentType: string } | null> {
+  const bucket = getCloudflareContext().env.MEDIA;
+  if (!bucket) return null;
+  const obj = await bucket.get(key);
+  if (!obj) return null;
+  return { body: obj.body, size: obj.size, contentType: obj.httpMetadata?.contentType ?? "application/octet-stream" };
+}
+
+/** Diz se o arquivo existe no R2 (false sem R2). */
+export async function blobExists(key: string): Promise<boolean> {
+  const bucket = getCloudflareContext().env.MEDIA;
+  return bucket ? (await bucket.head(key)) !== null : false;
+}
+
+/** O tamanho do arquivo no R2, em bytes (null se não existe ou sem R2). */
+export async function blobSize(key: string): Promise<number | null> {
+  const bucket = getCloudflareContext().env.MEDIA;
+  const head = bucket ? await bucket.head(key) : null;
+  return head ? head.size : null;
+}
+
 /** URL pública de uma chave do R2 (ou null sem MEDIA_PUBLIC_URL). */
 export function publicUrl(key: string): string | null {
   const base = process.env.MEDIA_PUBLIC_URL;

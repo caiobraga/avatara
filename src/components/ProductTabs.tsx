@@ -19,8 +19,6 @@ export interface TabPanel {
 /**
  * Abas em pílula com indicador que desliza, e o painel trocando com fade.
  * Segue o padrão de abas do WAI-ARIA: setas esquerda e direita trocam de aba.
- * Os três painéis ficam sempre no HTML (os inativos só transparentes e
- * `inert`), então o texto de todos chega a quem lê a página sem clicar.
  */
 export function ProductTabs({ tabs }: { tabs: TabPanel[] }) {
   const [active, setActive] = useState(0);
@@ -106,7 +104,7 @@ export function ProductTabs({ tabs }: { tabs: TabPanel[] }) {
               <ul className="mt-6 space-y-3">
                 {t.bullets.map((b) => (
                   <li key={b} className="flex gap-3">
-                    <span aria-hidden className="bg-brand mt-1.5 size-2 shrink-0 rounded-full" />
+                    <span className="bg-brand mt-1.5 size-2 shrink-0 rounded-full" />
                     <span className="text-foreground/80">{b}</span>
                   </li>
                 ))}
@@ -120,17 +118,9 @@ export function ProductTabs({ tabs }: { tabs: TabPanel[] }) {
   );
 }
 
-/** O que cada celular de exemplo mostra, para quem não vê a imagem. */
-const PHONE_CAPTION: Record<TabPanel["overlay"], string> = {
-  live: "Exemplo de live no celular: o público pergunta, o avatar responde com legenda e o cartão do produto aparece com o botão Comprar.",
-  video: "Exemplo de vídeo vertical 9:16 de 32 segundos, com legenda e #publi.",
-  license: "Exemplo do painel do criador: licença com consentimento ativo, aprovação de cada roteiro e 80% de cada vídeo.",
-};
-
 function PhoneMock({ panel, active }: { panel: TabPanel; active: boolean }) {
   return (
-    <figure className="order-1 mx-auto md:order-2">
-      <figcaption className="sr-only">{PHONE_CAPTION[panel.overlay]}</figcaption>
+    <div className="order-1 mx-auto md:order-2">
       <div className="relative h-[500px] w-[250px] rounded-[44px] bg-ink p-2.5 shadow-[0_40px_90px_-30px_rgba(46,52,120,0.6)]">
         <div
           className="relative h-full overflow-hidden rounded-[36px]"
@@ -144,7 +134,7 @@ function PhoneMock({ panel, active }: { panel: TabPanel; active: boolean }) {
             decoding="async"
             className={`absolute inset-0 size-full object-cover object-top ${active ? "animate-breathe" : ""}`}
           />
-          <div aria-hidden className="absolute left-1/2 top-2 h-5 w-20 -translate-x-1/2 rounded-full bg-ink" />
+          <div className="absolute left-1/2 top-2 h-5 w-20 -translate-x-1/2 rounded-full bg-ink" />
           {panel.overlay === "live" && (
             <>
               <span className="absolute left-3 top-10 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">AO VIVO</span>
@@ -153,7 +143,7 @@ function PhoneMock({ panel, active }: { panel: TabPanel; active: boolean }) {
                 <p className="w-fit rounded-xl bg-white/90 px-2 py-1">Serve sim! A textura é bem leve.</p>
               </div>
               <div className="animate-bob absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-2xl bg-white/95 p-2">
-                <span aria-hidden className="grid size-9 place-items-center rounded-lg bg-orange-50 text-lg">🍊</span>
+                <span className="grid size-9 place-items-center rounded-lg bg-orange-50 text-lg">🍊</span>
                 <span className="text-[11px] font-semibold leading-tight">Sérum Vitamina C<br /><span className="text-brand">Comprar</span></span>
               </div>
             </>
@@ -161,7 +151,7 @@ function PhoneMock({ panel, active }: { panel: TabPanel; active: boolean }) {
           {panel.overlay === "video" && (
             <>
               <div className="absolute inset-x-3 top-10 flex justify-between text-[10px] font-semibold text-white">
-                <span className="rounded-full bg-black/45 px-2 py-0.5 backdrop-blur">9:16 · 0:32</span>{" "}
+                <span className="rounded-full bg-black/45 px-2 py-0.5 backdrop-blur">9:16 · 0:32</span>
                 <span className="rounded-full bg-black/45 px-2 py-0.5 backdrop-blur">#publi</span>
               </div>
               <div className="absolute inset-x-0 bottom-20 text-center">
@@ -175,13 +165,13 @@ function PhoneMock({ panel, active }: { panel: TabPanel; active: boolean }) {
           {panel.overlay === "license" && (
             <div className="animate-bob absolute inset-x-3 bottom-3 space-y-1.5 rounded-2xl bg-white/95 p-3 text-[11px]">
               <p className="font-semibold">Licença do avatar</p>
-              <p className="flex justify-between"><span>Consentimento</span>{" "}<span className="text-emerald-600">✓ ativo</span></p>
-              <p className="flex justify-between"><span>Aprovar cada roteiro</span>{" "}<span className="text-emerald-600">✓</span></p>
-              <p className="flex justify-between"><span>Ganho do mês</span>{" "}<span className="font-bold">80%</span></p>
+              <p className="flex justify-between"><span>Consentimento</span><span className="text-emerald-600">✓ ativo</span></p>
+              <p className="flex justify-between"><span>Aprovar cada roteiro</span><span className="text-emerald-600">✓</span></p>
+              <p className="flex justify-between"><span>Preço por minuto</span><span className="font-bold">R$ 5,00</span></p>
             </div>
           )}
         </div>
       </div>
-    </figure>
+    </div>
   );
 }

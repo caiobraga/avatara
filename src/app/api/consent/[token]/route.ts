@@ -2,7 +2,7 @@ import { callerKey } from "@/lib/guard";
 import { ConsentError, submitConsent } from "@/lib/consent";
 
 /**
- * Recebe o vídeo de consentimento (multipart: video, audio, frame). O link é de
+ * Recebe o vídeo de consentimento (multipart: video, audio, frame e, se houver, body). O link é de
  * uso único: um segundo envio com o mesmo token é recusado em submitConsent.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
@@ -16,6 +16,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   const video = form.get("video");
   const audio = form.get("audio");
   const frame = form.get("frame");
+  const body = form.get("body");
   if (!(video instanceof Blob) || !(frame instanceof Blob)) {
     return Response.json({ error: "Faltou o vídeo. Grave de novo." }, { status: 400 });
   }
@@ -25,6 +26,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
       video,
       audio: audio instanceof Blob && audio.size > 0 ? audio : null,
       frame,
+      body: body instanceof Blob && body.size > 0 ? body : null,
       ipHash: await callerKey(),
       userAgent: request.headers.get("user-agent"),
     });

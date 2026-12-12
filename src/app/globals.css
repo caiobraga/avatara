@@ -1,23 +1,23 @@
-@import "tailwindcss";
-
 /*
- * Linguagem visual de plataformas de humanos digitais (referência: grandes
- * plataformas de live commerce): fundo claro e frio, títulos enormes com
- * gradiente perolado, pílulas em azul-violeta, cartões com reflexo ciano/lilás
- * e formas de vidro iridescente.
+ * O Tailwind lê as classes só de src/ (o caminho é relativo a este arquivo). Numa
+ * pasta sem .gitignore, sem o source() ele leria o build em .next e .open-next,
+ * e uma classe escapada de um chunk antigo vira CSS inválido e derruba o site.
  */
+@import "tailwindcss" source(none);
+@source "../";
+
+/* Paleta Estreia. A marca mantém o gradiente próprio do logotipo. */
 :root {
-  --background: #f5f8f9;
-  --foreground: #16161a;
-  --muted: #6b6f7b;
-  /* As três paradas (#1f6fd6, #4c5ce8, #8257f0) passam de 4,5:1 com texto branco (antes, #2e8bf5 dava 3,4:1 e #5a6cf2 dava 4,3:1). */
-  --brand-1: #1f6fd6;
-  --brand-2: #4c5ce8;
-  --brand-3: #8257f0;
-  --pearl-1: #f5dffc;
-  --pearl-2: #d5c9f4;
-  --pearl-3: #aee4ed;
-  --ink: #0c0d14;
+  --background: #f1f0ff;
+  --ink: #1e1643;
+  --foreground: var(--ink);
+  --copy: #494565;
+  --muted: #625d7e;
+  --brand-1: #442fc2;
+  --brand-2: #5841e7;
+  --brand-3: #6044e9;
+  --line: #cecce0;
+  --line-strong: #b2aec9;
 }
 
 @theme inline {
@@ -28,12 +28,20 @@
   --color-brand-2: var(--brand-2);
   --color-brand-3: var(--brand-3);
   --color-ink: var(--ink);
-  --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
+  --font-sans: var(--font-dm), "DM Sans", system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
 /* Curvas de movimento: viram as classes ease-soft e ease-out-expo e as variáveis de mesmo nome. */
 @theme {
+  /* Os neutros acompanham o lilás inclusive nos formulários e nas tabelas. */
+  --color-stone-50: #f8f7ff;
+  --color-stone-100: #edebfb;
+  --color-stone-200: #dcd9ef;
+  --color-stone-400: #938eac;
+  --color-stone-500: #6a6485;
+  --color-stone-600: #494565;
+  --color-stone-700: #39335d;
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-soft: cubic-bezier(0.2, 0.72, 0.2, 1);
 }
@@ -43,35 +51,23 @@ body {
   color: var(--foreground);
 }
 
-@utility text-pearl {
-  background: linear-gradient(90deg, #fff, #fff 40%, var(--pearl-1) 62%, var(--pearl-2) 80%, var(--pearl-3));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
 @utility text-brand {
-  background: linear-gradient(120deg, var(--brand-1), var(--brand-2) 50%, var(--brand-3));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--brand-2);
 }
 
 @utility bg-brand {
-  background-image: linear-gradient(120deg, var(--brand-1), var(--brand-2) 50%, var(--brand-3));
+  background-color: var(--brand-2);
 }
 
 @utility card-sheen {
-  background-image: linear-gradient(145deg, rgba(142, 232, 226, 0.18), #fff 44%, rgba(169, 147, 244, 0.18));
+  background-color: white;
 }
 
 @utility glass-blob {
-  background:
-    radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.9), transparent 40%),
-    conic-gradient(from 200deg, #aee4ed, #8257f0, #2e8bf5, #f5dffc, #aee4ed);
-  filter: blur(0.5px) saturate(1.1);
-  opacity: 0.55;
-  border-radius: 9999px;
+  background: var(--brand-3);
+  filter: blur(72px);
+  opacity: .12;
+  border-radius: 50%;
 }
 
 @keyframes float-slow {
@@ -103,15 +99,6 @@ body {
   animation: breathe 18s ease-in-out infinite alternate;
 }
 
-/* Entrada no carregamento, em cascata. */
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(28px); filter: blur(6px); }
-  to { opacity: 1; transform: translateY(0); filter: blur(0); }
-}
-@utility animate-fade-up {
-  animation: fade-up 0.9s var(--ease-out-expo) both;
-}
-
 /* Cartões flutuando de leve. */
 @keyframes bob {
   0%, 100% { transform: translateY(0); }
@@ -119,29 +106,6 @@ body {
 }
 @utility animate-bob {
   animation: bob 6s ease-in-out infinite;
-}
-
-/* Brilho passando pelo título perolado. */
-@keyframes sheen {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
-}
-@utility text-pearl-animated {
-  background: linear-gradient(100deg, #fff 0%, #fff 35%, var(--pearl-1) 50%, var(--pearl-2) 60%, var(--pearl-3) 70%, #fff 85%, #fff 100%);
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: sheen 9s linear infinite;
-}
-
-/* Faixa que rola sem parar. */
-@keyframes marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-@utility animate-marquee {
-  animation: marquee 28s linear infinite;
 }
 
 /* Revelar ao rolar (ver components/motion.tsx). */
@@ -172,11 +136,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-breathe,
-  .animate-fade-up,
   .animate-bob,
-  .animate-marquee,
-  .animate-float,
-  .text-pearl-animated {
+  .animate-float {
     animation: none !important;
   }
   .reveal {
@@ -185,6 +146,14 @@ body {
     filter: none;
     transition: none;
   }
+}
+
+/* Seta do select (kit.tsx, selectClass): o appearance-none tira a do navegador. Fica aqui, e não numa classe bg-[url(...)], porque o Tailwind quebrava ao escapar a URL. */
+@utility select-arrow {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23625d7e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  background-size: 16px;
+  background-position: right 1rem center;
+  background-repeat: no-repeat;
 }
 
 /* Modal de confirmação (components/dialog.tsx): entra subindo um pouco, com o fundo aparecendo. */
