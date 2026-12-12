@@ -16,7 +16,9 @@ export async function PUT(request: Request, ctx: RouteContext<"/api/videos/[id]/
   if (blocked) return blocked;
   const { id } = await ctx.params;
   try {
-    await saveVideoThumb(id, new Blob([await request.arrayBuffer()], { type: request.headers.get("content-type") ?? "" }));
+    await saveVideoThumb(id, request.headers.get("content-type") ?? "", request.headers.get("content-length"), () =>
+      request.arrayBuffer(),
+    );
     return Response.json({ ok: true }, { headers: NO_STORE });
   } catch (err) {
     return fail(err, "video.thumb_failed");

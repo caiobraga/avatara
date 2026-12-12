@@ -8,7 +8,8 @@ export async function PUT(request: Request, ctx: RouteContext<"/api/videos/[id]/
   const { id } = await ctx.params;
   const n = Number(new URL(request.url).searchParams.get("n"));
   try {
-    return Response.json(await uploadVideoPart(id, n, await request.arrayBuffer()), { headers: NO_STORE });
+    const part = await uploadVideoPart(id, n, request.headers.get("content-length"), () => request.arrayBuffer());
+    return Response.json(part, { headers: NO_STORE });
   } catch (err) {
     return fail(err, "video.part_failed");
   }

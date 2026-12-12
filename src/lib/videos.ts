@@ -138,10 +138,39 @@ export async function startVideoUpload(input: {
   return { id, partBytes: VIDEO_PART_BYTES };
 }
 
-export async function uploadVideoPart(id: string, partNumber: number, body: ArrayBuffer): Promise<{ partNumber: number; etag: string }> {
+/** Quantas partes um vídeo do tamanho declarado tem (a última pode ser menor). */
+export function videoPartCount(sizeBytes: number): number {
+  return Math.max(1, Math.ceil(sizeBytes / VIDEO_PART_BYTES));
+}
+
+/**
+ * Confere o Content-Length antes de ler o corpo: sem ele (ou com um valor que
+ * não é número), 411; acima de `max`, 413 com a mensagem `tooBig`.
+ */
+function checkDeclaredLength(contentLength: string | null, max: number, tooBig: string): void {
+  const length = contentLength ? Number(contentLength) : NaN;
+  if (!Number.isFinite(length) || length < 0) throw new VideoError("Faltou o tamanho do envio.", 411);
+  if (length > max) throw new VideoError(tooBig, 413);
+}
+
+/**
+ * Uma parte do envio. Confere o dono, o número da parte e o Content-Length
+ * antes de ler o corpo (`read`): quem não é dono não faz o Worker carregar nada.
+ */
+export async function uploadVideoPart(
+  id: string,
+  partNumber: number,
+  contentLength: string | null,
+  read: () => Promise<ArrayBuffer>,
+): Promise<{ partNumber: number; etag: string }> {
   const row = await getOwned(id);
   if (row.status !== "uploading" || !row.uploadId) throw new VideoError("Este envio já terminou.", 409);
-  if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10_000) throw new VideoError("Parte inválida.");
+  // Nenhuma parte além das que o tamanho declarado no começo pede.
+  if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > videoPartCount(row.sizeBytes)) {
+    throw new VideoError("Parte inválida.");
+  }
+  checkDeclaredLength(contentLength, MAX_PART_BYTES, "Parte vazia ou grande demais.");
+  const body = await read();
   if (body.byteLength === 0 || body.byteLength > MAX_PART_BYTES) throw new VideoError("Parte vazia ou grande demais.", 413);
   const part = await bucket().resumeMultipartUpload(row.videoKey, row.uploadId).uploadPart(partNumber, body);
   return { partNumber: part.partNumber, etag: part.etag };
@@ -151,16 +180,32 @@ export async function completeVideoUpload(id: string, parts: { partNumber: numbe
   const row = await getOwned(id);
   if (row.status !== "uploading" || !row.uploadId) throw new VideoError("Este envio já terminou.", 409);
   if (!parts.length) throw new VideoError("Nenhuma parte enviada.");
+  if (parts.some((p) => p.partNumber > videoPartCount(row.sizeBytes))) throw new VideoError("Parte inválida.");
   const sorted = [...parts].sort((a, b) => a.partNumber - b.partNumber);
   const obj = await bucket().resumeMultipartUpload(row.videoKey, row.uploadId).complete(sorted);
+  // O arquivo montado não pode passar do tamanho declarado no começo nem do teto.
+  if (obj.size > row.sizeBytes || obj.size > MAX_VIDEO_BYTES) {
+    await deleteBlobs([row.videoKey, row.thumbKey]);
+    await db.delete(studioVideos).where(eq(studioVideos.id, id));
+    await writeIds((await myVideoIds()).filter((x) => x !== id));
+    throw new VideoError("O vídeo enviado é maior do que o informado. Tente salvar de novo.", 413);
+  }
   await db
     .update(studioVideos)
     .set({ status: "ready", uploadId: null, sizeBytes: obj.size })
     .where(eq(studioVideos.id, id));
 }
 
-export async function saveVideoThumb(id: string, thumb: Blob): Promise<void> {
+/** A capa do vídeo. Confere o dono e o Content-Length antes de ler o corpo (`read`). */
+export async function saveVideoThumb(
+  id: string,
+  contentType: string,
+  contentLength: string | null,
+  read: () => Promise<ArrayBuffer>,
+): Promise<void> {
   const row = await getOwned(id);
+  checkDeclaredLength(contentLength, MAX_THUMB_BYTES, "Capa inválida.");
+  const thumb = new Blob([await read()], { type: contentType });
   if (thumb.type !== "image/jpeg" || thumb.size === 0 || thumb.size > MAX_THUMB_BYTES) throw new VideoError("Capa inválida.");
   const key = `studio/${row.creatorId}/${id}-capa.jpg`;
   await putBlob(key, thumb, "image/jpeg");
