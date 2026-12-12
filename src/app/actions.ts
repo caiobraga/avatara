@@ -99,7 +99,8 @@ export async function createOrderAction(_prev: FormState, formData: FormData): P
   const selfUse = get("selfUse") === "1";
   if (selfUse) {
     const creator = await getCreator(get("creatorId"));
-    if (!creator || !(await canManageCreator(creator))) {
+    // canManageCreator vale para todos num demo: o preço reduzido é só do criador de verdade.
+    if (!creator || creator.demo || !(await canManageCreator(creator))) {
       return { error: "Só o criador do avatar, no navegador em que se cadastrou, usa o preço reduzido." };
     }
   }

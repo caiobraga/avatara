@@ -158,24 +158,27 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/criador">
         <div className="space-y-6">
           {canUseOwn && (
             <Card className="space-y-3">
-              <div>
-                <h2 className="text-lg font-semibold">Use o seu avatar</h2>
-                <p className="text-sm text-stone-600">
-                  Faça vídeos do seu avatar para os seus próprios produtos por{" "}
-                  <strong>{formatBRL(selfUsePrice(creator.priceCents))}</strong> cada, em vez dos{" "}
-                  {formatBRL(creator.priceCents)} que os vendedores pagam. Sem aprovação: o vídeo sai logo após o Pix.
-                </p>
-              </div>
-              <details className="group rounded-2xl bg-stone-50 p-4">
-                <summary className="cursor-pointer text-sm font-medium">Pedir um vídeo para mim</summary>
-                <div className="mt-4">
-                  <OrderForm
-                    creatorId={creator.id}
-                    creatorName={creator.name}
-                    selfUsePrice={formatBRL(selfUsePrice(creator.priceCents))}
-                  />
-                </div>
-              </details>
+              <h2 className="text-lg font-semibold">Use o seu avatar</h2>
+              {/* O preço reduzido é do criador de verdade: um demo não tem uso próprio, só o estúdio. */}
+              {!creator.demo && (
+                <>
+                  <p className="text-sm text-stone-600">
+                    Faça vídeos do seu avatar para os seus próprios produtos por{" "}
+                    <strong>{formatBRL(selfUsePrice(creator.priceCents))}</strong> cada, em vez dos{" "}
+                    {formatBRL(creator.priceCents)} que os vendedores pagam. Sem aprovação: o vídeo sai logo após o Pix.
+                  </p>
+                  <details className="group rounded-2xl bg-stone-50 p-4">
+                    <summary className="cursor-pointer text-sm font-medium">Pedir um vídeo para mim</summary>
+                    <div className="mt-4">
+                      <OrderForm
+                        creatorId={creator.id}
+                        creatorName={creator.name}
+                        selfUsePrice={formatBRL(selfUsePrice(creator.priceCents))}
+                      />
+                    </div>
+                  </details>
+                </>
+              )}
               <Link
                 href={`/criador/gravar?id=${creator.id}`}
                 className="flex items-center justify-between gap-3 rounded-2xl bg-stone-50 p-4 hover:bg-stone-100"
