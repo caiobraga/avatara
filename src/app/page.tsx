@@ -100,6 +100,9 @@ const TRUST: { title: string; text: string }[] = [
   },
 ];
 
+/** Largura de um cartão da vitrine: 2, 3 ou 4 colunas no max-w-6xl, com gap-4 e o px-4 da página. */
+const VITRINE_SIZES = "(min-width: 1184px) 268px, (min-width: 1024px) 23vw, (min-width: 768px) 31vw, calc(50vw - 24px)";
+
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className="w-full overflow-x-clip">
@@ -421,6 +424,7 @@ async function Showcase({ searchParams }: { searchParams: PageProps<"/">["search
                       src={c.imageUrl}
                       alt={`Avatar de ${c.name}`}
                       backdrop={backdropOf(c)}
+                      sizes={VITRINE_SIZES}
                       className="aspect-[3/4] transition duration-700 ease-out-expo group-hover:scale-[1.05]"
                     />
                     <LiveBadge className="absolute left-2 top-2" />

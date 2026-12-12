@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
+import { IdleVideo } from "@/components/IdleVideo";
 import { LiveOrderForm } from "@/components/LiveForms";
 import { OrderForm } from "@/components/OrderForm";
 import { OrderTabs } from "@/components/OrderTabs";
@@ -176,24 +177,17 @@ async function Profile({
         {/* Abaixo de lg o retrato fica com largura de celular, centralizado: sem ele empurrar o conteúdo para longe. */}
         <div className="mx-auto w-full max-w-sm space-y-4 lg:sticky lg:top-24 lg:mx-0 lg:max-w-none">
           <div className="relative overflow-hidden rounded-[32px] shadow-[0_24px_60px_-30px_rgba(46,52,120,0.55)] ring-1 ring-black/5">
-            {c.previewVideoUrl ? (
-              <video
-                src={c.previewVideoUrl}
-                poster={c.imageUrl}
-                autoPlay
-                muted
-                loop
-                playsInline
-                className="aspect-[3/4] w-full object-cover"
-              />
-            ) : (
-              <Portrait
-                src={c.imageUrl}
-                alt={`Avatar de ${c.name}`}
-                backdrop={c.liveAvatar?.look?.backdrop}
-                loading="eager"
-                className="aspect-[3/4] w-full"
-              />
+            <Portrait
+              src={c.imageUrl}
+              alt={`Avatar de ${c.name}`}
+              backdrop={c.liveAvatar?.look?.backdrop}
+              loading="eager"
+              sizes="(min-width: 1024px) 360px, calc(100vw - 32px)"
+              className="aspect-[3/4] w-full"
+            />
+            {/* O vídeo parado por cima, só em tela larga e depois do load. */}
+            {c.previewVideoUrl && (
+              <IdleVideo src={c.previewVideoUrl} poster={c.imageUrl} className="absolute inset-0 size-full object-cover object-top" />
             )}
             <AiBadge className="absolute left-3 top-3" />
           </div>
