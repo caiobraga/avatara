@@ -42,14 +42,14 @@ export function HomeHero() {
 
         {/*
           A simulação da sala é HTML sobre o rosto da persona de demonstração (rosto de banco da Anam,
-          o mesmo da vitrine). Ela abre a sala real. Os retratos laterais são decorativos.
+          o mesmo da vitrine). Ela abre a sala real. Os retratos laterais têm alt com o nome da persona.
         */}
         <div className="home-fan">
           {/* Fotos no primeiro quadro: sem lazy, com a versão de 480 px para telas menores. */}
           {/* eslint-disable-next-line @next/next/no-img-element -- arquivo estático com srcSet próprio */}
-          <img src="/home/rafa-tech.webp" srcSet={srcSet("rafa-tech")} sizes={SIDE_SIZES} alt="" width={768} height={1152} decoding="async" className="home-left" />
+          <img src="/home/rafa-tech.webp" srcSet={srcSet("rafa-tech")} sizes={SIDE_SIZES} alt="Rafa Tech, persona de demonstração do Avatara" width={768} height={1152} decoding="async" className="home-left" />
           {/* eslint-disable-next-line @next/next/no-img-element -- arquivo estático com srcSet próprio */}
-          <img src="/home/bella-moda.webp" srcSet={srcSet("bella-moda")} sizes={SIDE_SIZES} alt="" width={768} height={1152} decoding="async" className="home-right" />
+          <img src="/home/bella-moda.webp" srcSet={srcSet("bella-moda")} sizes={SIDE_SIZES} alt="Bella Moda, persona de demonstração do Avatara" width={768} height={1152} decoding="async" className="home-right" />
           <Link href={room} className="home-preview" aria-label="Entrar na live da Lu Beleza, persona de demonstração">
             {/* O maior elemento da tela (LCP): prioridade alta. */}
             {/* eslint-disable-next-line @next/next/no-img-element -- arquivo estático com srcSet próprio */}
