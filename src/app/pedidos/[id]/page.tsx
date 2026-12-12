@@ -5,7 +5,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import {
   approveOrderAction,
+  disconnectMercadoLivreAction,
   disconnectTikTokShopAction,
+  importMercadoLivreProductsAction,
   importTikTokProductsAction,
   regenerateScriptAction,
   removeLiveProductAction,
@@ -13,7 +15,7 @@ import {
   syncPaymentAction,
 } from "@/app/actions";
 import { canManageCreator } from "@/app/criador/access";
-import { cancelOrderAction, editOrderAction } from "@/app/pedidos/actions";
+import { cancelOrderAction, editOrderAction, payByCardAction } from "@/app/pedidos/actions";
 import { ActionButton, CopyButton, LiveStatus } from "@/components/client";
 import { CancelOrderButton } from "@/components/orders/CancelOrderButton";
 import { reorderHref } from "@/components/orders/filters";
@@ -56,6 +58,7 @@ import { broadcastPath, canRunLive } from "@/lib/live-access";
 import { canManageOrder } from "@/lib/company";
 import { canCancelOrder, canEditOrder,
   hasCreatorSource, orderProvider, switchableProviders } from "@/lib/order-edit";
+import { checkoutPlan } from "@/lib/abacatepay";
 import { PROVIDERS, providerMinuteCents, providerReady } from "@/lib/providers";
 import { firstName } from "@/lib/names";
 import { formatMinutes, speechSeconds } from "@/lib/pricing";
@@ -63,6 +66,7 @@ import { publicUrl } from "@/lib/media";
 import { moneyFormatter, type MoneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script-schema";
 import { getConnection, tiktokShopConfigured } from "@/lib/tiktok-shop";
+import { getConnection as getMercadoLivreConnection, mercadoLivreConfigured } from "@/lib/mercado-livre";
 
 export const metadata: Metadata = { title: "Pedido", robots: { index: false } };
 
@@ -136,11 +140,27 @@ const TIKTOK_MESSAGES: Record<string, { text: string; ok: boolean }> = {
   erro: { text: "Não deu para conectar o TikTok Shop agora. Tente de novo.", ok: false },
 };
 
+/** O que a volta do Mercado Livre diz (?ml=...). */
+const ML_MESSAGES: Record<string, { text: string; ok: boolean }> = {
+  ok: { text: "Loja do Mercado Livre conectada: os anúncios ativos entraram na live.", ok: true },
+  "sem-produtos": {
+    text: "Loja do Mercado Livre conectada, mas nenhum anúncio ativo entrou (a loja não tem, ou a live já tem 12 produtos).",
+    ok: false,
+  },
+  fechada: { text: "O criador já aprovou a live com os produtos dela: eles não mudam mais.", ok: false },
+  recusado: { text: "A conexão com o Mercado Livre foi recusada na loja.", ok: false },
+  "nao-configurado": {
+    text: "A conexão com o Mercado Livre ainda não está configurada neste site. Digite os produtos abaixo por enquanto.",
+    ok: false,
+  },
+  erro: { text: "Não deu para conectar o Mercado Livre agora. Tente de novo.", ok: false },
+};
+
 /** O que a edição e o cancelamento dizem ao voltar (?aviso=...). */
 const ORDER_NOTICES: Record<string, { text: string; ok: boolean }> = {
   cancelado: { text: "Pedido cancelado. Nada foi cobrado.", ok: true },
   "ja-pago": {
-    text: "O Pix deste pedido já tinha sido pago, então não mudamos nada: o pedido segue como pago.",
+    text: "Este pedido já tinha sido pago, então não mudamos nada: o pedido segue como pago.",
     ok: true,
   },
   barrado: {
@@ -148,6 +168,13 @@ const ORDER_NOTICES: Record<string, { text: string; ok: boolean }> = {
     ok: false,
   },
 };
+
+/** O que o cartão aceita para este valor (as parcelas seguem a regra da AbacatePay: no mínimo R$ 10,00 cada). */
+function cardInstallmentsText(amountCents: number): string {
+  const { methods, maxInstallments } = checkoutPlan(amountCents);
+  const card = maxInstallments > 1 ? `Cartão de crédito em até ${maxInstallments}x sem juros` : "Cartão de crédito à vista";
+  return methods.includes("BOLETO") ? `${card}, ou boleto.` : `${card}.`;
+}
 
 /** A frase do topo: o que acontece agora e quem age. */
 function nextStep(order: OrderView, first: string, manage: boolean): string {
@@ -222,6 +249,7 @@ async function OrderDetail({
   const { id } = await params;
   const query = await searchParams;
   const tiktokParam = query.tiktok;
+  const mlParam = query.ml;
   const noticeParam = query.aviso;
   const pixError = await ensureOrderPix(id).then(
     () => false,
@@ -247,6 +275,7 @@ async function OrderDetail({
   const words = s ? s.fala.split(/\s+/).length : 0;
   const isLive = order.kind === "live";
   const tiktokNote = typeof tiktokParam === "string" ? TIKTOK_MESSAGES[tiktokParam] : undefined;
+  const mlNote = typeof mlParam === "string" ? ML_MESSAGES[mlParam] : undefined;
   const orderNote = typeof noticeParam === "string" ? ORDER_NOTICES[noticeParam] : undefined;
   const provider = orderProvider(order);
   // O preço por minuto que o Pix cobra (minuto do provedor e licença, ou o piso de uma cobrança).
@@ -296,6 +325,7 @@ async function OrderDetail({
 
       {orderNote && <Notice tone={orderNote.ok ? "success" : "warning"}>{orderNote.text}</Notice>}
       {tiktokNote && <Notice tone={tiktokNote.ok ? "success" : "warning"}>{tiktokNote.text}</Notice>}
+      {mlNote && <Notice tone={mlNote.ok ? "success" : "warning"}>{mlNote.text}</Notice>}
 
       <Panel padding="md" className="space-y-5">
         {order.status !== "cancelled" && (
@@ -483,7 +513,7 @@ function StatePanel({
     case "awaiting_payment":
       return (
         <Panel className="space-y-5">
-          {title("Pague por Pix", <span className="text-lg font-black tracking-tight text-ink tabular-nums">{money.brl(order.amountCents)}</span>)}
+          {title("Pagamento", <span className="text-lg font-black tracking-tight text-ink tabular-nums">{money.brl(order.amountCents)}</span>)}
           {!order.creator.licenseActive ? (
             // ensureOrderPix não renova o Pix de um avatar pausado: ninguém faria este vídeo.
             <Notice tone="warning">Este avatar foi pausado pelo criador. Não pague este Pix.</Notice>
@@ -513,6 +543,23 @@ function StatePanel({
             </>
           ) : (
             <Notice tone="warning">Não deu para gerar o Pix agora. Recarregue a página em alguns instantes.</Notice>
+          )}
+          {mine && order.creator.licenseActive && order.amountCents >= 100 && (
+            <div className="space-y-3 border-t border-black/5 pt-4">
+              <div className="space-y-1">
+                <p className={labelCapsClass}>Cartão ou boleto</p>
+                <p className={bodyClass}>
+                  {cardInstallmentsText(order.amountCents)} Você paga na página segura da AbacatePay e volta para cá.
+                </p>
+              </div>
+              <ActionButton action={payByCardAction.bind(null, order.id)} label="Pagar com cartão ou boleto" variant="primary" />
+              {order.devMode !== false && (
+                <p className={hintClass}>
+                  Modo Teste: use o cartão 4242 4242 4242 4242, qualquer validade futura e qualquer CVV, ou o botão
+                  &quot;Simular Pagamento&quot; da página.
+                </p>
+              )}
+            </div>
           )}
           {mine && order.creator.licenseActive && order.kind === "video" && !hasCreatorSource(order) && (
             <div className="border-t border-black/5 pt-4">
@@ -622,7 +669,7 @@ function StatePanel({
                 : "Os minutos deste pacote acabaram. As gravações estão em Vídeos."}
             </p>
             <Link
-              href={`/criador/videos?id=${encodeURIComponent(order.creatorId)}#ao-vivo`}
+              href={left > 0 ? `/criador/estudio?id=${encodeURIComponent(order.creatorId)}&modo=avatar` : `/criador/videos?id=${encodeURIComponent(order.creatorId)}`}
               className={buttonClass("primary", "sm")}
             >
               {left > 0 ? "Gravar ao vivo agora" : "Ver os vídeos"}
@@ -770,7 +817,7 @@ async function LiveReady({ order, first }: { order: OrderView; first: string }) 
           {path && (
             <div className="space-y-3 rounded-3xl bg-white p-4 ring-1 ring-black/5">
               <p className={hintClass}>
-                Para o TikTok LIVE Studio ou o OBS (fonte de navegador, 1080×1920), use este link. Quem tem o link põe a
+                Para o OBS (fonte de navegador, 1080×1920), use este link. Quem tem o link põe a
                 live no ar: não compartilhe.
               </p>
               <CopyButton text={`${appUrl()}${path}`} label="Copiar link de transmissão" />
@@ -813,15 +860,17 @@ function ProductThumb({ emoji, imageKey }: { emoji: string; imageKey: string | n
   );
 }
 
-/** A vitrine da live: a loja conectada (TikTok Shop) e os produtos digitados. */
+/** A vitrine da live: as lojas conectadas (TikTok Shop, Mercado Livre) e os produtos digitados. */
 async function LiveSetup({ order }: { order: OrderView }) {
   const canRun = await canRunLive(order);
-  const [items, conn, money] = await Promise.all([
+  const [items, conn, mlConn, money] = await Promise.all([
     listLiveProducts(order.id),
     canRun ? getConnection(order.id) : Promise.resolve(null),
+    canRun ? getMercadoLivreConnection(order.id) : Promise.resolve(null),
     moneyFormatter(),
   ]);
   const configured = tiktokShopConfigured();
+  const mlConfigured = mercadoLivreConfigured();
   const open = liveProductsOpen(order);
   return (
     <Panel className="space-y-5">
@@ -874,6 +923,39 @@ async function LiveSetup({ order }: { order: OrderView }) {
             <p className={bodyClass}>
               A conexão com o TikTok Shop ainda não está configurada neste site. Digite os produtos abaixo por enquanto.
             </p>
+          )}
+        </div>
+      )}
+
+      {canRun && open && (mlConn || mlConfigured) && (
+        <div className="space-y-3 rounded-3xl bg-white p-4 ring-1 ring-black/5 sm:p-5">
+          <p className="font-semibold text-ink">Mercado Livre</p>
+          {mlConn ? (
+            <>
+              <p className={bodyClass}>
+                Conectado: <b className="text-ink">{mlConn.nickname}</b>
+                {mlConn.siteId ? ` · ${mlConn.siteId}` : ""}. Só lemos os anúncios ativos; nada muda na loja.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <ActionButton action={importMercadoLivreProductsAction.bind(null, order.id)} label="Trazer os produtos de novo" />
+                <ActionButton
+                  action={disconnectMercadoLivreAction.bind(null, order.id)}
+                  label="Desconectar"
+                  variant="danger"
+                  confirm={{ title: "Desconectar a loja?", message: "Os produtos dela saem desta live.", confirmLabel: "Desconectar", tone: "danger" }}
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <p className={bodyClass}>
+                Conecte a sua loja para trazer os anúncios ativos para a live. Você autoriza no Mercado Livre e volta para cá.
+              </p>
+              {/* Link comum (GET): a rota guarda o state e manda para o Mercado Livre. */}
+              <a href={`/api/mercado-livre/connect?order=${order.id}`} className={buttonClass("primary", "sm")}>
+                Conectar o Mercado Livre
+              </a>
+            </>
           )}
         </div>
       )}

@@ -15,7 +15,17 @@ import {
   type Product,
   type Script,
 } from "@/db/schema";
-import { checkPix, createPix, simulatePixPayment, AbacatePayError } from "./abacatepay";
+import {
+  checkPix,
+  checkoutExternalId,
+  createCheckout,
+  createPix,
+  createProduct,
+  getCheckout,
+  orderIdFromCheckout,
+  simulatePixPayment,
+  AbacatePayError,
+} from "./abacatepay";
 import { refundQuota, takeQuota } from "./guard";
 import { newId } from "./ids";
 import { blobExists, deleteBlobs, isStoredMedia, putBlob } from "./media";
@@ -699,7 +709,7 @@ export async function createLiveRecordOrder(input: { creatorId: string; minutes:
 /**
  * Um pacote de minutos ao vivo com o avatar: a loja (ou o próprio criador, no uso
  * próprio) paga os minutos por Pix e, depois da aprovação do criador, abre a live
- * no site ou leva para o TikTok LIVE (lib/live.ts). Sem roteiro: o avatar responde
+ * no site ou leva pelo OBS a uma plataforma de live (lib/live.ts). Sem roteiro: o avatar responde
  * ao vivo só com os fatos dos produtos da live.
  */
 export async function createLiveOrder(input: {
@@ -865,14 +875,61 @@ export async function ensureOrderPix(orderId: string): Promise<void> {
 }
 
 /**
+ * "Pagar com cartão ou boleto": o checkout da AbacatePay do pedido, com o valor
+ * de agora. Reaproveita o checkout aberto se o valor não mudou; senão cria o
+ * produto (o checkout só cobra produtos) e o checkout. Devolve o endereço da
+ * página de pagamento. O Pix do pedido continua valendo junto.
+ */
+export async function ensureOrderCheckout(orderId: string): Promise<string> {
+  const order = await getOrder(orderId);
+  if (!order || order.status !== "awaiting_payment") throw new UnavailableError("Este pedido não espera mais pagamento.");
+  if (!order.creator.licenseActive) throw new UnavailableError("Este avatar foi pausado pelo criador.");
+  if (order.amountCents < 100) throw new UnavailableError("Este valor é pago só por Pix.");
+  if (order.checkoutId && order.checkoutUrl && order.checkoutAmountCents === order.amountCents) return order.checkoutUrl;
+  const name =
+    order.kind === "live" ? `Avatara: ${order.productName} com ${order.creator.name}` : `Avatara: vídeo de ${order.productName}`;
+  const product = await createProduct({
+    externalId: `${order.id}-${order.amountCents}-${newId()}`,
+    name,
+    priceCents: order.amountCents,
+  });
+  const checkout = await createCheckout({
+    productId: product.id,
+    externalId: checkoutExternalId(order.id, order.amountCents),
+    amountCents: order.amountCents,
+    returnUrl: `${appUrl()}/pedidos/${encodeURIComponent(order.id)}`,
+    chargeId: order.id,
+  });
+  // O checkout é do valor que o pedido tem agora: uma edição no meio não o grava.
+  const res = await db
+    .update(orders)
+    .set({
+      checkoutId: checkout.id,
+      checkoutUrl: checkout.url,
+      checkoutAmountCents: order.amountCents,
+      ...(order.devMode == null ? { devMode: checkout.devMode } : {}),
+    })
+    .where(and(eq(orders.id, order.id), eq(orders.status, "awaiting_payment"), eq(orders.amountCents, order.amountCents)))
+    .returning({ id: orders.id });
+  if (res.length === 0) throw new UnavailableError("O pedido mudou. Recarregue a página.");
+  return checkout.url;
+}
+
+/**
  * Um Pix pago que não vale para o pedido: o pedido foi cancelado, bloqueado ou
  * recusado, ou o Pix (ou o valor) é de antes de uma edição. A AbacatePay não
  * cancela um Pix, então isso acontece. Nunca some sem rastro: fica no log e num
  * aviso na página do pedido, para devolver o valor à mão.
  */
-async function paidNotApplied(orderId: string, paidAmountCents?: number, pixId?: string): Promise<void> {
+async function paidNotApplied(orderId: string, paidAmountCents?: number, pixId?: string, checkoutId?: string): Promise<void> {
   const [o] = await db
-    .select({ status: orders.status, amount: orders.amountCents, pixId: orders.pixId })
+    .select({
+      status: orders.status,
+      amount: orders.amountCents,
+      pixId: orders.pixId,
+      checkoutId: orders.checkoutId,
+      checkoutAmount: orders.checkoutAmountCents,
+    })
     .from(orders)
     .where(eq(orders.id, orderId));
   if (!o) {
@@ -881,20 +938,27 @@ async function paidNotApplied(orderId: string, paidAmountCents?: number, pixId?:
   }
   const stale =
     o.status === "awaiting_payment" &&
-    ((paidAmountCents !== undefined && o.amount !== paidAmountCents) || (pixId !== undefined && o.pixId !== pixId));
+    ((paidAmountCents !== undefined && o.amount !== paidAmountCents) ||
+      (pixId !== undefined && o.pixId !== pixId) ||
+      (checkoutId !== undefined && (o.checkoutId !== checkoutId || o.checkoutAmount !== o.amount)));
   const closed = o.status === "blocked" || o.status === "rejected" || o.status === "cancelled";
   if (!stale && !closed) return; // já estava pago: o webhook e a consulta chegam os dois
   console.error(
     JSON.stringify({
       event: stale ? "pix.amount_mismatch" : "pix.paid_not_applied",
+      via: checkoutId ? "checkout" : "pix",
       orderId,
       status: o.status,
       paidAmountCents,
     }),
   );
-  const reason = stale
-    ? "Recebemos o pagamento de um Pix antigo deste pedido (de antes da edição). Vamos devolver esse valor; o pedido segue esperando o Pix novo."
-    : "Recebemos um Pix depois que o pedido foi encerrado. Vamos devolver o valor.";
+  const reason = checkoutId
+    ? stale
+      ? "Recebemos um pagamento no cartão ou boleto de antes da edição deste pedido. Vamos devolver esse valor; o pedido segue esperando o pagamento novo."
+      : "Recebemos um pagamento no cartão ou boleto depois que o pedido foi encerrado. Vamos devolver o valor."
+    : stale
+      ? "Recebemos o pagamento de um Pix antigo deste pedido (de antes da edição). Vamos devolver esse valor; o pedido segue esperando o Pix novo."
+      : "Recebemos um Pix depois que o pedido foi encerrado. Vamos devolver o valor.";
   // A recusa já guarda o motivo do criador ali: não o apague.
   if (o.status === "rejected") return;
   await db.update(orders).set({ statusReason: reason }).where(and(eq(orders.id, orderId), eq(orders.status, o.status)));
@@ -903,22 +967,29 @@ async function paidNotApplied(orderId: string, paidAmountCents?: number, pixId?:
 /**
  * Pagamento confirmado (webhook, consulta ou simulação). Idempotente. Se vier
  * um valor (webhook), ele precisa bater com o do pedido; se vier o Pix, ele
- * precisa ser o Pix atual do pedido. As duas condições vão no próprio UPDATE:
+ * precisa ser o Pix atual do pedido; se vier o checkout, ele precisa ser o
+ * checkout atual, aberto com o valor de agora. As condições vão no próprio UPDATE:
  * uma edição do pedido (preço e Pix novos, lib/order-edit.ts) que corra junto
  * nunca deixa um Pix antigo pagar o pedido com o valor novo. Com autoaprovação,
  * o pedido vai direto para a gravação, em segundo plano.
  */
-export async function markOrderPaid(orderId: string, paidAmountCents?: number, pixId?: string): Promise<boolean> {
+export async function markOrderPaid(
+  orderId: string,
+  paidAmountCents?: number,
+  pixId?: string,
+  checkoutId?: string,
+): Promise<boolean> {
   const where = [eq(orders.id, orderId), eq(orders.status, "awaiting_payment")];
   if (paidAmountCents !== undefined) where.push(eq(orders.amountCents, paidAmountCents));
   if (pixId) where.push(eq(orders.pixId, pixId));
+  if (checkoutId) where.push(eq(orders.checkoutId, checkoutId), eq(orders.checkoutAmountCents, orders.amountCents));
   const res = await db
     .update(orders)
     .set({ status: "awaiting_creator", paidAt: new Date().toISOString() })
     .where(and(...where))
     .returning({ id: orders.id });
   if (res.length === 0) {
-    await paidNotApplied(orderId, paidAmountCents, pixId);
+    await paidNotApplied(orderId, paidAmountCents, pixId, checkoutId);
     return false;
   }
   const order = await getOrder(orderId);
@@ -972,6 +1043,33 @@ export async function markPixPaid(input: {
   return { matched: true, changed: await markOrderPaid(orderId, input.amountCents, input.pixId) };
 }
 
+/**
+ * Webhook `checkout.completed`: acha o pedido pelo chargeId do metadata, pelo
+ * externalId (o pedido e o valor) ou pelo id do checkout, e o marca como pago.
+ * O valor pago precisa bater com o do pedido, e o checkout precisa ser o atual.
+ */
+export async function markCheckoutPaid(input: {
+  checkoutId: string;
+  chargeId?: string;
+  externalId?: string | null;
+  amountCents: number;
+}): Promise<{ matched: boolean; changed: boolean }> {
+  let orderId = input.chargeId ?? orderIdFromCheckout(input.externalId);
+  if (!orderId) {
+    const [o] = await db.select({ id: orders.id }).from(orders).where(eq(orders.checkoutId, input.checkoutId));
+    orderId = o?.id ?? null;
+  }
+  if (!orderId) return { matched: false, changed: false };
+  return { matched: true, changed: await markOrderPaid(orderId, input.amountCents, undefined, input.checkoutId) };
+}
+
+/** O checkout do pedido já foi pago? Uma consulta que falha conta como não pago. */
+export async function checkoutPaid(checkoutId: string | null): Promise<boolean> {
+  if (!checkoutId) return false;
+  const remote = await getCheckout(checkoutId).catch(() => null);
+  return remote?.status === "PAID";
+}
+
 /** Marca a consulta e diz se já pode consultar de novo (no máximo uma vez a cada `intervalMs` por pedido). */
 async function claimSync(orderId: string, intervalMs: number): Promise<boolean> {
   const now = new Date();
@@ -985,7 +1083,7 @@ async function claimSync(orderId: string, intervalMs: number): Promise<boolean> 
 }
 
 /**
- * Consulta o Pix do pedido, com limite de frequência (`minIntervalMs`; 0
+ * Consulta o Pix (e o checkout, se houver) do pedido, com limite de frequência (`minIntervalMs`; 0
  * consulta na hora). Usado pela página do pedido e pelo botão "Já paguei".
  */
 export async function syncOrder(orderId: string, minIntervalMs = SYNC_INTERVAL_MS): Promise<void> {
@@ -993,6 +1091,7 @@ export async function syncOrder(orderId: string, minIntervalMs = SYNC_INTERVAL_M
     .select({
       status: orders.status,
       pixId: orders.pixId,
+      checkoutId: orders.checkoutId,
       renderJobId: orders.renderJobId,
       sceneJobId: orders.sceneJobId,
       sceneImageUrl: orders.sceneImageUrl,
@@ -1009,10 +1108,18 @@ export async function syncOrder(orderId: string, minIntervalMs = SYNC_INTERVAL_M
     const { syncRender } = await import("./render");
     return syncRender(orderId);
   }
-  if (!order || order.status !== "awaiting_payment" || !order.pixId) return;
+  if (!order || order.status !== "awaiting_payment" || (!order.pixId && !order.checkoutId)) return;
   if (minIntervalMs > 0 && !(await claimSync(orderId, minIntervalMs))) return;
-  const remote = await checkPix(order.pixId);
-  if (remote.status === "PAID") await markOrderPaid(orderId, undefined, order.pixId);
+  if (order.pixId) {
+    const remote = await checkPix(order.pixId);
+    if (remote.status === "PAID") {
+      await markOrderPaid(orderId, undefined, order.pixId);
+      return;
+    }
+  }
+  if (order.checkoutId && (await checkoutPaid(order.checkoutId))) {
+    await markOrderPaid(orderId, undefined, undefined, order.checkoutId);
+  }
 }
 
 /** Modo Teste da AbacatePay: finge que o vendedor pagou. */

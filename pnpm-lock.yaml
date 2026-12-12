@@ -5,9 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  minimatch@>=11.0.6 <=11.0.9: ^11.0.10
+  ws: ^8.23.0
   terser@>=5.0.0 <5.51.3: ^5.51.3
-  ws@>=8.0.0 <8.23.0: ^8.23.0
+  minimatch@>=11.0.6 <=11.0.9: ^11.0.10
 
 importers:
 

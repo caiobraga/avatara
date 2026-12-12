@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { claudeConfigured } from "@/lib/claude";
 import journal from "../../../../drizzle/meta/_journal.json";
 import { tiktokShopConfigured } from "@/lib/tiktok-shop";
+import { mercadoLivreConfigured } from "@/lib/mercado-livre";
 
 /** A última migração que este build conhece (o wrangler grava o nome do arquivo em d1_migrations). */
 const LAST_MIGRATION = journal.entries.at(-1)?.tag ?? "";
@@ -37,6 +38,8 @@ export async function GET() {
       ipHashSalt: has("IP_HASH_SALT"),
       // O app do TikTok Shop Partner Center (as três variáveis), para levar os produtos à live.
       tiktokShop: tiktokShopConfigured(),
+      // O app do DevCenter do Mercado Livre (ML_CLIENT_ID e ML_CLIENT_SECRET), também para a live.
+      mercadoLivre: mercadoLivreConfigured(),
     },
     country: getCloudflareContext().cf?.country ?? null,
   };
