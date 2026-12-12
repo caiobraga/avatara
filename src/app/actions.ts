@@ -153,6 +153,15 @@ async function requireOrder(orderId: string) {
   return order;
 }
 
+/**
+ * Pode aprovar ou recusar como criador? Os avatares de demonstração ficam abertos
+ * a todos (canManageCreator), então neles só o pedido feito neste navegador.
+ */
+async function actsAsCreator(order: { id: string; creator: { id: string; demo: boolean } }): Promise<boolean> {
+  if (order.creator.demo) return (await myOrderIds()).includes(order.id);
+  return canManageCreator(order.creator);
+}
+
 export async function regenerateScriptAction(orderId: string): Promise<FormState> {
   return run(
     async () => {
@@ -203,8 +212,7 @@ export async function approveOrderAction(orderId: string): Promise<FormState> {
     async () => {
       const order = await requireOrder(orderId);
       const allowed =
-        (await canManageCreator(order.creator)) ||
-        (order.status === "failed" && (await myOrderIds()).includes(orderId));
+        (await actsAsCreator(order)) || (order.status === "failed" && (await myOrderIds()).includes(orderId));
       if (!allowed) throw new ActionError("Só o criador deste avatar pode aprovar.");
       if (order.status !== "awaiting_creator" && order.status !== "failed") throw new ActionError(ORDER_CHANGED);
       if (!order.creator.licenseActive) throw new ActionError("O criador pausou a licença deste avatar.");
@@ -226,7 +234,7 @@ export async function rejectOrderAction(orderId: string, reason: string): Promis
   return run(
     async () => {
       const order = await requireOrder(orderId);
-      if (!(await canManageCreator(order.creator))) throw new ActionError("Só o criador deste avatar pode recusar.");
+      if (!(await actsAsCreator(order))) throw new ActionError("Só o criador deste avatar pode recusar.");
       if (order.status !== "awaiting_creator") throw new ActionError(ORDER_CHANGED);
       if (!(await rejectOrder(orderId, reason.slice(0, 300)))) throw new ActionError(ORDER_CHANGED);
     },
