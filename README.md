@@ -44,7 +44,7 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   MiniMax pela fal (os vídeos; `falVoiceId`). Cada um falha sozinho e fica na voz padrão. Com o clone, a voz
   masculina libera o corpo inteiro. Revogar a licença apaga o clone da Anam e tira o da MiniMax do banco (ela o
   apaga depois de 7 dias sem falar).
-- **Gravar ao vivo com o meu avatar** (Vídeos, `LiveAvatarRecorder`, formato `live_record`): o criador fala e o
+- **Gravar ao vivo com o meu avatar** (Estúdio → "Meu avatar ao vivo", `LiveAvatarRecorder`, formato `live_record`): o criador fala e o
   avatar mexe a boca com a voz dele, na hora (Anam em áudio direto, `enableAudioPassthrough`; o microfone vai em
   PCM 16 kHz só quando há voz). Grava o avatar sozinho ou no canto por cima da tela; a gravação (até 5 min) vai
   para Vídeos com o selo de IA. Os minutos são pacotes de 1, 3 ou 5 (grátis do mês primeiro, depois Pix com o minuto
@@ -66,9 +66,13 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
   OmniHuman na fal). Pago por Pix por minuto, como "Pedir um vídeo para mim", e começa sozinho depois do Pix. Numa
   gravação da tela, "Montar" põe o vídeo pronto do avatar no lugar do quadro da câmera (`recordings.layout`), com
   o som da gravação, e salva como gravação nova.
-- **Gravações** (`/criador/videos` → "Gravar um vídeo", `lib/recordings.ts`): o criador grava no site,
-  com a câmera ou a tela com a câmera no canto, com a voz dele, sem IA e sem cobrança (até 5 minutos,
-  60 por avatar). Cada gravação tem a página `/criador/videos/[id]`: nome, baixar, o editor (cortar,
+- **Estúdio** (`/criador/estudio`, `StudioRecorder`, contas da cena em `lib/scene.ts`): o lugar de gravar, no menu
+  do criador e no painel. "Eu na câmera" grava só a câmera (em pé), a tela com a câmera no canto ou só a tela, com
+  prévia ao vivo, escolha da câmera e do microfone, medidor de volume, canto, tamanho e formato da câmera, espelhar,
+  contagem, pausar e continuar; depois, assistir, baixar ou salvar. "Meu avatar ao vivo" é o `LiveAvatarRecorder`.
+  A página Vídeos só lista e leva ao Estúdio.
+- **Gravações** (Estúdio, `lib/recordings.ts`): o criador grava no site, com a voz dele, sem IA e sem cobrança
+  (até 5 minutos, 60 por avatar). Cada gravação tem a página `/criador/videos/[id]`: nome, baixar, o editor (cortar,
   legenda, música) com "Salvar no site", que troca o arquivo pela versão editada, e apagar. Os arquivos
   ficam privados no R2 (`recordings/`); só o navegador do criador lê, por `/api/recordings/[id]/video`.
 - **Meu vídeo, com a fala nova** (`/criador/avatar` → "Use o seu avatar", `lib/own-video.ts`): o criador
@@ -87,8 +91,8 @@ vídeos. Cada uso é aprovado pelo criador (um a um, ou pré-aprovado quando o r
     e o avatar responde só com os fatos dos produtos da live;
   - o servidor reserva o tempo de cada sessão, a aba avisa a cada 15 s que segue no ar, e ao fechar o servidor
     pergunta à Anam quanto a sessão durou e devolve ao pacote o que sobrou (`lib/live.ts`); o pacote acabou, a live para;
-  - a loja conecta o **TikTok Shop** (OAuth do Partner Center) e os produtos ativos entram na vitrine da live,
-    ou digita os produtos à mão.
+  - a loja conecta o **TikTok Shop** (OAuth do Partner Center) ou o **Mercado Livre** (OAuth do DevCenter,
+    `lib/mercado-livre.ts`) e os produtos ativos entram na vitrine da live, ou digita os produtos à mão.
 - **Ser criador** (`/criador`): licenciar o avatar com um **vídeo de consentimento**,
   definir a licença por minuto, aprovar ou recusar roteiros e lives, ver os ganhos (a licença inteira), pausar e revogar a licença:
   - a própria pessoa grava no navegador, de 20 a 75 s: lê o nome, a autorização e um código aleatório, e depois fala um texto de produto do seu jeito;
@@ -172,16 +176,17 @@ requisição é curto demais para o Next.js.
    ```
    Repita o comando para `ANAM_API_KEY`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`
    e `IP_HASH_SALT`. Opcionais: `FAL_KEY` (corpo inteiro, visual do avatar, vídeo próprio,
-   "Com o meu avatar" e o clone da voz dos vídeos) e `TIKTOK_SHOP_APP_SECRET` (com as vars
-   `TIKTOK_SHOP_APP_KEY` e `TIKTOK_SHOP_SERVICE_ID`). As demais vars opcionais (vozes, preços
+   "Com o meu avatar" e o clone da voz dos vídeos), `TIKTOK_SHOP_APP_SECRET` (com as vars
+   `TIKTOK_SHOP_APP_KEY` e `TIKTOK_SHOP_SERVICE_ID`) e `ML_CLIENT_SECRET` (com a var
+   `ML_CLIENT_ID`, para o Mercado Livre na live). As demais vars opcionais (vozes, preços
    e tetos) estão em `docs/ARQUITETURA.md`.
    - `IP_HASH_SALT` é o segredo do servidor: sal do hash do IP e chave HMAC dos cookies e
      links assinados: "Meus pedidos" (`avatara_pedidos`), os avatares e as empresas de antes
      da conta com senha (`avatara_criador`, `avatara_empresa` e o link de acesso de 24 h) e o
-     link de transmissão da live (`?k=`). Também deriva a chave que cifra os tokens do TikTok
-     Shop. A sessão da conta (`avatara_sessao`) não depende dele. Sem ele em produção, o sal
+     link de transmissão da live (`?k=`). Também deriva as chaves que cifram os tokens do TikTok
+     Shop e do Mercado Livre. A sessão da conta (`avatara_sessao`) não depende dele. Sem ele em produção, o sal
      do IP é público, "Meus pedidos" fica vazio, os avatares e empresas sem conta perdem o
-     acesso, a live não tem link de transmissão e o TikTok Shop não conecta. Trocá-lo desliga
+     acesso, a live não tem link de transmissão e o TikTok Shop e o Mercado Livre não conectam. Trocá-lo desliga
      esses cookies e links em todos os navegadores.
 4. Publique **de uma cópia sem `.env.local`** (o build embute esse arquivo):
    ```bash
@@ -208,7 +213,7 @@ requisição é curto demais para o Next.js.
 
 Confira em `/api/health`: se o banco responde e tem a última migração deste build (senão,
 status 503), quais integrações estão configuradas (Anthropic, AbacatePay e o segredo do
-webhook, Anam, fal, `MEDIA_PUBLIC_URL`, o sal do IP e o TikTok Shop; só sim ou não, sem os
+webhook, Anam, fal, `MEDIA_PUBLIC_URL`, o sal do IP, o TikTok Shop e o Mercado Livre; só sim ou não, sem os
 valores) e o país detectado. Os bindings (`AI`, `MEDIA`, `IMAGES`) não entram nessa conferência.
 
 ## Ética e limites da demo

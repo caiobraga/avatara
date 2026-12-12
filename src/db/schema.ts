@@ -383,6 +383,33 @@ export const tiktokShopConnections = sqliteTable(
 );
 
 /**
+ * Uma loja do Mercado Livre autorizada para um pedido de live (OAuth do
+ * DevCenter). Os tokens ficam cifrados (lib/mercado-livre.ts); os anúncios
+ * ativos da loja entram na vitrine daquela live.
+ */
+export const mercadoLivreConnections = sqliteTable(
+  "mercado_livre_connections",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id),
+    /** O id do vendedor no Mercado Livre. */
+    userId: text("user_id").notNull(),
+    nickname: text("nickname").notNull(),
+    /** O site da conta (MLB no Brasil). */
+    siteId: text("site_id"),
+    /** Tokens cifrados com AES-GCM (chave derivada do segredo do servidor). */
+    accessToken: text("access_token").notNull(),
+    accessTokenExpiresAt: text("access_token_expires_at").notNull(),
+    refreshToken: text("refresh_token").notNull(),
+    refreshTokenExpiresAt: text("refresh_token_expires_at").notNull(),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [uniqueIndex("mercado_livre_conn_order_unique").on(t.orderId)],
+);
+
+/**
  * Empresa (loja) que contrata os avatares, sem login: o navegador guarda o id
  * assinado num cookie (lib/company.ts). Os pedidos e o catálogo ficam ligados a ela.
  */
@@ -509,3 +536,4 @@ export type CompanyProduct = typeof companyProducts.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type CreatorConsent = typeof creatorConsents.$inferSelect;
 export type TikTokShopConnection = typeof tiktokShopConnections.$inferSelect;
+export type MercadoLivreConnection = typeof mercadoLivreConnections.$inferSelect;
