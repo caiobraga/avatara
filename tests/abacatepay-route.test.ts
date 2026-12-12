@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { markPixPaid } = vi.hoisted(() => ({ markPixPaid: vi.fn() }));
-vi.mock("@/lib/market", () => ({ markPixPaid }));
+const { markPixPaid, markCheckoutPaid } = vi.hoisted(() => ({ markPixPaid: vi.fn(), markCheckoutPaid: vi.fn() }));
+vi.mock("@/lib/market", () => ({ markPixPaid, markCheckoutPaid }));
 
 import { POST } from "../src/app/api/webhooks/abacatepay/route";
 
@@ -34,6 +34,7 @@ describe("POST /api/webhooks/abacatepay", () => {
   });
   afterEach(() => {
     markPixPaid.mockReset();
+    markCheckoutPaid.mockReset();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -105,5 +106,41 @@ describe("POST /api/webhooks/abacatepay", () => {
     const res = await POST(webhook(body));
     expect(await res.json()).toEqual({ received: true, ignored: "transparent.refunded" });
     expect(markPixPaid).not.toHaveBeenCalled();
+  });
+
+  it("checkout pago (cartão ou boleto): marca o pedido com o valor pago e o externalId", async () => {
+    markCheckoutPaid.mockResolvedValue({ matched: true, changed: true });
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const body = JSON.stringify({
+      event: "checkout.completed",
+      data: {
+        checkout: { id: "bill_1", amount: 14900, paidAmount: 14900, externalId: "pedido1-14900", metadata: null },
+        payerInformation: { method: "CARD", CARD: { number: "4242", brand: "VISA" } },
+      },
+    });
+    const res = await POST(webhook(body));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true, matched: true, changed: true });
+    expect(markCheckoutPaid).toHaveBeenCalledWith({
+      checkoutId: "bill_1",
+      chargeId: undefined,
+      externalId: "pedido1-14900",
+      amountCents: 14900,
+    });
+    expect(markPixPaid).not.toHaveBeenCalled();
+  });
+
+  it("checkout sem valor nenhum: não marca como pago", async () => {
+    const body = JSON.stringify({ event: "checkout.completed", data: { checkout: { id: "bill_1" } } });
+    const res = await POST(webhook(body));
+    expect(await res.json()).toEqual({ received: true, ignored: "checkout.completed" });
+    expect(markCheckoutPaid).not.toHaveBeenCalled();
+  });
+
+  it("checkout com assinatura errada: 401 e nada muda", async () => {
+    const body = JSON.stringify({ event: "checkout.completed", data: { checkout: { id: "bill_1", amount: 14900 } } });
+    const res = await POST(webhook(body, { signature: sign("outro corpo") }));
+    expect(res.status).toBe(401);
+    expect(markCheckoutPaid).not.toHaveBeenCalled();
   });
 });

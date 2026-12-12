@@ -255,6 +255,11 @@ export const orders = sqliteTable(
     pixQrImage: text("pix_qr_image"),
     pixExpiresAt: text("pix_expires_at"),
     pixAttempts: integer("pix_attempts").notNull().default(0),
+    /** O checkout da AbacatePay (cartão e boleto), aberto quando o comprador escolhe pagar por ele. */
+    checkoutId: text("checkout_id"),
+    checkoutUrl: text("checkout_url"),
+    /** O valor do pedido quando o checkout foi aberto: depois de uma edição de preço, o checkout antigo não vale. */
+    checkoutAmountCents: integer("checkout_amount_cents"),
     devMode: integer("dev_mode", { mode: "boolean" }),
     /** O próprio criador pediu minutos do avatar dele: paga só o minuto de plataforma, sem licença e sem aprovação. */
     selfUse: integer("self_use", { mode: "boolean" }).notNull().default(false),
@@ -316,6 +321,7 @@ export const orders = sqliteTable(
     index("orders_creator_idx").on(t.creatorId),
     index("orders_company_idx").on(t.companyId),
     uniqueIndex("orders_pix_unique").on(t.pixId),
+    uniqueIndex("orders_checkout_unique").on(t.checkoutId),
   ],
 );
 
@@ -380,6 +386,33 @@ export const tiktokShopConnections = sqliteTable(
     createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
   },
   (t) => [uniqueIndex("tiktok_shop_conn_order_unique").on(t.orderId)],
+);
+
+/**
+ * Uma loja do Mercado Livre autorizada para um pedido de live (OAuth do
+ * DevCenter). Os tokens ficam cifrados (lib/mercado-livre.ts); os anúncios
+ * ativos da loja entram na vitrine daquela live.
+ */
+export const mercadoLivreConnections = sqliteTable(
+  "mercado_livre_connections",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id),
+    /** O id do vendedor no Mercado Livre. */
+    userId: text("user_id").notNull(),
+    nickname: text("nickname").notNull(),
+    /** O site da conta (MLB no Brasil). */
+    siteId: text("site_id"),
+    /** Tokens cifrados com AES-GCM (chave derivada do segredo do servidor). */
+    accessToken: text("access_token").notNull(),
+    accessTokenExpiresAt: text("access_token_expires_at").notNull(),
+    refreshToken: text("refresh_token").notNull(),
+    refreshTokenExpiresAt: text("refresh_token_expires_at").notNull(),
+    createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [uniqueIndex("mercado_livre_conn_order_unique").on(t.orderId)],
 );
 
 /**
@@ -509,3 +542,4 @@ export type CompanyProduct = typeof companyProducts.$inferSelect;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type CreatorConsent = typeof creatorConsents.$inferSelect;
 export type TikTokShopConnection = typeof tiktokShopConnections.$inferSelect;
+export type MercadoLivreConnection = typeof mercadoLivreConnections.$inferSelect;

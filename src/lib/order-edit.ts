@@ -17,12 +17,13 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { orders, type AvatarProvider, type Creator, type Order, type OrderStatus } from "@/db/schema";
-import { checkPix, type PixStatus } from "./abacatepay";
+import { checkPix, getCheckout, type PixStatus } from "./abacatepay";
 import { takeQuota } from "./guard";
 import {
   ensureOrderPix,
   getOrder,
   hasLiveVideo,
+  checkoutPaid,
   markOrderPaid,
   setStatus,
   UnavailableError,
@@ -181,15 +182,23 @@ async function providerReady(creator: Creator, provider: AvatarProvider): Promis
 }
 
 /**
- * O Pix atual já foi pago? Então o pedido segue como pago (markOrderPaid) e
- * nada muda. Uma consulta que falha conta como não pago, como em ensureOrderPix.
+ * O Pix atual, ou o checkout do cartão e boleto, já foi pago? Então o pedido
+ * segue como pago (markOrderPaid) e nada muda. Uma consulta que falha conta
+ * como não pago, como em ensureOrderPix.
  */
-async function paidMeanwhile(order: Pick<OrderView, "id" | "pixId">): Promise<boolean> {
-  if (!order.pixId) return false;
-  const remote = await checkPix(order.pixId).catch(() => null);
-  if (remote?.status !== "PAID") return false;
-  await markOrderPaid(order.id, undefined, order.pixId);
-  return true;
+async function paidMeanwhile(order: Pick<OrderView, "id" | "pixId" | "checkoutId">): Promise<boolean> {
+  if (order.pixId) {
+    const remote = await checkPix(order.pixId).catch(() => null);
+    if (remote?.status === "PAID") {
+      await markOrderPaid(order.id, undefined, order.pixId);
+      return true;
+    }
+  }
+  if (order.checkoutId && (await checkoutPaid(order.checkoutId))) {
+    await markOrderPaid(order.id, undefined, undefined, order.checkoutId);
+    return true;
+  }
+  return false;
 }
 
 /** Só grava se o pedido ainda espera o mesmo Pix (nenhum outro clique ou renovação no meio). */
@@ -310,6 +319,11 @@ export async function cancelOrder(orderId: string): Promise<CancelOutcome> {
   if (decision === "changed") return "changed";
   if (decision === "paid") {
     await markOrderPaid(orderId, undefined, order.pixId ?? undefined);
+    return "paid";
+  }
+  // O cartão ou boleto também: aqui a consulta que falha não cancela, como a do Pix.
+  if (order.checkoutId && (await getCheckout(order.checkoutId)).status === "PAID") {
+    await markOrderPaid(orderId, undefined, undefined, order.checkoutId);
     return "paid";
   }
   // O pixId fica: um pagamento que chegue depois ainda acha o pedido (e vai para o log).

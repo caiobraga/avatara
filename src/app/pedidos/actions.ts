@@ -6,7 +6,7 @@ import type { FormState } from "@/app/actions";
 import { AbacatePayError } from "@/lib/abacatepay";
 import { canManageOrder } from "@/lib/company";
 import { QuotaError } from "@/lib/guard";
-import { getOrder, UnavailableError } from "@/lib/market";
+import { ensureOrderCheckout, getOrder, UnavailableError } from "@/lib/market";
 import {
   cancelOrder,
   canCancelOrder,
@@ -83,7 +83,27 @@ export async function editOrderAction(orderId: string, _prev: FormState, formDat
   }
 }
 
-/** "Cancelar pedido": confere o Pix antes; pago, o pedido segue e nada é cancelado. */
+/**
+ * "Pagar com cartão ou boleto": abre (ou reabre) o checkout da AbacatePay do
+ * pedido e leva o comprador à página de pagamento dela. No fim, ela volta para
+ * a página do pedido, que confirma o pagamento.
+ */
+export async function payByCardAction(orderId: string): Promise<FormState> {
+  let url: string;
+  try {
+    const order = await requireManagedOrder(orderId);
+    if (order.status !== "awaiting_payment") throw new ActionError(ORDER_CHANGED);
+    url = await ensureOrderCheckout(orderId);
+  } catch (err) {
+    if (!(err instanceof ActionError)) {
+      console.error(JSON.stringify({ event: "checkout.open_failed", orderId, error: String(err) }));
+    }
+    return { error: errorMessage(err, "Não deu para abrir o pagamento com cartão agora. Tente de novo em instantes.") };
+  }
+  redirect(url);
+}
+
+/** "Cancelar pedido": confere o Pix (e o cartão ou boleto) antes; pago, o pedido segue e nada é cancelado. */
 export async function cancelOrderAction(orderId: string): Promise<FormState> {
   let outcome: CancelOutcome;
   try {
