@@ -126,6 +126,24 @@ describe("markOrderPaid", () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("pix.paid_not_applied"));
   });
 
+  it("markPixPaid com o chargeId e o Pix gravado no pedido marca como pago", async () => {
+    state.order!.pixId = "pix_1";
+    await expect(markPixPaid({ pixId: "pix_1", chargeId: "p1", amountCents: 14900 })).resolves.toEqual({
+      matched: true,
+      changed: true,
+    });
+    expect(state.order?.status).toBe("awaiting_creator");
+  });
+
+  it("markPixPaid aceita um Pix antigo do mesmo pedido (trocado perto de vencer)", async () => {
+    state.order!.pixId = "pix_novo";
+    await expect(markPixPaid({ pixId: "pix_antigo", chargeId: "p1", amountCents: 14900 })).resolves.toEqual({
+      matched: true,
+      changed: true,
+    });
+    expect(state.order?.status).toBe("awaiting_creator");
+  });
+
   it("markPixPaid sem chargeId acha o pedido pelo id do Pix", async () => {
     await expect(markPixPaid({ pixId: "pix_1", amountCents: 14900 })).resolves.toEqual({
       matched: true,

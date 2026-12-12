@@ -352,12 +352,14 @@ export async function markOrderPaid(orderId: string, paidAmountCents?: number): 
 
 /**
  * Webhook da AbacatePay: acha o pedido dono do Pix (pelo chargeId que mandamos
- * no metadata ou, sem ele, pelo id do Pix) e o marca como pago.
+ * no metadata ou, sem ele, pelo id do Pix) e o marca como pago. O valor pago
+ * sempre vem e precisa bater com o do pedido. Com o chargeId, um Pix antigo do
+ * mesmo pedido (trocado perto de vencer) também vale: o pagamento é do pedido.
  */
 export async function markPixPaid(input: {
   pixId: string;
   chargeId?: string;
-  amountCents?: number;
+  amountCents: number;
 }): Promise<{ matched: boolean; changed: boolean }> {
   let orderId = input.chargeId;
   if (!orderId) {
