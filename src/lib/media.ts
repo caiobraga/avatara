@@ -1,5 +1,6 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { AnamAvatar } from "./anam";
+import { PORTRAIT_WIDTHS, portraitVariantKey } from "./portrait";
 
 /**
  * Copia um arquivo de uma URL temporária (retrato e vídeo parado da Anam, que
@@ -76,10 +77,15 @@ export function keyFromPublicUrl(url: string | null | undefined): string | null 
   return url.slice(base.length + 1);
 }
 
-/** Apaga arquivos do R2. Chaves nulas são ignoradas; uma falha só vai para o log. */
+/**
+ * Apaga arquivos do R2. Chaves nulas são ignoradas; uma falha só vai para o log.
+ * Um retrato sai junto com as versões menores dele (lib/portrait), que também mostram o rosto.
+ */
 export async function deleteBlobs(keys: (string | null | undefined)[]): Promise<void> {
   const bucket = getCloudflareContext().env.MEDIA;
-  const list = keys.filter((k): k is string => Boolean(k));
+  const list = keys
+    .filter((k): k is string => Boolean(k))
+    .flatMap((k) => [k, ...PORTRAIT_WIDTHS.map((w) => portraitVariantKey(k, w)).filter((v): v is string => v !== null)]);
   if (!bucket || list.length === 0) return;
   try {
     await bucket.delete(list);
