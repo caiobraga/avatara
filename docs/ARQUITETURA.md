@@ -34,7 +34,7 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
   D1 (SQLite, enam) · R2 (retratos, vídeos parados, vídeos e fotos de consentimento, gravações, vídeos prontos)
   Rate Limiting (CHAT_LIMITER) · Workers AI (AI: Whisper) · Images (IMAGES)
   request.cf.country ─▶ moeda local (câmbio do dia, cobrança em reais)
-  Externos: Anthropic · Anam · fal · AbacatePay v2 (Modo Teste) · TikTok Shop · ExchangeRate-API (reserva: Frankfurter)
+  Externos: Anthropic · Anam · fal · AbacatePay v2 (Modo Teste) · TikTok Shop · Mercado Livre · ExchangeRate-API (reserva: Frankfurter)
 ```
 
 ## Rotas
@@ -54,6 +54,7 @@ gravações, moeda, conta, empresa e catálogo) são Server Actions: `src/app/ac
 | `/pedidos`, `/pedidos/[id]` | página | Meus pedidos; o pedido (Pix, roteiro, aprovação, selo ou gravação, vídeo pronto, editar ou cancelar) |
 | `/cadastro`, `/entrar`, `/conta` | página | Criar conta (criador ou empresa), entrar, e a conta (senha, sair) |
 | `/criador`, `/criador/pedidos`, `/criador/avatar`, `/criador/perfil` | página | Área do criador (`?id=` escolhe o avatar): painel, pedidos, avatar (rosto, voz, visual, foto para os vídeos), perfil e licença |
+| `/criador/estudio` | página | Estúdio: "Eu na câmera" (câmera, tela ou os dois) e "Meu avatar ao vivo" |
 | `/criador/videos`, `/criador/videos/[id]` | página | Gravações e vídeos do criador; uma gravação com o editor |
 | `/criador/novo` | página | Cadastro de um avatar (abre sem conta; quem não entrou cria a conta ou entra na etapa 3, no envio) |
 | `/criador/consentimento/[token]` | página | Gravação do vídeo de consentimento (uso único, 24 h, QR code) |
@@ -80,7 +81,8 @@ gravações, moeda, conta, empresa e catálogo) são Server Actions: `src/app/ac
 | `/api/orders/[id]/video` | GET | O vídeo pronto pela nossa origem, para o editor do navegador |
 | `/api/retrato` | GET | Retrato em 320 ou 480 px, em WebP (`?w=` e `?src=`) |
 | `/api/tiktok-shop/connect`, `/api/tiktok-shop/callback` | GET | OAuth do TikTok Shop para levar os produtos à live (`?order=`) |
-| `/api/webhooks/abacatepay` | POST | Webhook do Pix (segredo + HMAC) |
+| `/api/mercado-livre/connect`, `/api/mercado-livre/callback` | GET | OAuth do Mercado Livre para levar os anúncios à live (`?order=`; o pedido vai no `state`) |
+| `/api/webhooks/abacatepay` | POST | Webhook da AbacatePay: Pix (`transparent.completed`) e cartão ou boleto (`checkout.completed`), com segredo + HMAC |
 | `/api/health` | GET | Banco, migração e integrações configuradas |
 
 ## Decisões
@@ -95,7 +97,7 @@ gravações, moeda, conta, empresa e catálogo) são Server Actions: `src/app/ac
 | 6 | Rostos da demo | Avatares de banco licenciados pela Anam; o id é trocável por `ANAM_AVATAR_<SLUG>` | A política de uso da Anam proíbe atribuir falas ao ator real. Por isso: nome inventado, selo "Avatar de IA" e, no produto, rostos sintéticos ou criadores com consentimento. |
 | 7 | Reserva do avatar | Vídeo parado da mesma pessoa + `speechSynthesis` com voz pelo gênero + legenda | Sem chave, sem créditos ou com a conexão caída, a sala continua funcionando. |
 | 8 | Custo do avatar | Sessão de no máx. 5 min, encerrada com 90 s sem conversa ou com a aba escondida; tetos por IP e por dia | A Anam cobra por segundo. |
-| 9 | Moeda | Valor de verdade sempre em centavos de real; vitrine na moeda local por `request.cf.country`, com câmbio do dia (ExchangeRate-API, reserva BCE e tabela fixa) e troca manual. O câmbio fica 6 h em memória; vencido, responde na hora com o que tem e atualiza em segundo plano (`waitUntil`), sem promessa dividida entre requisições, e `region.ts` busca uma vez por requisição com `cache()` do React | Lojista de fora vê o preço aproximado. A cobrança é Pix em reais, e a tela diz isso. |
+| 9 | Moeda | Valor de verdade sempre em centavos de real; vitrine na moeda local por `request.cf.country`, com câmbio do dia (ExchangeRate-API, reserva BCE e tabela fixa) e troca manual. O câmbio fica 6 h em memória; vencido, responde na hora com o que tem e atualiza em segundo plano (`waitUntil`), sem promessa dividida entre requisições, e `region.ts` busca uma vez por requisição com `cache()` do React | Lojista de fora vê o preço aproximado. A cobrança é em reais (Pix, cartão ou boleto), e a tela diz isso. |
 | 10 | Conversa | `POST /api/chat` em SSE, com Claude Opus 5.5, esforço baixo e ferramenta `mostrar_produto`; `ctx.waitUntil` para gravar o turno mesmo se o visitante sair | No Workers, trabalho pendente é cancelado na desconexão. |
 | 11 | Abuso | Tetos diários globais e por IP (`cf-connecting-ip`, guardado só como HMAC com sal secreto; IPv6 conta pelo /64), mais o binding de Rate Limiting `CHAT_LIMITER` (12 por minuto por chave: o IP, o visitante ou o e-mail) no `/api/chat`, na abertura das sessões do avatar (sala, live paga e "Gravar ao vivo"), no consentimento, na voz, nos envios de gravações e do vídeo próprio, na gravação e no selo do pedido, no cadastro do criador e no login; no chat e na sala, antes do teto diário. Avatares novos por foto têm teto próprio (`AVATAR_*`), e a cota da sessão ao vivo volta quando a Anam recusa. O teto por IP tem mensagem própria ("Limite desta rede atingido hoje nesta demo..."), porque quem testa na mesma rede divide o limite | O `x-forwarded-for` pode ser forjado atrás da Cloudflare, e um IPv6 sozinho troca de endereço à vontade. |
 | 12 | Seed | `ensureSeeded`, conferido na primeira visita à home de cada instância do Worker (uma consulta por requisição, com `cache()` do React). Faz o seed só se faltar uma persona ou um rosto realista, e de novo quando a Anam é configurada | O site abre pronto, sem passo manual. |
@@ -129,12 +131,12 @@ gravações, moeda, conta, empresa e catálogo) são Server Actions: `src/app/ac
 | `AI` | binding Workers AI | sim (o Whisper confere o vídeo de consentimento; sem ele, o vídeo fica para conferir à mão) |
 | `IMAGES` | binding Cloudflare Images | não (sem ele, `/api/retrato` devolve o retrato original) |
 | `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` | secrets | sim (pedidos) |
-| `IP_HASH_SALT` | secret | sim (obrigatório em produção: sal do IP, HMAC dos cookies `avatara_pedidos`, `avatara_criador` e `avatara_empresa`, do link de acesso da empresa e do link de transmissão `?k=`, e a chave dos tokens do TikTok Shop; sem ele, "Meus pedidos" fica vazio e os avatares e empresas sem conta perdem o acesso) |
+| `IP_HASH_SALT` | secret | sim (obrigatório em produção: sal do IP, HMAC dos cookies `avatara_pedidos`, `avatara_criador` e `avatara_empresa`, do link de acesso da empresa e do link de transmissão `?k=`, e as chaves dos tokens do TikTok Shop e do Mercado Livre; a sessão da conta, `avatara_sessao`, não depende dele; sem ele, "Meus pedidos" fica vazio, os avatares e empresas sem conta perdem o acesso e as duas lojas não conectam) |
 | `<TIPO>_DAILY_LIMIT`, `<TIPO>_PER_IP_DAILY` | vars | opcional: tetos de `lib/guard.ts` (global e por IP, por dia). Padrões: `SCRIPT` 100 e 8, `VIDEO` 20 e 3, `CHAT` 2000 e 60, `LIVE` 150 e 20, `AVATAR` 20 e 2, `PAID_LIVE` 1000 e 200, `PAID_LIVE_CHAT` 3000 e 600, `LIVE_ORDER` 200 e 10, `FULL_BODY` 20 e 5, `FULL_BODY_SCENE` 100 e 10, `LOOK` 60 e 8, `LOGIN` 5000 e 40, `VOICE` 40 e 4 |
 | `PLATFORM_MINUTE_CENTS`, `LIVE_SESSION_MAX_SECONDS` | vars | opcional (minuto de plataforma, padrão 99; sessão da live paga, padrão 600 s) |
-| `TIKTOK_SHOP_APP_KEY`, `TIKTOK_SHOP_SERVICE_ID` | vars | opcional (sem elas, a live pede os produtos digitados) |
+| `TIKTOK_SHOP_APP_KEY`, `TIKTOK_SHOP_SERVICE_ID` | vars | opcional (sem elas, a live pede os produtos digitados; desligadas na demo pública) |
 | `TIKTOK_SHOP_APP_SECRET` | secret | opcional, junto com as duas acima |
-| `ML_CLIENT_ID` | var | opcional (o app do DevCenter do Mercado Livre; sem ela, a live não oferece o Mercado Livre) |
+| `ML_CLIENT_ID` | var | opcional (o app do DevCenter do Mercado Livre; sem ela, a live não oferece o Mercado Livre; desligada na demo pública) |
 | `ML_CLIENT_SECRET` | secret | opcional, junto com a de cima |
 | `ML_AUTH_HOST` | var | opcional (padrão `https://auth.mercadolivre.com.br`; outro país, ex.: `https://auth.mercadolibre.com.ar`) |
 | `TIKTOK_SHOP_AUTHORIZE_HOST` | var | opcional (padrão `https://services.tiktokshop.com`; lojas dos EUA usam `https://services.us.tiktokshop.com`) |
@@ -142,9 +144,9 @@ gravações, moeda, conta, empresa e catálogo) são Server Actions: `src/app/ac
 | `FULL_BODY_MINUTE_CENTS`, `KLING_MINUTE_CENTS`, `OWN_VIDEO_MINUTE_CENTS` | vars | opcional (minuto de plataforma de cada provedor da fal, padrões 1500, 500 e 2990; decisões 21 e 25) |
 | `FAL_VOICE_F`, `FAL_VOICE_M` | vars | opcional (voz feminina padrão `Wise_Woman`; sem `FAL_VOICE_M` e sem o clone da voz, avatar masculino não faz corpo inteiro) |
 
-Serviços externos: Anthropic (Claude, pelo `@anthropic-ai/sdk`); Anam (`api.anam.ai/v1` no servidor e `@anam-ai/js-sdk` no navegador); fal (`queue.fal.run` e `fal.run`: OmniHuman 1.5, Kling AI Avatar v2 Pro, `nano-banana-pro/edit`, MiniMax `speech-02-hd` e `voice-clone`, Sync Labs `sync-lipsync/v2`); AbacatePay v2 (`api.abacatepay.com`); TikTok Shop Open API (`services.tiktokshop.com`, `auth.tiktok-shops.com` e `open-api.tiktokglobalshop.com`); ExchangeRate-API (`open.er-api.com`) e, de reserva, Frankfurter (`api.frankfurter.dev`, BCE) para o câmbio; e da Cloudflare a Workers AI (binding `AI`, Whisper) e o Images (binding `IMAGES`).
+Serviços externos: Anthropic (Claude, pelo `@anthropic-ai/sdk`); Anam (`api.anam.ai/v1` no servidor e `@anam-ai/js-sdk` no navegador); fal (`queue.fal.run` e `fal.run`: OmniHuman 1.5, Kling AI Avatar v2 Pro, `nano-banana-pro/edit`, MiniMax `speech-02-hd` e `voice-clone`, Sync Labs `sync-lipsync/v2`); AbacatePay v2 (`api.abacatepay.com`); TikTok Shop Open API (`services.tiktokshop.com`, `auth.tiktok-shops.com` e `open-api.tiktokglobalshop.com`); Mercado Livre (`auth.mercadolivre.com.br` e `api.mercadolibre.com`); ExchangeRate-API (`open.er-api.com`) e, de reserva, Frankfurter (`api.frankfurter.dev`, BCE) para o câmbio; e da Cloudflare a Workers AI (binding `AI`, Whisper) e o Images (binding `IMAGES`).
 
-`GET /api/health` mostra se o banco responde e tem a última migração deste build (senão, 503), quais integrações estão configuradas (`anthropic`, `abacatepay`, `abacatepayWebhook`, `anam`, `fal`, `media`, `ipHashSalt`, `tiktokShop`, sem os valores) e o país detectado. Não confere os bindings (`AI`, `MEDIA`, `IMAGES`).
+`GET /api/health` mostra se o banco responde e tem a última migração deste build (senão, 503), quais integrações estão configuradas (`anthropic`, `abacatepay`, `abacatepayWebhook`, `anam`, `fal`, `media`, `ipHashSalt`, `tiktokShop`, `mercadoLivre`, sem os valores) e o país detectado. Na demo pública, `tiktokShop` e `mercadoLivre` estão `false`: o código das duas conexões está pronto, mas cada uma espera o app aprovado na plataforma e as variáveis dele. Não confere os bindings (`AI`, `MEDIA`, `IMAGES`).
 
 **Atenção:** o `opennextjs-cloudflare build` embute os valores de `.env.local` no bundle. Por isso `pnpm run deploy` e `pnpm run upload` rodam antes `pnpm check:deploy-env` (não use `pnpm deploy`: é um comando do próprio pnpm para workspaces e não roda este script), que bloqueia o deploy se houver `.env`, `.env.local`, `.env.production` ou `.env.production.local` na pasta. Faça o deploy pelo Workers Builds (CI) ou de uma cópia sem esses arquivos. No Workers Builds, use como comando de build `npx opennextjs-cloudflare build` e como comando de deploy `pnpm db:migrate:remote && npx opennextjs-cloudflare deploy`: os comandos padrão não aplicam as migrações, e o código novo falha num banco antigo (ex.: a 0001 tira `orders.seller_email`, NOT NULL). Os segredos vão por `wrangler secret put`.
 
@@ -159,7 +161,7 @@ Serviços externos: Anthropic (Claude, pelo `@anthropic-ai/sdk`); Anam (`api.ana
 - Limite conhecido: no modo Anam (`llmId: CUSTOMER_CLIENT_V1`), o texto que o avatar fala sai do navegador pelo `createTalkMessageStream`: na sala ao vivo, na live paga e na gravação de reserva do vídeo do pedido (`components/OrderRecorder.tsx`, que recebe o roteiro de `POST /api/orders/[id]/recording` e o manda à Anam). O servidor não impõe o roteiro aprovado ao que o avatar fala: quem mexe no navegador pode fazê-lo falar outro texto com aquele token, e o vídeo que volta no `PUT` é o arquivo que o navegador gravou. Por isso o token da sessão é curto (vale 2 min e abre até 3 sessões de até 5 min; na live paga, uma sessão de até `LIVE_SESSION_MAX_SECONDS`, padrão 10 min) e contado por IP. Na live paga, quem tem o link pode fazer o avatar falar qualquer texto nesse tempo; os produtos travam na aprovação do criador, mas a fala não. O vídeo renderizado pela Anam (decisão 15) recebe o roteiro do servidor, mas o selo também é posto no navegador. O próximo passo é a fala comandada pelo servidor: a persona com o LLM no servidor da Anam, e o roteiro mandado só pelo servidor.
 - Limite conhecido: o Whisper confere o nome, a autorização e o código falados, mas a foto que vira o avatar é um quadro que o navegador tira da câmera nos primeiros segundos da gravação e manda à parte (campo `frame`; o áudio também pode vir à parte, e a transcrição usa `transcribe(audio ?? video)`). A "Foto para os vídeos" e a foto do corpo também chegam do navegador. O servidor não prova que esse rosto é o de quem falou. O próximo passo é comparar os rostos no servidor: o da foto com o do próprio vídeo, além da checagem mais forte do próximo passo 2.
 - Limite conhecido: o link de transmissão (`?k=`) não vence nem pode ser trocado sem trocar `IP_HASH_SALT`. Um link vazado vale até os minutos acabarem.
-- O TikTok Shop proíbe voz de IA em LIVE (regra dos EUA, maio de 2026). Por isso a sala ao vivo é no Avatara, e as lojas recebem vídeos identificados.
+- O TikTok Shop proíbe voz de IA em LIVE (regra dos EUA, maio de 2026). Por isso a sala ao vivo é no Avatara, a live paga vai pelo OBS só para plataformas que aceitem avatar de IA (nunca para o TikTok LIVE), e as lojas recebem vídeos identificados.
 
 ## Próximos passos
 
@@ -169,7 +171,7 @@ Serviços externos: Anthropic (Claude, pelo `@anthropic-ai/sdk`); Anam (`api.ana
 4. **Selo no servidor.** A Anam já renderiza o vídeo (decisão 15), mas o selo ainda é posto na aba de quem abre o pedido. Um serviço que grave texto no vídeo (Cloudflare Stream com marca d'água, ou um FFmpeg numa fila) deixaria o pedido pronto sem ninguém abrir a página. Antes de vender os vídeos, confirmar nos termos da Anam o uso comercial dos vídeos renderizados.
 5. **Pipeline de vídeo próprio.** Hoje o vídeo sai da Anam (decisão 15) e da fal (decisões 20 e 21, e a voz clonada e a sincronia da boca do vídeo próprio). Voz clonada + lip-sync de código aberto (LatentSync, MuseTalk) numa GPU alugada baixaria o custo e a dependência desses fornecedores. Conferir a licença dos pesos: vários são só para uso não comercial.
 6. **Repasse automático.** Subcontas e `splits` do Pix na AbacatePay, com extrato por uso (minutos e vendas).
-7. **Cobrança em outras moedas.** Hoje a cobrança é Pix em reais. Para quem é de fora: cartão (Stripe), com o mesmo preço convertido.
+7. **Cobrança em outras moedas.** Hoje a cobrança é em reais (Pix, cartão ou boleto pela AbacatePay). Para quem é de fora: cartão em outra moeda (Stripe), com o mesmo preço convertido.
 
 ## Fontes
 
