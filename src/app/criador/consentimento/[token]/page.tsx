@@ -16,7 +16,7 @@ import { appUrl } from "@/lib/market";
 
 // O token está na URL: nada de mandá-lo para outro site nem para buscadores.
 export const metadata: Metadata = {
-  title: "Vídeo de consentimento · Avatara",
+  title: "Vídeo de consentimento",
   referrer: "no-referrer",
   robots: { index: false, follow: false },
 };

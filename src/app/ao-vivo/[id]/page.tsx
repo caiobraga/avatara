@@ -9,13 +9,16 @@ import { getCreator, hasLiveVideo, listProducts } from "@/lib/market";
 import { firstName } from "@/lib/names";
 import { moneyFormatter } from "@/lib/region";
 import { MARKETPLACE_LABEL } from "@/lib/script-schema";
+import { creatorMetadata } from "@/lib/site";
 
 /** Os metadados e a página leem o mesmo criador: uma consulta só por requisição. */
 const loadCreator = cache(getCreator);
 
 export async function generateMetadata({ params }: PageProps<"/ao-vivo/[id]">): Promise<Metadata> {
   const c = await loadCreator((await params).id);
-  return c?.licenseActive ? { title: `Ao vivo com ${c.name}`, description: c.bio } : { title: "Sala ao vivo" };
+  return c?.licenseActive
+    ? creatorMetadata(c, `/ao-vivo/${c.id}`, `Ao vivo com ${c.name}`)
+    : { title: "Sala ao vivo", robots: { index: false } };
 }
 
 export default function LivePage({ params }: PageProps<"/ao-vivo/[id]">) {

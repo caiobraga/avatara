@@ -7,31 +7,26 @@ import { LogoMark } from "@/components/Logo";
 import { SiteHeader } from "@/components/SiteHeader";
 import { CURRENCIES } from "@/lib/currency";
 import { getRegion } from "@/lib/region";
+import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 // font-mono só aparece no código Pix do pedido: não vale pré-carregar em toda página.
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], preload: false });
 
-const PUBLIC_URL = "https://avatara.caiotagb.workers.dev";
-
-/** Base das URLs absolutas do Open Graph; um APP_URL inválido não derruba o site. */
-function siteUrl(): URL {
-  try {
-    return new URL(process.env.APP_URL || PUBLIC_URL);
-  } catch {
-    return new URL(PUBLIC_URL);
-  }
-}
-
 export const metadata: Metadata = {
-  // Base das URLs absolutas da imagem de prévia (opengraph-image.png).
+  // Base das URLs absolutas (canônica e imagem de prévia, opengraph-image.png).
   metadataBase: siteUrl(),
   title: { default: "Avatara · avatares de criadores para live commerce", template: "%s · Avatara" },
-  openGraph: { type: "website", locale: "pt_BR", siteName: "Avatara" },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  category: "shopping",
+  openGraph: { type: "website", locale: "pt_BR", siteName: SITE_NAME },
   twitter: { card: "summary_large_image" },
-  description:
-    "Marketplace onde criadores licenciam o próprio avatar de IA. O avatar conversa ao vivo, apresenta produtos do TikTok Shop, da Shopee e do Mercado Livre, e o criador recebe por cada uso.",
+  // Páginas sem `robots` próprio são indexáveis; a prévia grande da imagem vale nos resultados.
+  robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large" } },
+  // Preço e Pix não viram link de telefone no Safari do iPhone.
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = { themeColor: "#0c0d14" };
