@@ -3,3 +3,11 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
   workerd: true
+minimumReleaseAgeExclude:
+  - ws@8.23.0
+  - terser@5.51.3
+  - minimatch@11.0.10
+overrides:
+  minimatch@>=11.0.6 <=11.0.9: ^11.0.10
+  terser@>=5.0.0 <5.51.3: ^5.51.3
+  ws@>=8.0.0 <8.23.0: ^8.23.0
