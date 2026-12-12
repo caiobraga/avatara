@@ -165,6 +165,8 @@ export async function createOrder(input: {
   const creator = await getCreator(input.creatorId);
   if (!creator || !creator.licenseActive) throw new UnavailableError("Este avatar não está disponível.");
   const selfUse = input.selfUse === true;
+  // Um avatar de demonstração não tem criador de verdade: ninguém paga o preço reduzido nele.
+  if (selfUse && creator.demo) throw new UnavailableError("Avatares de demonstração não têm uso próprio.");
   if (selfUse && creator.consentStatus !== "accepted") {
     throw new UnavailableError("Este avatar ainda não tem o consentimento aceito.");
   }
@@ -338,8 +340,8 @@ export async function markOrderPaid(orderId: string, paidAmountCents?: number): 
     console.error(JSON.stringify({ event: "pix.paid_license_paused", orderId }));
     return true;
   }
-  // O criador já aprovou o que ele mesmo pediu.
-  if (order?.selfUse || order?.creator.autoApprove) {
+  // O criador já aprovou o que ele mesmo pediu (nunca num demo, que não tem criador de verdade).
+  if ((order?.selfUse && !order.creator.demo) || order?.creator.autoApprove) {
     const work = approveOrder(orderId).catch((err) =>
       console.error(JSON.stringify({ event: "order.auto_approve_failed", orderId, error: String(err) })),
     );

@@ -7,8 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * logo no início de approveOrder, sem abrir a gravação.
  */
 const state = vi.hoisted(() => ({
-  order: null as null | { id: string; amountCents: number; status: string; paidAt: string | null },
+  order: null as null | {
+    id: string;
+    amountCents: number;
+    status: string;
+    paidAt: string | null;
+    selfUse?: boolean;
+    pixId?: string | null;
+  },
   autoApprove: false,
+  demo: false,
 }));
 const waitUntil = vi.hoisted(() => vi.fn());
 
@@ -26,8 +34,8 @@ vi.mock("@/db", () => {
       }
       if (!o) return [];
       return joined
-        ? [{ orders: o, creators: { id: "c1", autoApprove: state.autoApprove, licenseActive: true } }]
-        : [{ amount: o.amountCents, status: o.status, id: o.id }];
+        ? [{ orders: o, creators: { id: "c1", autoApprove: state.autoApprove, licenseActive: true, demo: state.demo } }]
+        : [{ amount: o.amountCents, status: o.status, id: o.id, pixId: o.pixId ?? null }];
     };
     const q = {
       from: () => q,
@@ -58,6 +66,7 @@ describe("markOrderPaid", () => {
   beforeEach(() => {
     state.order = { id: "p1", amountCents: 14900, status: "awaiting_payment", paidAt: null };
     state.autoApprove = false;
+    state.demo = false;
     waitUntil.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -83,6 +92,20 @@ describe("markOrderPaid", () => {
     expect(state.order?.status).toBe("awaiting_creator");
     expect(waitUntil).toHaveBeenCalledTimes(1);
     expect(waitUntil.mock.calls[0][0]).toBeInstanceOf(Promise);
+  });
+
+  it("uso próprio de um avatar real segue direto para a gravação", async () => {
+    state.order!.selfUse = true;
+    await expect(markOrderPaid("p1", 14900)).resolves.toBe(true);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+  });
+
+  it("uso próprio num avatar de demonstração não se aprova sozinho", async () => {
+    state.order!.selfUse = true;
+    state.demo = true;
+    await expect(markOrderPaid("p1", 14900)).resolves.toBe(true);
+    expect(state.order?.status).toBe("awaiting_creator");
+    expect(waitUntil).not.toHaveBeenCalled();
   });
 
   it("é idempotente: o segundo aviso do mesmo Pix devolve false", async () => {
