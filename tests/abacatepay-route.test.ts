@@ -57,6 +57,27 @@ describe("POST /api/webhooks/abacatepay", () => {
     expect(markPixPaid).toHaveBeenCalledWith({ pixId: "pix_1", chargeId: undefined, amountCents: 14900 });
   });
 
+  it("sem o valor do Pix, não marca o pedido como pago e deixa rastro", async () => {
+    const body = JSON.stringify({
+      event: "transparent.completed",
+      data: { transparent: { id: "pix_1", metadata: { chargeId: "pedido1" } } },
+    });
+    const res = await POST(webhook(body));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true, ignored: "transparent.completed" });
+    expect(markPixPaid).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("abacatepay.webhook_no_amount"));
+  });
+
+  it("valor que não é número conta como sem valor", async () => {
+    const body = JSON.stringify({
+      event: "transparent.completed",
+      data: { transparent: { id: "pix_1", amount: "14900", metadata: { chargeId: "pedido1" } } },
+    });
+    expect((await POST(webhook(body))).status).toBe(200);
+    expect(markPixPaid).not.toHaveBeenCalled();
+  });
+
   it("recusa assinatura errada sem tocar no pedido", async () => {
     const res = await POST(webhook(completed, { signature: sign("{}") }));
     expect(res.status).toBe(401);
