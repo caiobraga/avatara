@@ -317,7 +317,7 @@ export async function syncPaymentAction(orderId: string): Promise<FormState> {
       await syncOrder(orderId, SYNC_PAYMENT_INTERVAL_MS);
       const status = await getOrderStatus(orderId);
       return status === "awaiting_payment"
-        ? "Ainda não recebemos o Pix. Ele costuma cair em segundos; esta página atualiza sozinha."
+        ? "Ainda não recebemos o pagamento. O Pix e o cartão costumam cair em segundos, o boleto em até 3 dias úteis; esta página atualiza sozinha."
         : paid;
     },
     paid,

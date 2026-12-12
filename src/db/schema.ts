@@ -255,6 +255,11 @@ export const orders = sqliteTable(
     pixQrImage: text("pix_qr_image"),
     pixExpiresAt: text("pix_expires_at"),
     pixAttempts: integer("pix_attempts").notNull().default(0),
+    /** O checkout da AbacatePay (cartão e boleto), aberto quando o comprador escolhe pagar por ele. */
+    checkoutId: text("checkout_id"),
+    checkoutUrl: text("checkout_url"),
+    /** O valor do pedido quando o checkout foi aberto: depois de uma edição de preço, o checkout antigo não vale. */
+    checkoutAmountCents: integer("checkout_amount_cents"),
     devMode: integer("dev_mode", { mode: "boolean" }),
     /** O próprio criador pediu minutos do avatar dele: paga só o minuto de plataforma, sem licença e sem aprovação. */
     selfUse: integer("self_use", { mode: "boolean" }).notNull().default(false),
@@ -316,6 +321,7 @@ export const orders = sqliteTable(
     index("orders_creator_idx").on(t.creatorId),
     index("orders_company_idx").on(t.companyId),
     uniqueIndex("orders_pix_unique").on(t.pixId),
+    uniqueIndex("orders_checkout_unique").on(t.checkoutId),
   ],
 );
 

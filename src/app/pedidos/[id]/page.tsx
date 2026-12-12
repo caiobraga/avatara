@@ -15,7 +15,7 @@ import {
   syncPaymentAction,
 } from "@/app/actions";
 import { canManageCreator } from "@/app/criador/access";
-import { cancelOrderAction, editOrderAction } from "@/app/pedidos/actions";
+import { cancelOrderAction, editOrderAction, payByCardAction } from "@/app/pedidos/actions";
 import { ActionButton, CopyButton, LiveStatus } from "@/components/client";
 import { CancelOrderButton } from "@/components/orders/CancelOrderButton";
 import { reorderHref } from "@/components/orders/filters";
@@ -58,6 +58,7 @@ import { broadcastPath, canRunLive } from "@/lib/live-access";
 import { canManageOrder } from "@/lib/company";
 import { canCancelOrder, canEditOrder,
   hasCreatorSource, orderProvider, switchableProviders } from "@/lib/order-edit";
+import { checkoutPlan } from "@/lib/abacatepay";
 import { PROVIDERS, providerMinuteCents, providerReady } from "@/lib/providers";
 import { firstName } from "@/lib/names";
 import { formatMinutes, speechSeconds } from "@/lib/pricing";
@@ -159,7 +160,7 @@ const ML_MESSAGES: Record<string, { text: string; ok: boolean }> = {
 const ORDER_NOTICES: Record<string, { text: string; ok: boolean }> = {
   cancelado: { text: "Pedido cancelado. Nada foi cobrado.", ok: true },
   "ja-pago": {
-    text: "O Pix deste pedido já tinha sido pago, então não mudamos nada: o pedido segue como pago.",
+    text: "Este pedido já tinha sido pago, então não mudamos nada: o pedido segue como pago.",
     ok: true,
   },
   barrado: {
@@ -167,6 +168,13 @@ const ORDER_NOTICES: Record<string, { text: string; ok: boolean }> = {
     ok: false,
   },
 };
+
+/** O que o cartão aceita para este valor (as parcelas seguem a regra da AbacatePay: no mínimo R$ 10,00 cada). */
+function cardInstallmentsText(amountCents: number): string {
+  const { methods, maxInstallments } = checkoutPlan(amountCents);
+  const card = maxInstallments > 1 ? `Cartão de crédito em até ${maxInstallments}x sem juros` : "Cartão de crédito à vista";
+  return methods.includes("BOLETO") ? `${card}, ou boleto.` : `${card}.`;
+}
 
 /** A frase do topo: o que acontece agora e quem age. */
 function nextStep(order: OrderView, first: string, manage: boolean): string {
@@ -505,7 +513,7 @@ function StatePanel({
     case "awaiting_payment":
       return (
         <Panel className="space-y-5">
-          {title("Pague por Pix", <span className="text-lg font-black tracking-tight text-ink tabular-nums">{money.brl(order.amountCents)}</span>)}
+          {title("Pagamento", <span className="text-lg font-black tracking-tight text-ink tabular-nums">{money.brl(order.amountCents)}</span>)}
           {!order.creator.licenseActive ? (
             // ensureOrderPix não renova o Pix de um avatar pausado: ninguém faria este vídeo.
             <Notice tone="warning">Este avatar foi pausado pelo criador. Não pague este Pix.</Notice>
@@ -535,6 +543,23 @@ function StatePanel({
             </>
           ) : (
             <Notice tone="warning">Não deu para gerar o Pix agora. Recarregue a página em alguns instantes.</Notice>
+          )}
+          {mine && order.creator.licenseActive && order.amountCents >= 100 && (
+            <div className="space-y-3 border-t border-black/5 pt-4">
+              <div className="space-y-1">
+                <p className={labelCapsClass}>Cartão ou boleto</p>
+                <p className={bodyClass}>
+                  {cardInstallmentsText(order.amountCents)} Você paga na página segura da AbacatePay e volta para cá.
+                </p>
+              </div>
+              <ActionButton action={payByCardAction.bind(null, order.id)} label="Pagar com cartão ou boleto" variant="primary" />
+              {order.devMode !== false && (
+                <p className={hintClass}>
+                  Modo Teste: use o cartão 4242 4242 4242 4242, qualquer validade futura e qualquer CVV, ou o botão
+                  &quot;Simular Pagamento&quot; da página.
+                </p>
+              )}
+            </div>
           )}
           {mine && order.creator.licenseActive && order.kind === "video" && !hasCreatorSource(order) && (
             <div className="border-t border-black/5 pt-4">
