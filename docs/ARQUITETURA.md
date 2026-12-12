@@ -18,7 +18,11 @@ Navegador (sem login)
                     │
 Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
   ├─ /api/chat ─────────▶ Claude (streaming, ferramenta mostrar_produto, waitUntil)
-  ├─ /api/avatar/session ▶ Anam (token de uso único, 5 min por sessão)
+  ├─ /api/avatar/session ▶ Anam (token de 2 min, até 3 sessões de até 5 min)
+  ├─ /api/avatar/passthrough ▶ Anam (estúdio: a voz da pessoa move a boca do avatar)
+  ├─ /api/consent/[token] ─▶ Whisper (Workers AI) confere a fala ─▶ R2 ─▶ Anam (avatar)
+  ├─ /api/creators/[id]/outfits(/drafts) ─▶ FLUX.2 (Workers AI) ─▶ R2 ─▶ Anam (visual)
+  ├─ /api/videos/… (estúdio: envio em partes de 8 MB) ─▶ R2
   ├─ Server Actions: pedido ─▶ Claude (roteiro + revisão, saída estruturada)
   │                  aprovar ─▶ pedido "gerando" (só a cota de vídeo, nada de fora)
   ├─ /api/orders/[id]/recording ─▶ Anam (token da sessão) · recebe o vídeo gravado ─▶ R2 ─▶ pronto
@@ -26,10 +30,51 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
   ├─ /api/orders/[id]/status (consulta externa no máx. a cada 10 s)
   └─ /api/health
         │
-  D1 (SQLite, enam) · R2 (retratos, vídeos parados, vídeos prontos) · Rate Limiting (CHAT_LIMITER)
+  D1 (SQLite, enam) · R2 (retratos, vídeos parados, vídeos de consentimento, visuais, vídeos prontos e do estúdio)
+  Rate Limiting (CHAT_LIMITER) · Workers AI (AI: Whisper no consentimento, FLUX.2 nos visuais)
   request.cf.country ─▶ moeda local (câmbio do dia, cobrança em reais)
   Externos: Anthropic · Anam · AbacatePay v2 (Modo Teste) · ExchangeRate-API
+            · jsDelivr (WASM do MediaPipe, baixado pelo navegador no estúdio)
 ```
+
+A lista completa das rotas está em [Rotas](#rotas).
+
+## Rotas
+
+Páginas (`src/app/**/page.tsx`) e rotas de API (`route.ts`). As mutações das páginas
+(pedido, aprovação, licença, cadastro) são Server Actions (`src/app/actions.ts`).
+
+| Rota | Métodos | Para quê |
+|---|---|---|
+| `/` | página | Vitrine dos avatares (`?nicho=` filtra) |
+| `/avatares/[id]` | página | Perfil do criador e contratação de um vídeo |
+| `/ao-vivo/[id]` | página | Sala ao vivo com o avatar |
+| `/pedidos` | página | Pedidos feitos neste navegador |
+| `/pedidos/[id]` | página | Pedido: Pix, roteiro, aprovação e gravação do vídeo |
+| `/criador` | página | Painel do criador (`?id=`): roteiros, ganhos, pausar e revogar |
+| `/criador/novo` | página | Cadastro de um criador |
+| `/criador/consentimento/[token]` | página | Gravação do vídeo de consentimento (uso único, 24 h, QR code) |
+| `/criador/gravar` | página | Estúdio (`?id=`; `&modo=roteiro` para o modo antigo) |
+| `/conta` | página | Minha área: avatares, vídeos do estúdio e pedidos deste navegador |
+| `/llms.txt`, `/llms-full.txt` | GET | O site em markdown para IAs, com os criadores de licença ativa |
+| `/sitemap.xml`, `/robots.txt` | GET | `sitemap.ts` e `robots.ts` |
+| `/api/chat` | POST | Conversa ao vivo em SSE (Claude) |
+| `/api/avatar/session` | POST | Token da Anam para a sala ao vivo |
+| `/api/avatar/passthrough` | POST | Token da Anam do estúdio (*audio passthrough*), só para o dono (ou qualquer um nos avatares de demonstração); mesma cota da sala ao vivo |
+| `/api/consent/[token]` | POST | Recebe o vídeo de consentimento (multipart: `video`, `audio`, `frame`) |
+| `/api/creators/[id]/outfits/drafts` | POST | Gera 3 opções de roupa com o FLUX.2 (cota `IMAGE_*`) |
+| `/api/creators/[id]/outfits` | POST, DELETE | Cria um visual a partir de uma opção (cota `OUTFIT_*`) ou apaga um visual |
+| `/api/media/image` | GET | Retrato do avatar (`avatars/` no R2) pelo próprio site, para o canvas do estúdio (o R2 público não manda CORS) |
+| `/api/orders/[id]/recording` | POST, PUT, DELETE | Abre a gravação do vídeo do pedido, recebe o vídeo, desiste |
+| `/api/orders/[id]/status` | GET | Estado do pedido (consulta externa no máx. a cada 10 s) |
+| `/api/videos` | POST | Começa a guardar um vídeo exportado no estúdio |
+| `/api/videos/[id]/parts` | PUT | Uma parte do vídeo (`?n=1, 2, …`) |
+| `/api/videos/[id]/complete` | POST | Fecha o envio; o vídeo aparece em "Meus vídeos" |
+| `/api/videos/[id]/file` | GET | O arquivo, com Range (`?download=1` baixa) |
+| `/api/videos/[id]/thumb` | GET, PUT | A capa do vídeo |
+| `/api/videos/[id]` | DELETE | Apaga o vídeo, a capa e o registro |
+| `/api/webhooks/abacatepay` | POST | Webhook do Pix (segredo + HMAC) |
+| `/api/health` | GET | Banco, migração e integrações configuradas |
 
 ## Decisões
 
@@ -47,8 +92,8 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 | 10 | Conversa | `POST /api/chat` em SSE, com Claude Opus 5.5, esforço baixo e ferramenta `mostrar_produto`; `ctx.waitUntil` para gravar o turno mesmo se o visitante sair | No Workers, trabalho pendente é cancelado na desconexão. |
 | 11 | Abuso | Tetos diários globais e por IP (`cf-connecting-ip`, guardado só como HMAC com sal secreto; IPv6 conta pelo /64), mais o binding de Rate Limiting `CHAT_LIMITER` no `/api/chat` e na abertura da sessão ao vivo (12 por minuto por visitante, antes do teto diário). Avatares novos por foto têm teto próprio (`AVATAR_*`), e a cota da sessão ao vivo volta quando a Anam recusa. O teto por IP tem mensagem própria ("Limite desta rede atingido hoje nesta demo..."), porque quem testa na mesma rede divide o limite | O `x-forwarded-for` pode ser forjado atrás da Cloudflare, e um IPv6 sozinho troca de endereço à vontade. |
 | 12 | Seed | `ensureSeeded`, conferido na primeira visita à home de cada instância do Worker (uma consulta por requisição, com `cache()` do React). Faz o seed só se faltar uma persona ou um rosto realista, e de novo quando a Anam é configurada | O site abre pronto, sem passo manual. |
-| 13 | Consentimento | **Vídeo de consentimento** (`lib/consent.ts`): o cadastro fica `pending` e fora da vitrine; link de uso único (24 h, só o hash do token no banco) com QR code; de 20 a 75 s lendo nome completo, "autorizo" e um código de 6 dígitos, e depois um texto livre de produto; o Whisper (`@cf/openai/whisper-large-v3-turbo`) confere a fala; um quadro do vídeo vira a foto do avatar realista (Anam) | A Anam não pede consentimento para avatar de foto. Tirar a foto do próprio vídeo garante que o rosto do avatar é o de quem consentiu, sem comparar rostos. O código impede reaproveitar um vídeo antigo. Fala que não bate: nada é guardado e abre um link novo. Sem Workers AI: o vídeo fica em `review`, para conferir à mão. |
-| 14 | Revogação | **Revogar ≠ pausar.** Revogar apaga o avatar na Anam (`DELETE /v1/avatars/{id}`), a foto, o vídeo parado e os vídeos de consentimento no R2, e recusa os pedidos esperando aprovação. Fica o registro com as datas | A Anam não tem endpoint de revogação, só de apagar. LGPD art. 8, § 5º (revogação a qualquer momento) e art. 11 (dado biométrico). Os vídeos já entregues ficam com os vendedores, e a tela diz isso. |
+| 13 | Consentimento | **Vídeo de consentimento** (`lib/consent.ts`): o cadastro fica `pending` e fora da vitrine; link de uso único (24 h, só o hash do token no banco) com QR code; de 20 a 75 s lendo nome completo, "autorizo" e um código de 6 dígitos, e depois um texto livre de produto; o Whisper (`@cf/openai/whisper-large-v3-turbo`) confere a fala; um quadro do vídeo, tirado no navegador, vira a foto do avatar realista (Anam) | A Anam não pede consentimento para avatar de foto. Tirar a foto do próprio vídeo liga o rosto do avatar à gravação de quem consentiu, sem comparar rostos (o servidor não prova essa ligação: ver os limites conhecidos). O código impede reaproveitar um vídeo antigo. Fala que não bate: nada é guardado e abre um link novo. Sem Workers AI: o vídeo fica em `review`, para conferir à mão. |
+| 14 | Revogação | **Revogar ≠ pausar.** Revogar apaga o avatar na Anam (`DELETE /v1/avatars/{id}`), a foto, o vídeo parado e os vídeos de consentimento no R2, os visuais (`creator_outfits`: o avatar de cada um na Anam, as imagens no R2 e as opções em `outfit-drafts/`) e os vídeos do estúdio (`studio_videos`), e recusa os pedidos esperando aprovação. Fica o registro com as datas | A Anam não tem endpoint de revogação, só de apagar. LGPD art. 8, § 5º (revogação a qualquer momento) e art. 11 (dado biométrico). Os vídeos já entregues ficam com os vendedores, e a tela diz isso. |
 | 15 | Vídeo de produto | **Gravado pelo avatar da Anam no navegador** (`lib/recording.ts`, `components/OrderRecorder.tsx`), sem gerador de vídeo de fora (a HeyGen saiu em 29/11). Aprovar só cobra a cota de vídeo e põe o pedido em `generating`. Na página do pedido, "Gravar o vídeo agora" chama `POST /api/orders/[id]/recording`: compare-and-set em `recording_started_at` (uma aba por vez; uma reserva com mais de 3 min sem envio caduca), no máx. 3 sessões por aprovação (`recording_claims`, depois `failed`), e devolve o token da sessão, um token de envio (só o hash no banco) e o roteiro. O navegador abre a sessão (`client.stream()`), desenha o vídeo num canvas 720×1280 (recorte 9:16 do 768×1152 da Anam) com o selo "Avatar de IA · #publi", grava canvas + áudio do avatar com `MediaRecorder` (MP4 se o navegador grava MP4, senão WebM), manda o roteiro pelo `createTalkMessageStream` e para no `endOfSpeech` com 0,7 s de silêncio no áudio. O `PUT` confere o token, grava `videos/<pedido>-v<n>.<ext>` e a capa no R2 e marca `ready` | O mesmo rosto da sala ao vivo e do consentimento, sem fornecedor novo nem chave nova. Custo: a sessão da Anam por segundo, coberta pela cota de vídeo da aprovação. Limites: alguém precisa estar com a aba aberta e na frente (em segundo plano o canvas trava, e a gravação para); a voz é a voz pt-BR padrão da Anam. |
 | 16 | Plano reduzido | O próprio criador pede vídeos do avatar dele por `SELF_USE_PRICE_CENTS` (R$ 19,90, nunca acima do preço dele), com `orders.self_use`: tudo fica com a plataforma, sem repasse, e o vídeo é gravado logo após o Pix. Só o navegador que cadastrou o avatar (cookie assinado, `app/criador/access.ts`) vê e usa | O mesmo fluxo de pedido (roteiro, revisão, Pix, gravação), sem um sistema de assinatura. Os pedidos de uso próprio não contam como ganho nem como pedido a aprovar. |
 
@@ -60,17 +105,19 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 | `MEDIA` | binding R2 | sim (rostos realistas e vídeos) |
 | `CHAT_LIMITER` | binding de Rate Limiting (12 por minuto) | usado no `/api/chat` e na sessão ao vivo (sem ele, só vale o teto diário) |
 | `APP_URL`, `MEDIA_PUBLIC_URL` | vars (wrangler.jsonc) | sim |
-| `ANTHROPIC_API_KEY` | secret | sim |
+| `ANTHROPIC_API_KEY` | secret | sim (ou `ANTHROPIC_AUTH_TOKEN`, que o SDK também aceita) |
 | `ANAM_API_KEY` | secret | sim (avatar realista, ao vivo e nos vídeos) |
 | `ANAM_VOICE_FEMALE`, `ANAM_VOICE_MALE`, `ANAM_AVATAR_<SLUG>` | vars | opcional (senão: primeira voz pt-BR e rostos padrão) |
-| `AI` | binding Workers AI | sim (conferir o vídeo de consentimento; sem ele, o vídeo fica para conferir à mão) |
+| `AI` | binding Workers AI | sim (Whisper confere o vídeo de consentimento; sem ele, o vídeo fica para conferir à mão. FLUX.2 [klein] gera as roupas dos visuais) |
 | `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` | secrets | sim (pedidos) |
 | `IP_HASH_SALT` | secret | sim (obrigatório em produção: sal do IP e cookie de dono do criador; sem ele, nenhum criador cadastrado aprova) |
-| `CHAT_*`, `LIVE_*`, `SCRIPT_*`, `VIDEO_*`, `AVATAR_*`, `PLATFORM_FEE_BPS` | vars | opcional |
+| `CHAT_*`, `LIVE_*`, `SCRIPT_*`, `VIDEO_*`, `AVATAR_*`, `IMAGE_*`, `OUTFIT_*`, `PLATFORM_FEE_BPS` | vars | opcional (tetos diários `*_DAILY_LIMIT` e `*_PER_IP_DAILY`; padrões em `lib/guard.ts`) |
 
-`GET /api/health` mostra o banco, as integrações configuradas (inclusive `ipHashSalt`) e o país detectado.
+Serviços externos: Anthropic (Claude), Anam (avatar), AbacatePay v2 (Pix), ExchangeRate-API e, de reserva, Frankfurter (BCE) para o câmbio, Workers AI (binding `AI`: Whisper e FLUX.2) e jsDelivr (o navegador baixa de lá o WASM do `@mediapipe/tasks-vision`; os modelos ficam em `public/studio/`).
 
-**Atenção:** o `opennextjs-cloudflare build` embute os valores de `.env.local` no bundle. Por isso `pnpm run deploy` e `pnpm run upload` rodam antes `pnpm check:deploy-env` (não use `pnpm deploy`: é um comando do próprio pnpm para workspaces e não roda este script), que bloqueia o deploy se houver `.env`, `.env.local`, `.env.production` ou `.env.production.local` na pasta. Faça o deploy pelo Workers Builds (CI) ou de uma cópia sem esses arquivos. No Workers Builds, use como comando de deploy `pnpm db:migrate:remote && npx opennextjs-cloudflare deploy`: os comandos padrão não aplicam as migrações, e o código novo falha num banco antigo (ex.: a 0001 tira `orders.seller_email`, NOT NULL). Os segredos vão por `wrangler secret put`.
+`GET /api/health` mostra se o banco responde e tem a última migração deste build (senão, 503), quais segredos e vars estão definidos (`anthropic`, `abacatepay`, `abacatepayWebhook`, `anam`, `media`, `ipHashSalt`, sem os valores) e o país detectado. Não confere os bindings `AI` e `MEDIA`.
+
+**Atenção:** o `opennextjs-cloudflare build` embute os valores de `.env.local` no bundle. Por isso `pnpm run deploy` e `pnpm run upload` rodam antes `pnpm check:deploy-env` (não use `pnpm deploy`: é um comando do próprio pnpm para workspaces e não roda este script), que bloqueia o deploy se houver `.env`, `.env.local`, `.env.production` ou `.env.production.local` na pasta. Faça o deploy pelo Workers Builds (CI) ou de uma cópia sem esses arquivos. No Workers Builds, use como comando de build `npx opennextjs-cloudflare build` e como comando de deploy `pnpm db:migrate:remote && npx opennextjs-cloudflare deploy`: os comandos padrão não aplicam as migrações, e o código novo falha num banco antigo (ex.: a 0001 tira `orders.seller_email`, NOT NULL). Os segredos vão por `wrangler secret put`.
 
 ## Confiança e regras (o que aparece na tela)
 
@@ -80,7 +127,8 @@ Cloudflare Workers (Next.js 16 via OpenNext 1.20.19)
 - O criador aprova cada roteiro ou escolhe pré-aprovar os que passam na revisão automática; o roteiro barrado nunca vira vídeo. Também pode pausar a licença, e o avatar some da vitrine e da sala, ou revogá-la, e o rosto é apagado (decisão 14).
 - O avatar só fala os fatos cadastrados do produto. Não promete saúde nem renda, e diz que é IA se perguntarem.
 - Todo o histórico da conversa fica gravado (`chat_messages`) para auditoria do criador, inclusive a parte já falada de uma resposta que falhou no meio. O turno tem prazo próprio (`AbortSignal.timeout`, 25 s) dentro do `waitUntil`, e não segue `request.signal` (decisão 10).
-- Limite conhecido: no modo Anam (`llmId: CUSTOMER_CLIENT_V1`), o texto que o avatar fala sai do navegador. Por isso o token da sessão é curto (1 min, uma sessão) e contado por IP. O próximo passo é a persona com o LLM no servidor da Anam.
+- Limite conhecido: no modo Anam (`llmId: CUSTOMER_CLIENT_V1`), o texto que o avatar fala sai do navegador, na sala ao vivo e na gravação do vídeo do pedido (o navegador recebe o roteiro e o manda pelo `createTalkMessageStream`). O servidor não impõe o roteiro aprovado ao que o avatar fala: alguém que mexa no navegador pode fazê-lo falar outro texto com aquele token. Por isso o token da sessão é curto (vale 2 min e abre até 3 sessões, de até 5 min cada; o SDK tenta abrir a sessão até 3 vezes com o mesmo token) e contado por IP. O próximo passo é a fala comandada pelo servidor (a persona com o LLM no servidor da Anam, e o roteiro mandado do servidor).
+- Limite conhecido: o Whisper confere o nome, a autorização e o código falados, mas a foto que vira o avatar é um quadro que o navegador tira do vídeo e manda à parte (campo `frame`, e o áudio também pode vir à parte). O servidor não prova que esse rosto é o de quem falou. O próximo passo é comparar os rostos no servidor: o do quadro com o do próprio vídeo, além da checagem mais forte do próximo passo 2.
 - O TikTok Shop proíbe voz de IA em LIVE (regra dos EUA, maio de 2026). Por isso a sala ao vivo é no Avatara, e as lojas recebem vídeos identificados.
 
 ## Próximos passos
