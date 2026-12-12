@@ -28,6 +28,8 @@
   ],
   // Workers AI: o Whisper transcreve o vídeo de consentimento (nome, autorização e código).
   "ai": { "binding": "AI" },
+  // Cloudflare Images: reduz os retratos da vitrine uma vez (/api/retrato); a versão menor fica no R2.
+  "images": { "binding": "IMAGES" },
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "avatara-media" }],
   "ratelimits": [{ "name": "CHAT_LIMITER", "namespace_id": "1001", "simple": { "limit": 12, "period": 60 } }]
 }
