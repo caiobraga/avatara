@@ -1,55 +1,18 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { browserCreatorIds } from "@/app/criador/access";
-import { AuthError, changePassword, currentAccountId, normalizeEmail, safeNext, signIn, signOut, signOutEverywhere, signUp } from "@/lib/auth";
-import { callerKey, QuotaError, takeQuota, withinBurstLimit } from "@/lib/guard";
+import { AuthError, changePassword, currentAccountId, safeNext, signOut, signOutEverywhere } from "@/lib/auth";
+import { enterAccount, type EnterKind, guardAttempt } from "./enter";
 
 /** As ações da conta de criador (lib/auth.ts): criar, entrar, sair, trocar a senha. */
 
 export type AuthState = { error?: string; ok?: string; field?: string } | null;
 
-/** O cookie antigo de avatar sai quando o avatar passa para a conta: o acesso fica só com ela. */
-const CREATOR_COOKIE = "avatara_criador";
-
-async function guardAttempt(email: string): Promise<string | null> {
-  try {
-    await takeQuota("login");
-  } catch (err) {
-    if (err instanceof QuotaError) return err.message;
-    throw err;
-  }
-  // Freio por e-mail: tentativas seguidas na mesma conta, de qualquer rede.
-  if (!(await withinBurstLimit(`login:${normalizeEmail(email)}`))) {
-    return "Muitas tentativas seguidas. Espere um minuto e tente de novo.";
-  }
-  if (!(await withinBurstLimit(`login:ip:${(await callerKey()) ?? "anon"}`))) {
-    return "Muitas tentativas seguidas. Espere um minuto e tente de novo.";
-  }
-  return null;
-}
-
-async function enter(kind: "signup" | "signin", formData: FormData): Promise<AuthState> {
-  const email = String(formData.get("email") ?? "");
-  const password = String(formData.get("password") ?? "");
-  const next = safeNext(formData.get("next"));
-  if (kind === "signup" && password !== String(formData.get("confirm") ?? "")) {
-    return { error: "As duas senhas não são iguais.", field: "confirm" };
-  }
-  const blocked = await guardAttempt(email);
-  if (blocked) return { error: blocked };
-  try {
-    const browser = await browserCreatorIds();
-    const claimed = kind === "signup" ? await signUp(email, password, browser) : await signIn(email, password, browser);
-    if (claimed > 0) (await cookies()).delete(CREATOR_COOKIE);
-  } catch (err) {
-    if (err instanceof AuthError) return { error: err.message };
-    console.error(JSON.stringify({ event: `auth.${kind}_failed`, error: String(err) }));
-    return { error: "Não deu agora. Tente de novo." };
-  }
-  redirect(next);
+async function enter(kind: EnterKind, formData: FormData): Promise<AuthState> {
+  const entered = await enterAccount(kind, formData);
+  if ("error" in entered) return entered.field === "confirm" ? entered : { error: entered.error };
+  redirect(safeNext(formData.get("next")));
 }
 
 export async function signUpAction(_prev: AuthState, formData: FormData): Promise<AuthState> {

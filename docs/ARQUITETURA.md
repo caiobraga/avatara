@@ -55,7 +55,7 @@ gravações, moeda, conta, empresa e catálogo) são Server Actions: `src/app/ac
 | `/cadastro`, `/entrar`, `/conta` | página | Criar conta (criador ou empresa), entrar, e a conta (senha, sair) |
 | `/criador`, `/criador/pedidos`, `/criador/avatar`, `/criador/perfil` | página | Área do criador (`?id=` escolhe o avatar): painel, pedidos, avatar (rosto, voz, visual, foto para os vídeos), perfil e licença |
 | `/criador/videos`, `/criador/videos/[id]` | página | Gravações e vídeos do criador; uma gravação com o editor |
-| `/criador/novo` | página | Cadastro de um avatar (pede a conta) |
+| `/criador/novo` | página | Cadastro de um avatar (abre sem conta; quem não entrou cria a conta ou entra na etapa 3, no envio) |
 | `/criador/consentimento/[token]` | página | Gravação do vídeo de consentimento (uso único, 24 h, QR code) |
 | `/empresa`, `/empresa/nova`, `/empresa/pedidos`, `/empresa/perfil` | página | Área da empresa: painel, cadastro, pedidos, dados e acesso (`/empresa/dados` redireciona para o perfil) |
 | `/empresa/produtos`, `/empresa/produtos/novo`, `/empresa/produtos/[id]` | página | Catálogo de produtos da empresa |

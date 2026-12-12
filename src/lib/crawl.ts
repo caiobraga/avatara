@@ -85,6 +85,12 @@ export const MAIN_PAGES = [
     description: "cadastro como criador, para licenciar o próprio avatar, ou como empresa, para pedir vídeos e lives.",
     priority: 0.6,
   },
+  {
+    path: "/criador/novo",
+    title: "Licencie o seu avatar",
+    description: "o que o criador ganha e o cadastro do avatar de IA: perfil, preço por minuto, regras e consentimento.",
+    priority: 0.7,
+  },
 ] as const;
 
 /** O sitemap: as páginas fixas e, para cada criador da vitrine, o perfil e a sala ao vivo. */

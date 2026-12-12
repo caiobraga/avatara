@@ -691,14 +691,34 @@ const FIELD_STEP: Record<string, number> = {
   providers: 1,
   fullName: 2,
   consentImage: 2,
+  email: 2,
+  password: 2,
+  confirm: 2,
 };
 /** Campos que mostram o próprio erro embaixo; os outros erros vão para o aviso geral. */
-const FIELD_SHOWS_ERROR = new Set(["name", "handle", "niches", "voiceStyle", "greeting", "license", "fullName", "consentImage"]);
+const FIELD_SHOWS_ERROR = new Set([
+  "name",
+  "handle",
+  "niches",
+  "voiceStyle",
+  "greeting",
+  "license",
+  "fullName",
+  "consentImage",
+  "email",
+  "password",
+  "confirm",
+]);
+
+/** Quem ainda não entrou: criar a conta ou entrar numa que já existe, no envio. */
+type AccountMode = "signup" | "signin";
+/** O mínimo da senha (lib/auth.ts); o servidor confere o resto. */
+const PASSWORD_MIN = 8;
 
 type StepProblem = { error: string; field?: string };
 
 /** Confere a etapa no navegador; o servidor confere tudo de novo no envio. */
-function checkStep(step: number, data: FormData): StepProblem | null {
+function checkStep(step: number, data: FormData, account: AccountMode | null): StepProblem | null {
   const get = (k: string) => String(data.get(k) ?? "").trim();
   if (step === 0) {
     const nameProblem = nameError(get("name"));
@@ -719,12 +739,25 @@ function checkStep(step: number, data: FormData): StepProblem | null {
     if (!["consentImage", "consentApproval", "consentLabel"].every((k) => data.get(k) === "on")) {
       return { error: "Para licenciar o seu avatar, aceite os três termos.", field: "consentImage" };
     }
+    if (account) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(get("email"))) return { error: "Confira o e-mail.", field: "email" };
+      const password = String(data.get("password") ?? "");
+      if (account === "signup" && password.length < PASSWORD_MIN) {
+        return { error: `A senha precisa ter pelo menos ${PASSWORD_MIN} caracteres.`, field: "password" };
+      }
+      if (account === "signin" && !password) return { error: "Escreva a sua senha.", field: "password" };
+      if (account === "signup" && password !== String(data.get("confirm") ?? "")) {
+        return { error: "As duas senhas não são iguais.", field: "confirm" };
+      }
+    }
   }
   return null;
 }
 
 /**
  * Cadastro do criador em três etapas: 1 Perfil, 2 Licença, 3 Consentimento.
+ * A página é aberta: quem ainda não entrou (signedIn falso) cria a conta, ou
+ * entra nela, na etapa 3, e o envio faz as duas coisas.
  * Todas ficam no mesmo formulário (as escondidas também vão no envio); cada
  * "Continuar" confere a etapa no navegador, e o envio final é o
  * createCreatorAction de sempre, que leva ao vídeo de consentimento.
@@ -733,8 +766,11 @@ export function CreatorSignup({
   niches,
   realistic,
   providers = [],
+  signedIn,
 }: {
   niches: readonly string[];
+  /** Já entrou na conta? Se não, a etapa 3 pede e-mail e senha. */
+  signedIn: boolean;
   /** Anam ligada: um quadro do vídeo do criador vira o avatar realista ao vivo. */
   realistic: boolean;
   /** Os provedores, com o preço já formatado no servidor. */
@@ -742,6 +778,8 @@ export function CreatorSignup({
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createCreatorAction, null);
   const [step, setStep] = useState(0);
+  const [mode, setMode] = useState<AccountMode>("signup");
+  const account = signedIn ? null : mode;
   const [problem, setProblem] = useState<StepProblem | null>(null);
   const [seen, setSeen] = useState<FormState>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -768,7 +806,7 @@ export function CreatorSignup({
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    const found = checkStep(step, data);
+    const found = checkStep(step, data, account);
     if (found) {
       setProblem(found);
       return;
@@ -943,6 +981,72 @@ export function CreatorSignup({
             </Term>
             {err("consentImage") && <p className="text-xs font-medium text-red-700">{err("consentImage")}</p>}
           </fieldset>
+          {account && (
+            <fieldset className="grid gap-4 rounded-3xl bg-white p-4 ring-1 ring-black/10 sm:p-5">
+              <legend className="sr-only">Sua conta</legend>
+              <input type="hidden" name="accountMode" value={account} />
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-sm font-semibold text-ink">
+                  {account === "signup" ? "Crie a sua conta" : "Entre na sua conta"}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProblem(null);
+                    setMode(account === "signup" ? "signin" : "signup");
+                  }}
+                  className="text-sm font-semibold text-brand hover:underline"
+                >
+                  {account === "signup" ? "Já tenho conta" : "Criar uma conta"}
+                </button>
+              </div>
+              <p className={hintClass}>Com e-mail e senha, você cuida do seu avatar de qualquer aparelho.</p>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label="E-mail" htmlFor="signup-email" error={err("email")} className="sm:col-span-2">
+                  <input
+                    id="signup-email"
+                    name="email"
+                    type="email"
+                    aria-required
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    aria-invalid={invalid("email")}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field
+                  label="Senha"
+                  htmlFor="signup-password"
+                  error={err("password")}
+                  hint={account === "signup" ? `Pelo menos ${PASSWORD_MIN} caracteres.` : undefined}
+                >
+                  <input
+                    id="signup-password"
+                    name="password"
+                    type="password"
+                    aria-required
+                    autoComplete={account === "signup" ? "new-password" : "current-password"}
+                    aria-invalid={invalid("password")}
+                    className={inputClass}
+                  />
+                </Field>
+                {account === "signup" && (
+                  <Field label="Repita a senha" htmlFor="signup-confirm" error={err("confirm")}>
+                    <input
+                      id="signup-confirm"
+                      name="confirm"
+                      type="password"
+                      aria-required
+                      autoComplete="new-password"
+                      aria-invalid={invalid("confirm")}
+                      className={inputClass}
+                    />
+                  </Field>
+                )}
+              </div>
+            </fieldset>
+          )}
         </div>
       </div>
 
@@ -961,7 +1065,15 @@ export function CreatorSignup({
           <span className={hintClass}>Leva uns 3 minutos, com o vídeo.</span>
         )}
         <button type="submit" disabled={pending} aria-busy={pending} className={buttonClass("brand", "lg")}>
-          {pending ? "Criando…" : last ? "Continuar para o vídeo" : "Continuar"}
+          {pending
+            ? "Criando…"
+            : !last
+              ? "Continuar"
+              : account === "signup"
+                ? "Criar a conta e ir para o vídeo"
+                : account === "signin"
+                  ? "Entrar e ir para o vídeo"
+                  : "Continuar para o vídeo"}
         </button>
       </div>
     </form>

@@ -62,6 +62,7 @@ import { ScriptConfigError, ScriptRetryError } from "@/lib/script";
 import { rememberOrder } from "@/lib/visitor";
 import { deleteRecording, getRecording, renameRecording } from "@/lib/recordings";
 import { currentAccountId } from "@/lib/auth";
+import { enterAccount } from "@/app/conta/enter";
 import { liveVoiceAfter, resetCreatorVoice } from "@/lib/voice";
 
 /** `field`: o campo que deu erro, para o formulário levar a pessoa até ele (opcional). */
@@ -405,8 +406,16 @@ export async function createCreatorAction(_prev: FormState, formData: FormData):
     return { error: "Não deu para cadastrar agora. Tente de novo." };
   }
 
-  const accountId = await currentAccountId();
-  if (!accountId) return { error: "Entre na sua conta (ou crie uma) para cadastrar o avatar." };
+  // A conta vem só no envio: quem ainda não entrou cria a conta (ou entra) aqui, na última
+  // etapa do formulário. Assim a página do cadastro fica aberta para quem só quer ler.
+  let accountId = await currentAccountId();
+  if (!accountId) {
+    const entered = await enterAccount(get("accountMode") === "signin" ? "signin" : "signup", formData);
+    if ("error" in entered) return { error: entered.error, field: entered.field };
+    accountId = entered.accountId;
+    // A página volta já com a conta: um erro depois daqui não pede o e-mail de novo.
+    refresh();
+  }
 
   let token: string;
   try {
